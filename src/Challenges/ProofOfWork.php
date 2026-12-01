@@ -9,6 +9,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Contracts\ChallengeDriver;
 use Itxshakil\FormShield\Support\CacheKey;
+use Itxshakil\FormShield\Support\CacheStore;
 use Itxshakil\FormShield\Support\SigningKeys;
 use Itxshakil\FormShield\Support\Value;
 use RuntimeException;
@@ -93,9 +94,7 @@ final class ProofOfWork implements ChallengeDriver
     /** Whether the salt was fresh. */
     private function spend(string $salt, int $ttl): bool
     {
-        $store = Value::string($this->config->get('form-shield.cache_store'));
-
-        return $this->cache->store($store === '' ? null : $store)->add(CacheKey::make('challenge', hash('sha256', $salt)), 1, $ttl);
+        return CacheStore::resolve($this->cache, $this->config)->add(CacheKey::make('challenge', hash('sha256', $salt)), 1, $ttl);
     }
 
     private function signed(string $challenge, string $signature): bool

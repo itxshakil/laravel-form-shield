@@ -15,6 +15,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Itxshakil\FormShield\FormShield;
 use Itxshakil\FormShield\Support\CacheKey;
+use Itxshakil\FormShield\Support\CacheStore;
 use Itxshakil\FormShield\Support\Value;
 
 /**
@@ -253,8 +254,6 @@ final readonly class ParkedSubmission
 
     private static function cache(): Cache
     {
-        $store = Value::string(app(Config::class)->get('form-shield.cache_store'));
-
-        return app(CacheFactory::class)->store($store === '' ? null : $store);
+        return CacheStore::resolve(app(CacheFactory::class), app(Config::class));
     }
 }

@@ -9,6 +9,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\PolicyRegistry;
 use Itxshakil\FormShield\Support\CacheKey;
+use Itxshakil\FormShield\Support\CacheStore;
 use Itxshakil\FormShield\Support\SigningKeys;
 use Itxshakil\FormShield\Support\Value;
 use RuntimeException;
@@ -119,12 +120,11 @@ final class TokenV2
     /** Whether the single-use nonce was fresh. */
     private function spend(string $nonce, string $profile): bool
     {
-        $store = Value::string($this->config->get('form-shield.cache_store'));
         // The policy's own lifetime, code overrides included: the nonce must be
         // remembered for as long as the token it spends is accepted.
         $maxAge = $this->policies->resolve($profile, Value::map($this->config->get('form-shield')))->int('max_age_seconds', 43200);
 
-        return $this->cache->store($store === '' ? null : $store)->add(CacheKey::make('nonce', $nonce), 1, $maxAge);
+        return CacheStore::resolve($this->cache, $this->config)->add(CacheKey::make('nonce', $nonce), 1, $maxAge);
     }
 
     /** @return list<string> */

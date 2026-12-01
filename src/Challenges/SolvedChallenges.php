@@ -9,6 +9,7 @@ use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\Request;
 use Itxshakil\FormShield\Support\CacheKey;
+use Itxshakil\FormShield\Support\CacheStore;
 use Itxshakil\FormShield\Support\Value;
 
 /**
@@ -118,8 +119,6 @@ final class SolvedChallenges
 
     private function store(): Cache
     {
-        $store = Value::string($this->config->get('form-shield.cache_store'));
-
-        return $this->cache->store($store === '' ? null : $store);
+        return CacheStore::resolve($this->cache, $this->config);
     }
 }
