@@ -35,7 +35,18 @@ final class FieldsEndpointTest extends TestCase
             ->assertJsonPath('fields.form_reference', '')
             ->assertJsonPath('fields._fs_js', '');
 
-        self::assertSame(now()->getTimestamp(), app(Token::class)->read((string) $response->json('fields._fs_started')));
+        $result = app(Token::class)->verify((string) $response->json('fields._fs_started'), 'default');
+        self::assertTrue($result->valid);
+        self::assertSame(now()->getTimestamp(), $result->issuedAt);
+    }
+
+    #[Test]
+    public function fields_can_be_minted_for_a_profile(): void
+    {
+        $token = FormShield::fields('contact')['_fs_started'];
+
+        self::assertTrue(app(Token::class)->verify($token, 'contact')->valid);
+        self::assertFalse(app(Token::class)->verify($token, 'default')->valid);
     }
 
     #[Test]

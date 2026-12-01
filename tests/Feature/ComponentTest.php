@@ -26,7 +26,21 @@ final class ComponentTest extends TestCase
 
         preg_match('/name="_fs_started" value="([^"]+)"/', $html, $m);
         self::assertNotEmpty($m[1] ?? null);
-        self::assertSame(now()->getTimestamp(), app(Token::class)->read(html_entity_decode($m[1])));
+        $result = app(Token::class)->verify(html_entity_decode($m[1]), 'default');
+        self::assertTrue($result->valid);
+        self::assertSame(now()->getTimestamp(), $result->issuedAt);
+    }
+
+    #[Test]
+    public function it_mints_the_token_for_the_profile_attribute(): void
+    {
+        $html = Blade::render('<x-form-shield profile="contact" />');
+
+        preg_match('/name="_fs_started" value="([^"]+)"/', $html, $m);
+        $token = html_entity_decode($m[1] ?? '');
+
+        self::assertTrue(app(Token::class)->verify($token, 'contact')->valid);
+        self::assertFalse(app(Token::class)->verify($token, 'default')->valid);
     }
 
     #[Test]

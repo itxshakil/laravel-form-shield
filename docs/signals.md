@@ -7,7 +7,7 @@ A hard signal decides the verdict on its own (`$verdict->reason` holds its name)
 | Name | Fires when |
 |---|---|
 | `honeypot` | The honeypot field is filled with anything, an array included, and the shield script didn't run. With the script, it scores as the soft `honeypot_with_js` instead. |
-| `no_token` | The timestamp token is missing, isn't a string, or doesn't decrypt with your app key. |
+| `no_token` | The timestamp token is missing, isn't a string, or doesn't verify against your app key, or was minted for another profile. |
 | `too_fast` | Less than `min_seconds` passed between rendering and submitting. |
 
 `expired` (older than `max_age_seconds`) is a verdict state, not a hard signal. See [how it works](how-it-works.md#why-expired-isnt-spam).

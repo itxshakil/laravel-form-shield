@@ -1,18 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { armShield, fetchShield, fieldNamesFrom } from '../../resources/js/client.js';
+import { createHash } from 'node:crypto';
+import { armShield, markerFor, fetchShield, fieldNamesFrom } from '../../resources/js/client.js';
 
 const names = { honeypot: 'form_reference', timestamp: '_fs_started', js: '_fs_js' };
 
-test('armShield copies the token into the js field once', () => {
+const markerOf = (token) => createHash('sha256').update('form-shield-marker:' + token).digest('hex');
+
+test('markerFor matches the known digest of Token::marker()', () => {
+    assert.equal(markerFor('TOKEN'), '4620bd61d9720aacf3c05e199bb31492b50e593957470d1a10609d1297789620');
+});
+
+test('armShield writes the token marker into the js field once', () => {
     const data = { email: '', form_reference: '', _fs_started: 'TOKEN', _fs_js: '' };
 
     assert.equal(armShield(data, names), data);
-    assert.equal(data._fs_js, 'TOKEN');
+    assert.equal(data._fs_js, markerOf('TOKEN'));
 
     data._fs_started = 'NEWER';
     armShield(data, names);
-    assert.equal(data._fs_js, 'TOKEN');
+    assert.equal(data._fs_js, markerOf('TOKEN'));
 });
 
 test('armShield is a no-op without a token', () => {

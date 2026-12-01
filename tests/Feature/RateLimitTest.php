@@ -21,7 +21,7 @@ final class RateLimitTest extends TestCase
         $this->n++;
 
         return FormShield::inspect(
-            Submission::fromArray($this->humanPayload(['message' => "Message number {$this->n} about hosting."]), $ip, 'Mozilla/5.0'),
+            Submission::fromArray($this->humanPayload(['message' => "Message number {$this->n} about hosting."], profile: $profile), $ip, 'Mozilla/5.0'),
             $profile,
         );
     }

@@ -14,7 +14,7 @@ use Itxshakil\FormShield\FormShield as Manager;
  * @method static \Itxshakil\FormShield\Models\ShieldSubmission|null recorded(\Illuminate\Http\Request $request)
  * @method static int|null throttle(\Illuminate\Http\Request $request, string $profile = 'default')
  * @method static bool isExpired(\Illuminate\Http\Request $request, string $profile = 'default')
- * @method static array<string, string> fields()
+ * @method static array<string, string> fields(string $profile = 'default')
  * @method static array{honeypot: string, timestamp: string, js: string} fieldNames()
  * @method static void extend(string $name, string|\Itxshakil\FormShield\Contracts\Signal|(\Closure(\Itxshakil\FormShield\Submission, \Itxshakil\FormShield\Profile): bool) $signal, ?int $weight = null)
  * @method static void extendHard(string $name, string|\Itxshakil\FormShield\Contracts\Signal|(\Closure(\Itxshakil\FormShield\Submission, \Itxshakil\FormShield\Profile): bool) $signal)

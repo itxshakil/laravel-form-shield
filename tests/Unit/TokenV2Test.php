@@ -1,0 +1,193 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\Tests\Unit;
+
+use Illuminate\Support\Facades\Cache;
+use Itxshakil\FormShield\Tests\TestCase;
+use Itxshakil\FormShield\Token;
+use Itxshakil\FormShield\Tokens\TokenFailure;
+use PHPUnit\Framework\Attributes\Test;
+
+final class TokenV2Test extends TestCase
+{
+    private Token $token;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->token = $this->app->make(Token::class);
+    }
+
+    #[Test]
+    public function a_minted_token_verifies_for_its_profile(): void
+    {
+        $result = $this->token->verify($this->token->mint('contact'), 'contact');
+
+        self::assertTrue($result->valid);
+        self::assertSame(now()->getTimestamp(), $result->issuedAt);
+        self::assertNull($result->failure);
+        self::assertFalse($result->legacy);
+        self::assertNotEmpty($result->nonce);
+    }
+
+    #[Test]
+    public function a_token_has_the_documented_shape(): void
+    {
+        $parts = explode('.', $this->token->mint('contact'));
+
+        self::assertCount(5, $parts);
+        self::assertSame('v2', $parts[0]);
+        self::assertSame(now()->getTimestamp(), (int) $this->decode($parts[1]));
+        self::assertSame('contact', $this->decode($parts[2]));
+        self::assertSame(16, strlen($this->decode($parts[3])));
+        self::assertSame(32, strlen($this->decode($parts[4])));
+    }
+
+    #[Test]
+    public function every_token_has_its_own_nonce(): void
+    {
+        self::assertNotSame($this->token->mint('contact'), $this->token->mint('contact'));
+    }
+
+    #[Test]
+    public function a_token_for_another_profile_fails(): void
+    {
+        self::assertSame(TokenFailure::WrongProfile, $this->token->verify($this->token->mint('contact'), 'signup')->failure);
+    }
+
+    #[Test]
+    public function a_tampered_token_fails(): void
+    {
+        $token = $this->token->mint('contact');
+        $flipped = substr($token, 0, -1).(str_ends_with($token, 'A') ? 'B' : 'A');
+
+        self::assertSame(TokenFailure::BadSignature, $this->token->verify($flipped, 'contact')->failure);
+    }
+
+    #[Test]
+    public function a_forged_issue_time_fails(): void
+    {
+        $parts = explode('.', $this->token->mint('contact'));
+        $parts[1] = rtrim(strtr(base64_encode('1'), '+/', '-_'), '=');
+
+        self::assertSame(TokenFailure::BadSignature, $this->token->verify(implode('.', $parts), 'contact')->failure);
+    }
+
+    #[Test]
+    public function missing_and_malformed_tokens_fail(): void
+    {
+        self::assertSame(TokenFailure::Missing, $this->token->verify('', 'contact')->failure);
+        self::assertSame(TokenFailure::Malformed, $this->token->verify('v2.x.y', 'contact')->failure);
+        self::assertSame(TokenFailure::Malformed, $this->token->verify('v2.!.!.!.!', 'contact')->failure);
+        self::assertSame(TokenFailure::Malformed, $this->token->verify((string) time(), 'contact')->failure);
+    }
+
+    #[Test]
+    public function a_token_signed_with_a_previous_key_verifies(): void
+    {
+        $token = $this->token->mint('contact');
+
+        config(['app.previous_keys' => [config('app.key')], 'app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+
+        self::assertTrue($this->app->make(Token::class)->verify($token, 'contact')->valid);
+    }
+
+    #[Test]
+    public function a_plain_previous_key_verifies(): void
+    {
+        config(['app.key' => str_repeat('p', 32)]);
+        $token = $this->token->mint('contact');
+
+        config(['app.previous_keys' => [str_repeat('p', 32)], 'app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+
+        self::assertTrue($this->token->verify($token, 'contact')->valid);
+    }
+
+    #[Test]
+    public function a_key_change_without_previous_keys_reads_as_key_rotated(): void
+    {
+        $token = $this->token->mint('contact');
+
+        config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+
+        self::assertSame(TokenFailure::KeyRotated, $this->token->verify($token, 'contact')->failure);
+    }
+
+    #[Test]
+    public function session_binding_rejects_another_session(): void
+    {
+        $token = $this->token->mint('contact', 'session-a');
+
+        self::assertTrue($this->token->verify($token, 'contact', 'session-a')->valid);
+        self::assertSame(TokenFailure::WrongSession, $this->token->verify($token, 'contact', 'session-b')->failure);
+    }
+
+    #[Test]
+    public function an_unbound_token_is_rejected_when_a_session_is_required(): void
+    {
+        self::assertSame(TokenFailure::WrongSession, $this->token->verify($this->token->mint('contact'), 'contact', 'session-a')->failure);
+    }
+
+    #[Test]
+    public function a_single_use_token_is_spent_after_one_verify(): void
+    {
+        config(['form-shield.tokens.single_use' => true]);
+        Cache::store('array')->flush();
+        $token = $this->token->mint('contact');
+
+        self::assertTrue($this->token->verify($token, 'contact')->valid);
+        self::assertSame(TokenFailure::Spent, $this->token->verify($token, 'contact')->failure);
+    }
+
+    #[Test]
+    public function looking_at_a_single_use_token_does_not_spend_it(): void
+    {
+        config(['form-shield.tokens.single_use' => true]);
+        $token = $this->token->mint('contact');
+
+        self::assertTrue($this->token->verify($token, 'contact', consume: false)->valid);
+        self::assertTrue($this->token->verify($token, 'contact')->valid);
+    }
+
+    #[Test]
+    public function tokens_are_reusable_when_single_use_is_off(): void
+    {
+        $token = $this->token->mint('contact');
+
+        self::assertTrue($this->token->verify($token, 'contact')->valid);
+        self::assertTrue($this->token->verify($token, 'contact')->valid);
+    }
+
+    #[Test]
+    public function the_request_session_is_used_when_bind_session_is_on(): void
+    {
+        config(['form-shield.tokens.bind_session' => true]);
+        $this->app['request']->setLaravelSession($this->app['session.store']);
+
+        $token = $this->token->mint('contact');
+
+        self::assertTrue($this->token->verify($token, 'contact')->valid);
+
+        $this->app['session.store']->setId(str_repeat('b', 40));
+
+        self::assertSame(TokenFailure::WrongSession, $this->token->verify($token, 'contact')->failure);
+    }
+
+    #[Test]
+    public function the_marker_is_not_the_token(): void
+    {
+        $token = $this->token->mint('contact');
+
+        self::assertNotSame($token, Token::marker($token));
+        self::assertSame(64, strlen(Token::marker($token)));
+        self::assertSame(hash('sha256', 'form-shield-marker:'.$token), Token::marker($token));
+    }
+
+    private function decode(string $value): string
+    {
+        return (string) base64_decode(strtr($value, '-_', '+/'), true);
+    }
+}

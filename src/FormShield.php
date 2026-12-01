@@ -17,6 +17,7 @@ use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Testing\FormShieldFake;
+use Itxshakil\FormShield\Tokens\TokenFailure;
 
 /**
  * The package's entry point, behind the FormShield facade.
@@ -158,10 +159,15 @@ final class FormShield
     public function isExpired(Request $request, string $profile = 'default'): bool
     {
         $resolved = $this->profile($profile);
-        $startedAt = $this->token->read(Submission::fromRequest($request)->string($resolved->field('timestamp')));
+        $token = $this->token->verify(Submission::fromRequest($request)->string($resolved->field('timestamp')), $profile, consume: false);
 
-        return $startedAt !== null
-            && Carbon::now()->getTimestamp() - $startedAt > $resolved->int('max_age_seconds', 43200);
+        if ($token->failure === TokenFailure::KeyRotated) {
+            return true;
+        }
+
+        return $token->valid
+            && $token->issuedAt !== null
+            && Carbon::now()->getTimestamp() - $token->issuedAt > $resolved->int('max_age_seconds', 43200);
     }
 
     private function cachedVerdict(Request $request): ?Verdict
@@ -173,17 +179,17 @@ final class FormShield
 
     /**
      * Freshly minted shield inputs, keyed by field name, for SPAs, Inertia
-     * props, Livewire state and JSON clients.
+     * props, Livewire state and JSON clients. The token is bound to `$profile`.
      *
      * @return array<string, string>
      */
-    public function fields(): array
+    public function fields(string $profile = 'default'): array
     {
         $names = $this->fieldNames();
 
         return [
             $names['honeypot'] => '',
-            $names['timestamp'] => $this->token->mint(),
+            $names['timestamp'] => $this->token->mint($profile),
             $names['js'] => '',
         ];
     }

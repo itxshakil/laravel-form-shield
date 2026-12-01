@@ -56,6 +56,31 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Tokens
+    |--------------------------------------------------------------------------
+    |
+    | Tokens are signed with a key derived from APP_KEY, and bound to the
+    | profile they were minted for. APP_PREVIOUS_KEYS are still accepted, so
+    | rotating APP_KEY does not turn forms that are already open into errors.
+    |
+    | bind_session: also bind each token to the visitor's session id. Needs a
+    | session on both the page and the submission.
+    |
+    | single_use: a token verifies once. A replayed post is flagged.
+    |
+    | legacy_until: a Unix timestamp until which 1.x tokens, still sitting in
+    | open forms after an upgrade, are accepted. Null refuses them.
+    |
+    */
+
+    'tokens' => [
+        'bind_session' => false,
+        'single_use' => false,
+        'legacy_until' => null,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Scoring
     |--------------------------------------------------------------------------
     |

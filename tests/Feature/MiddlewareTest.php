@@ -46,7 +46,7 @@ final class MiddlewareTest extends TestCase
     public function the_verdict_is_attached_to_the_request(): void
     {
         $this->withHeader('User-Agent', 'Mozilla/5.0')
-            ->postJson('/contact', $this->humanPayload())
+            ->postJson('/contact', $this->humanPayload(profile: 'contact'))
             ->assertOk()
             ->assertJsonPath('verdict.is_spam', false)
             ->assertJsonPath('verdict.profile', 'contact');
@@ -58,7 +58,7 @@ final class MiddlewareTest extends TestCase
     #[Test]
     public function spam_passes_through_so_the_controller_can_quarantine_it(): void
     {
-        $this->postJson('/contact', $this->humanPayload(['form_reference' => 'bot', '_fs_js' => '']))
+        $this->postJson('/contact', $this->humanPayload(['form_reference' => 'bot', '_fs_js' => ''], profile: 'contact'))
             ->assertOk()
             ->assertJsonPath('verdict.is_spam', true)
             ->assertJsonPath('verdict.reason', 'honeypot');
@@ -69,9 +69,9 @@ final class MiddlewareTest extends TestCase
     {
         config()->set('form-shield.rate_limits.per_ip_per_day', 1);
 
-        $this->postJson('/contact', $this->humanPayload())->assertOk();
+        $this->postJson('/contact', $this->humanPayload(profile: 'contact'))->assertOk();
 
-        $this->postJson('/contact', $this->humanPayload(['message' => 'again']))
+        $this->postJson('/contact', $this->humanPayload(['message' => 'again'], profile: 'contact'))
             ->assertStatus(429)
             ->assertHeader('Retry-After');
     }
@@ -82,9 +82,9 @@ final class MiddlewareTest extends TestCase
         config()->set('form-shield.rate_limits.per_ip_per_day', 1);
         config()->set('form-shield.middleware.reject_rate_limited', false);
 
-        $this->postJson('/contact', $this->humanPayload());
+        $this->postJson('/contact', $this->humanPayload(profile: 'contact'));
 
-        $this->postJson('/contact', $this->humanPayload(['message' => 'again']))
+        $this->postJson('/contact', $this->humanPayload(['message' => 'again'], profile: 'contact'))
             ->assertOk()
             ->assertJsonPath('verdict.is_rate_limited', true);
     }
@@ -92,13 +92,13 @@ final class MiddlewareTest extends TestCase
     #[Test]
     public function expired_forms_pass_through_by_default_and_can_be_rejected(): void
     {
-        $this->postJson('/contact', $this->humanPayload(secondsAgo: 50000))
+        $this->postJson('/contact', $this->humanPayload(secondsAgo: 50000, profile: 'contact'))
             ->assertOk()
             ->assertJsonPath('verdict.is_expired', true);
 
         config()->set('form-shield.middleware.reject_expired', true);
 
-        $this->postJson('/contact', $this->humanPayload(secondsAgo: 50000))
+        $this->postJson('/contact', $this->humanPayload(secondsAgo: 50000, profile: 'contact'))
             ->assertStatus(422)
             ->assertJsonValidationErrors('_fs_started');
     }
@@ -118,7 +118,7 @@ final class MiddlewareTest extends TestCase
     #[Test]
     public function inspecting_a_request_twice_returns_the_first_verdict(): void
     {
-        $this->postJson('/twice', $this->humanPayload())
+        $this->postJson('/twice', $this->humanPayload(profile: 'contact'))
             ->assertOk()
             ->assertJsonPath('same', true)
             ->assertJsonPath('verdict.signals', []);
@@ -129,9 +129,9 @@ final class MiddlewareTest extends TestCase
     {
         config()->set('form-shield.rate_limits.per_ip_per_day', 2);
 
-        $this->postJson('/twice', $this->humanPayload(['message' => 'one']))->assertOk();
-        $this->postJson('/twice', $this->humanPayload(['message' => 'two']))->assertOk();
-        $this->postJson('/twice', $this->humanPayload(['message' => 'three']))->assertStatus(429);
+        $this->postJson('/twice', $this->humanPayload(['message' => 'one'], profile: 'contact'))->assertOk();
+        $this->postJson('/twice', $this->humanPayload(['message' => 'two'], profile: 'contact'))->assertOk();
+        $this->postJson('/twice', $this->humanPayload(['message' => 'three'], profile: 'contact'))->assertStatus(429);
     }
 
     #[Test]

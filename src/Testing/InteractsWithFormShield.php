@@ -19,14 +19,14 @@ use Itxshakil\FormShield\Token;
 trait InteractsWithFormShield
 {
     /** @return array<string, string> */
-    protected function formShieldFields(int $secondsAgo = 10, bool $withJs = true): array
+    protected function formShieldFields(int $secondsAgo = 10, bool $withJs = true, string $profile = 'default'): array
     {
-        $token = app(Token::class)->mint(Carbon::now()->getTimestamp() - $secondsAgo);
+        $token = app(Token::class)->mintAt(Carbon::now()->getTimestamp() - $secondsAgo, $profile);
         $names = app(FormShield::class)->fieldNames();
 
         return [
             $names['timestamp'] => $token,
-            $names['js'] => $withJs ? $token : '',
+            $names['js'] => $withJs ? Token::marker($token) : '',
         ];
     }
 }

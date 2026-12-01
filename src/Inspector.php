@@ -14,6 +14,7 @@ use Itxshakil\FormShield\Events\SubmissionInspected;
 use Itxshakil\FormShield\Events\SubmissionQuarantined;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Support\Value;
+use Itxshakil\FormShield\Tokens\TokenFailure;
 
 /**
  * Decides whether a form submission came from a bot, without a CAPTCHA.
@@ -92,13 +93,17 @@ final class Inspector implements InspectorContract
         }
 
         if ($profile->bool('requires_token', true)) {
-            $startedAt = $this->token->read($submission->string($profile->field('timestamp')));
+            $token = $this->token->verify($submission->string($profile->field('timestamp')), $profile->name);
 
-            if ($startedAt === null) {
+            if ($token->failure === TokenFailure::KeyRotated) {
+                return Verdict::expired($profile->name);
+            }
+
+            if (! $token->valid || $token->issuedAt === null) {
                 return Verdict::flagged(Reason::NoToken, profile: $profile->name);
             }
 
-            $elapsed = Carbon::now()->getTimestamp() - $startedAt;
+            $elapsed = Carbon::now()->getTimestamp() - $token->issuedAt;
 
             if ($elapsed > $profile->int('max_age_seconds', 43200)) {
                 return Verdict::expired($profile->name);

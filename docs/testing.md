@@ -26,7 +26,8 @@ class ContactTest extends TestCase
 }
 ```
 
-`formShieldFields($secondsAgo = 10, $withJs = true)` mints the token in the past, so there's no `sleep()`.
+`formShieldFields($secondsAgo = 10, $withJs = true, $profile = 'default')` mints the token in the past, so there's no `sleep()`.
+Tokens are bound to the profile they were minted for, so pass the profile of the form you post to: `formShieldFields(profile: 'contact')`.
 
 Set `FORM_SHIELD_DNS_CHECK=false` in `phpunit.xml` so tests never make DNS queries.
 

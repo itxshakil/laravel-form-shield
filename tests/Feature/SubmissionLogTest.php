@@ -40,7 +40,7 @@ final class SubmissionLogTest extends TestCase
             'password' => 'hunter2',
             'Card_Number' => '4242',
             'tags' => ['a', 'b'],
-        ]), server: ['REMOTE_ADDR' => '203.0.113.9', 'HTTP_USER_AGENT' => 'Mozilla/5.0']);
+        ], profile: 'contact'), server: ['REMOTE_ADDR' => '203.0.113.9', 'HTTP_USER_AGENT' => 'Mozilla/5.0']);
 
         $verdict = FormShield::inspect($request, 'contact');
         $record = FormShield::record($request, $verdict)->fresh();

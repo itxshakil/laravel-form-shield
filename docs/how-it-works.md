@@ -8,7 +8,7 @@ Every inspection runs the same steps, in this order:
 2. **Hard signals.** Each one decides the verdict on its own:
    - `honeypot`: the hidden field was filled and the shield script didn't run.
      When the script did run, browser or password-manager autofill is the likelier cause, so the fill scores as the soft signal `honeypot_with_js` in step 4 instead.
-   - `no_token`: the encrypted start timestamp is missing or forged.
+   - `no_token`: the signed start token is missing, forged, or minted for another profile.
    - **expired**: the form was open longer than `max_age_seconds`. This isn't spam; see below.
    - `too_fast`: submitted less than `min_seconds` after the form rendered.
    - any [custom hard signals](custom-signals.md).
@@ -46,7 +46,7 @@ Forms sit open in background tabs for hours, and embedded booking forms can sit 
 
 ## What the token protects
 
-The timestamp field holds `encrypt(time())`, made with your app key. It's encrypted rather than plain because a plain hidden timestamp is trivial to forge, and then the timing checks would protect nothing. The JS marker field stays empty until the shield script copies the token into it on the visitor's first focus, input or click. Arming on interaction, not on page load, means a headless client has to simulate a person to fill it.
+The timestamp field holds a signed token, `v2.<issued_at>.<profile>.<nonce>.<mac>`, signed with a key derived from your app key. It's signed rather than plain because a plain hidden timestamp is trivial to forge, and then the timing checks would protect nothing. The token is bound to the profile it was minted for, so a token from a lenient form can't be replayed against a strict one. Keys in `APP_PREVIOUS_KEYS` still verify; a token signed with a key that's gone reads as `expired`, so the visitor is asked to resubmit. The JS marker field stays empty until the shield script writes `sha256("form-shield-marker:" + token)` into it on the visitor's first focus, input or click. Arming on interaction, not on page load, means a headless client has to simulate a person to fill it.
 
 ## Reading a verdict
 

@@ -125,6 +125,44 @@ final class InspectorTest extends TestCase
     }
 
     #[Test]
+    public function a_token_minted_for_another_profile_is_a_hard_flag(): void
+    {
+        $payload = $this->humanPayload(['_fs_started' => $this->formShieldFields(profile: 'booking')['_fs_started']]);
+
+        self::assertSame('no_token', $this->inspect($payload)->reason);
+    }
+
+    #[Test]
+    public function a_token_for_a_named_profile_passes_that_profile(): void
+    {
+        config(['form-shield.profiles.booking' => []]);
+
+        self::assertTrue($this->inspect($this->humanPayload($this->formShieldFields(profile: 'booking')), 'booking')->passes());
+    }
+
+    #[Test]
+    public function a_token_signed_with_a_rotated_away_key_reads_as_expired(): void
+    {
+        $payload = $this->humanPayload();
+
+        config(['app.key' => 'base64:'.base64_encode(str_repeat('z', 32))]);
+
+        $verdict = $this->inspect($payload);
+
+        self::assertTrue($verdict->isExpired);
+        self::assertFalse($verdict->passes());
+    }
+
+    #[Test]
+    public function the_raw_token_in_the_js_field_does_not_count_as_the_script_running(): void
+    {
+        $payload = $this->humanPayload();
+        $payload['_fs_js'] = $payload['_fs_started'];
+
+        self::assertSame(['no_js' => 2], $this->inspect($payload)->signals);
+    }
+
+    #[Test]
     public function a_submission_faster_than_min_seconds_is_a_hard_flag(): void
     {
         self::assertSame('too_fast', $this->inspect($this->humanPayload(secondsAgo: 1))->reason);
@@ -310,12 +348,12 @@ final class InspectorTest extends TestCase
             'signals' => ['no_js', 'url_in_name'],
         ]);
 
-        $verdict = $this->inspect($this->humanPayload(['_fs_js' => '']), 'booking');
+        $verdict = $this->inspect($this->humanPayload(['_fs_js' => ''], profile: 'booking'), 'booking');
         self::assertTrue($verdict->isSpam);
         self::assertSame('booking', $verdict->profile);
 
         // no_user_agent isn't in this profile's signal list.
-        $verdict = $this->inspect($this->humanPayload(), 'booking', userAgent: null);
+        $verdict = $this->inspect($this->humanPayload(profile: 'booking'), 'booking', userAgent: null);
         self::assertTrue($verdict->passes());
     }
 
@@ -451,9 +489,9 @@ final class InspectorTest extends TestCase
     {
         config()->set('form-shield.profiles.strict', ['busy_network_after' => 1]);
 
-        $this->inspect($this->humanPayload(['message' => 'First message about hosting.']), 'strict', ip: '198.51.100.1');
+        $this->inspect($this->humanPayload(['message' => 'First message about hosting.'], profile: 'strict'), 'strict', ip: '198.51.100.1');
 
-        self::assertArrayHasKey('busy_network', $this->inspect($this->humanPayload(), 'strict', ip: '198.51.100.2')->signals);
+        self::assertArrayHasKey('busy_network', $this->inspect($this->humanPayload(profile: 'strict'), 'strict', ip: '198.51.100.2')->signals);
     }
 
     #[Test]

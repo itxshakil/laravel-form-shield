@@ -64,12 +64,12 @@ abstract class TestCase extends Orchestra
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>
      */
-    protected function humanPayload(array $overrides = [], int $secondsAgo = 30): array
+    protected function humanPayload(array $overrides = [], int $secondsAgo = 30, string $profile = 'default'): array
     {
         return array_replace([
             'name' => 'Jane Doe',
             'email' => 'jane@example.com',
             'message' => 'Hello, I would like a quote for hosting my small business website.',
-        ], $this->formShieldFields($secondsAgo), $overrides);
+        ], $this->formShieldFields($secondsAgo, profile: $profile), $overrides);
     }
 }

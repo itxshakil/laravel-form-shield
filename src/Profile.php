@@ -180,7 +180,7 @@ final class Profile
     }
 
     /**
-     * Whether the shield script ran: it copies the token into the JS field on
+     * Whether the shield script ran: it writes the token's marker into the JS field on
      * the visitor's first interaction. Always false on a profile with
      * `requires_token` off, which has no script.
      */
@@ -191,8 +191,9 @@ final class Profile
         }
 
         $marker = $submission->string($this->field('js'));
+        $token = $submission->string($this->field('timestamp'));
 
-        return $marker !== '' && $marker === $submission->string($this->field('timestamp'));
+        return $marker !== '' && $token !== '' && hash_equals(Token::marker($token), $marker);
     }
 
     /** @return array<string, mixed> */
