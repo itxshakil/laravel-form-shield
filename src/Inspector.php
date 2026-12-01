@@ -9,6 +9,7 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\SenderExemption;
+use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Events\SubmissionInspected;
 use Itxshakil\FormShield\Events\SubmissionQuarantined;
@@ -23,7 +24,8 @@ use Itxshakil\FormShield\Tokens\TokenFailure;
  *
  *   1. Rate caps. A flood is answered before any work is spent on it.
  *   2. Hard signals: honeypot, missing or forged token, expiry, too fast, then
- *      any custom hard signals. Each one decides on its own. A profile with
+ *      any custom hard signals. Each one decides on its own, but none stops
+ *      the soft signals from being recorded as findings. A profile with
  *      `requires_token` off skips the token, expiry and too-fast checks, for
  *      forms the app cannot render; the honeypot still applies.
  *
@@ -39,7 +41,7 @@ use Itxshakil\FormShield\Tokens\TokenFailure;
  *   4. Soft signals add their weights. Deferred (networked) signals run only
  *      while the score is still under the threshold.
  *
- * The verdict always carries the full signal map. Store it whether the
+ * The verdict always carries every finding and the actor. Store it whether the
  * submission is spam or not, so the report can measure each signal against
  * real traffic.
  */
@@ -87,75 +89,95 @@ final class Inspector implements InspectorContract
         }
 
         $honeypotFilled = $submission->filled($profile->field('honeypot'));
+        $scriptRan = $profile->scriptRan($submission);
+        $findings = [];
+        $tokenValid = false;
 
-        if ($honeypotFilled && ! $profile->scriptRan($submission)) {
-            return Verdict::flagged(Reason::Honeypot, profile: $profile->name);
+        if ($honeypotFilled && ! $scriptRan) {
+            $findings[] = new Finding(Reason::Honeypot->value, 0, true);
         }
 
         if ($profile->bool('requires_token', true)) {
             $token = $this->token->verify($submission->string($profile->field('timestamp')), $profile->name);
+            $tokenValid = $token->valid;
 
-            if ($token->failure === TokenFailure::KeyRotated) {
+            if ($token->failure === TokenFailure::KeyRotated && $findings === []) {
                 return Verdict::expired($profile->name);
             }
 
             if (! $token->valid || $token->issuedAt === null) {
-                return Verdict::flagged(Reason::NoToken, profile: $profile->name);
-            }
+                $findings[] = new Finding(Reason::NoToken->value, 0, true);
+            } else {
+                $elapsed = Carbon::now()->getTimestamp() - $token->issuedAt;
 
-            $elapsed = Carbon::now()->getTimestamp() - $token->issuedAt;
+                if ($elapsed > $profile->int('max_age_seconds', 43200) && $findings === []) {
+                    return Verdict::expired($profile->name);
+                }
 
-            if ($elapsed > $profile->int('max_age_seconds', 43200)) {
-                return Verdict::expired($profile->name);
-            }
-
-            if ($elapsed < $profile->int('min_seconds', 3)) {
-                return Verdict::flagged(Reason::TooFast, profile: $profile->name);
+                if ($elapsed < $profile->int('min_seconds', 3)) {
+                    $findings[] = new Finding(Reason::TooFast->value, 0, true);
+                }
             }
         }
+
+        $actor = $tokenValid && $scriptRan ? Actor::human() : Actor::unknown();
 
         foreach ($this->signals->hard() as $signal) {
             if ($signal->fires($submission, $profile)) {
-                return Verdict::flagged($signal->name(), profile: $profile->name);
+                $findings[] = new Finding($signal->name(), 0, true);
             }
         }
 
-        if ($this->exemption->exempts($submission, $profile) && $this->limiter->spendExemption($submission, $profile)) {
+        $hard = $findings !== [];
+
+        if (! $hard && $this->exemption->exempts($submission, $profile) && $this->limiter->spendExemption($submission, $profile)) {
             // Weight zero: a bypass marker, kept out of the report's precision table.
-            return Verdict::clean([$this->exemption->name() => 0], profile: $profile->name);
+            return Verdict::make(Action::Allow, $actor, [new Finding($this->exemption->name(), 0)], $profile->name, threshold: $profile->threshold());
         }
 
         $threshold = $profile->threshold();
 
         // The fallback covers a published config whose `weights` predate this
         // signal: the published array replaces the package's, key and all.
-        $signals = $honeypotFilled ? [self::HONEYPOT_WITH_JS => $profile->int('weights.'.self::HONEYPOT_WITH_JS, 3)] : [];
+        if ($honeypotFilled && $scriptRan) {
+            $findings[] = new Finding(self::HONEYPOT_WITH_JS, $profile->int('weights.'.self::HONEYPOT_WITH_JS, 3));
+        }
 
         foreach ($this->signals->soft() as $signal) {
-            $this->evaluate($signal, $submission, $profile, $signals);
+            $this->evaluate($signal, $submission, $profile, $findings);
         }
 
         foreach ($this->signals->deferred() as $signal) {
-            if (array_sum($signals) >= $threshold) {
+            if ($hard || $this->score($findings) >= $threshold) {
                 break;
             }
 
-            $this->evaluate($signal, $submission, $profile, $signals);
+            $this->evaluate($signal, $submission, $profile, $findings);
         }
 
-        $score = array_sum($signals);
+        $action = $hard || $this->score($findings) >= $threshold ? Action::Quarantine : Action::Allow;
 
-        if ($score >= $threshold) {
-            return Verdict::flagged(Reason::Score, $signals, $score, $profile->name);
+        return Verdict::make($action, $actor, $findings, $profile->name, threshold: $threshold);
+    }
+
+    /** @param list<Finding> $findings */
+    private function score(array $findings): int
+    {
+        $score = 0;
+
+        foreach ($findings as $finding) {
+            if (! $finding->hard && $finding->enforced()) {
+                $score += $finding->weight;
+            }
         }
 
-        return Verdict::clean($signals, $score, $profile->name);
+        return $score;
     }
 
     /**
-     * @param  array<string, int>  $signals
+     * @param  list<Finding>  $findings
      */
-    private function evaluate(Contracts\Signal $signal, Submission $submission, Profile $profile, array &$signals): void
+    private function evaluate(Contracts\Signal $signal, Submission $submission, Profile $profile, array &$findings): void
     {
         $name = $signal->name();
 
@@ -163,6 +185,6 @@ final class Inspector implements InspectorContract
             return;
         }
 
-        $signals[$name] = $profile->weight($name);
+        $findings[] = new Finding($name, $profile->weight($name));
     }
 }
