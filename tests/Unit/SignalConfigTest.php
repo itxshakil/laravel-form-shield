@@ -75,25 +75,22 @@ final class SignalConfigTest extends TestCase
     {
         $profile = Profile::resolve('default', ['weights' => ['no_js' => 2, 'duplicate' => 3], 'threshold' => 4]);
 
-        self::assertSame(['no_js' => 2, 'duplicate' => 3], array_filter($profile->weights()));
+        self::assertSame(['no_js' => 2, 'duplicate' => 3], $profile->weights());
         self::assertTrue($profile->enabled('anything'));
     }
 
     #[Test]
-    public function a_1x_weights_map_zeroes_the_signals_it_leaves_out(): void
+    public function a_1x_weights_map_sets_the_weights_it_lists_and_keeps_the_rest(): void
     {
-        // 1.x replaced the whole weights map, so a signal it didn't list scored nothing.
+        // As since 1.3, which laid a published map over the package's.
         $config = $this->packageConfig();
-        $config['weights'] = ['no_js' => 2, 'duplicate' => 3];
+        $config['weights'] = ['no_js' => 1, 'gibberish' => 0];
 
         $profile = Profile::resolve('default', $config);
 
-        self::assertSame(2, $profile->weight('no_js'));
-        self::assertSame(3, $profile->weight('duplicate'));
+        self::assertSame(1, $profile->weight('no_js'));
         self::assertSame(0, $profile->weight('gibberish'));
-        self::assertSame(0, $profile->weight('no_mx'));
-        self::assertSame(0, $profile->weight('url_in_name'));
-        // honeypot_with_js is new in 2.0: no 1.x map could list it.
+        self::assertSame(3, $profile->weight('duplicate'));
         self::assertSame(3, $profile->weight('honeypot_with_js'));
     }
 
@@ -101,12 +98,12 @@ final class SignalConfigTest extends TestCase
     public function a_profile_1x_weights_map_merges_over_the_top_level_as_in_1x(): void
     {
         $config = $this->packageConfig();
-        $config['weights'] = ['no_js' => 2, 'gibberish' => 2];
+        $config['weights'] = ['no_js' => 2, 'gibberish' => 1];
         $config['profiles']['quiet'] = ['weights' => ['no_js' => 1]];
 
         self::assertSame(1, Profile::resolve('quiet', $config)->weight('no_js'));
-        self::assertSame(2, Profile::resolve('quiet', $config)->weight('gibberish'));
-        self::assertSame(0, Profile::resolve('quiet', $config)->weight('url_in_name'));
+        self::assertSame(1, Profile::resolve('quiet', $config)->weight('gibberish'));
+        self::assertSame(3, Profile::resolve('quiet', $config)->weight('url_in_name'));
     }
 
     #[Test]

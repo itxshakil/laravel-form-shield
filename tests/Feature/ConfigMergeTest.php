@@ -24,16 +24,16 @@ final class ConfigMergeTest extends TestCase
     }
 
     #[Test]
-    public function a_published_1x_weights_map_still_applies_and_zeroes_what_it_leaves_out(): void
+    public function a_published_1x_weights_map_still_applies_and_the_rest_fall_back_to_the_package(): void
     {
         $this->registerOver(['weights' => ['no_js' => 5]]);
 
         $profile = $this->app->make(FormShield::class)->profile();
 
-        // As in 1.x, where the published map replaced the package's.
+        // As since 1.3, which laid a published map over the package's.
         self::assertSame(5, $profile->weight('no_js'));
-        self::assertSame(0, $profile->weight('busy_network'));
-        self::assertSame(0, $profile->weight('duplicate'));
+        self::assertSame(2, $profile->weight('busy_network'));
+        self::assertSame(3, $profile->weight('duplicate'));
         self::assertSame(3, $profile->weight('honeypot_with_js'));
     }
 

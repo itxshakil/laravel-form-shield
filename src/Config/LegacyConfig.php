@@ -15,12 +15,7 @@ use Itxshakil\FormShield\Support\Value;
  *
  * and these 1.x keys still work, mapped onto it:
  *
- *   - `weights.X`                           -> `signals.X.weight`. A top-level map
- *                                             replaced the package's in 1.x, so
- *                                             a built-in signal it leaves out
- *                                             weighs 0 (`honeypot_with_js`, new
- *                                             in 2.0, keeps its weight). A
- *                                             profile's map merged over it, as now.
+ *   - `weights.X`                           -> `signals.X.weight`
  *   - `allowed_scripts`                     -> `foreign_script.options.scripts` (null or [] turns it off)
  *   - `busy_network_after`                  -> `busy_network.options.after`
  *   - `email_dns_check`                     -> `no_mx.enabled`
@@ -45,9 +40,6 @@ final class LegacyConfig
 
     private const CONTENT_SIGNALS = ['excessive_links', 'link_markup', 'blocked_phrase'];
 
-    /** No 1.x `weights` map could list it, so leaving it out says nothing. */
-    private const NEW_IN_V2 = 'honeypot_with_js';
-
     /** @var array<string, array<string, mixed>>|null */
     private static ?array $defaults = null;
 
@@ -71,7 +63,7 @@ final class LegacyConfig
             }
         }
 
-        $signals = self::apply($signals, self::fromLegacy($config, topLevel: true), guarded: true);
+        $signals = self::apply($signals, self::fromLegacy($config), guarded: true);
         $signals = self::apply($signals, self::fromLegacy($overrides));
 
         $profile = $overrides['signals'] ?? null;
@@ -91,28 +83,17 @@ final class LegacyConfig
      * The 1.x keys of one config level, as a signal block.
      *
      * @param  array<array-key, mixed>  $config
-     * @param  bool  $topLevel  The top-level config, whose `weights` map replaced the package's in 1.x.
      * @return array<string, array<string, mixed>>
      */
-    public static function fromLegacy(array $config, bool $topLevel = false): array
+    public static function fromLegacy(array $config): array
     {
         $block = [];
 
-        $weights = Value::map($config['weights'] ?? null);
-
-        foreach ($weights as $name => $weight) {
+        foreach (Value::map($config['weights'] ?? null) as $name => $weight) {
             $weight = Value::nullableInt($weight);
 
             if ($weight !== null) {
                 self::put($block, $name, 'weight', $weight);
-            }
-        }
-
-        if ($topLevel && $weights !== []) {
-            foreach (array_keys(self::defaults()) as $name) {
-                if (! array_key_exists($name, $weights) && $name !== self::NEW_IN_V2) {
-                    self::put($block, $name, 'weight', 0);
-                }
             }
         }
 
