@@ -50,6 +50,16 @@ The installer publishes the config, then asks where verdicts should be stored:
 
 For scripts and CI: `php artisan form-shield:install --table=inquiries --migrate` or `--log --migrate`.
 
+Then check the setup, locally and in your deploy script:
+
+```bash
+php artisan form-shield:doctor
+```
+
+It fails on problems that weaken the shield without any error: a missing `APP_KEY`, an `array` cache in production (rate caps and `duplicate` never fire), a missing exemption model, or `store.auto` without its table.
+It warns about a honeypot name autofill recognises, a weight at or over the threshold, and the PCRE JIT being off.
+`php artisan about` also lists the main settings.
+
 ## Quick start
 
 **1. Add the shield to your form, and the script once in your layout.**

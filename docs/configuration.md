@@ -32,6 +32,25 @@ Every key is documented inline in `config/form-shield.php`. The important ones:
 | `store` | manual, encrypted, 90 days | The built-in submissions log. See [storing and reviewing](storing-and-reviewing.md#option-2-the-built-in-log). |
 | `profiles` | `default` | Per-form overrides. See [profiles](profiles.md). |
 
+## Checking the setup
+
+`php artisan form-shield:doctor` checks what a test suite won't notice, and exits non-zero on a failure, so it can run in a deploy script.
+
+| Check | Fails or warns when |
+|---|---|
+| `APP_KEY` | Fails when it is empty: tokens are encrypted with it. |
+| Honeypot name | Warns when it contains a word autofill recognises (`email`, `name`, `phone`, `fax`, `address`, `company`...). |
+| Cache stores | Fails outside `local` and `testing` when the rate limiter's store or `cache_store` uses the `array` or `null` driver. |
+| Profiles | Fails when a profile can't be resolved, and warns when a weight is at or over its threshold. |
+| Exemption model | Fails when the exemption is on and `exemption.model` isn't an Eloquent model. |
+| Log table | Fails when `store.auto` is on and the table doesn't exist. |
+| `pcre.jit` | Warns when it is off for the CLI. Check the web server's PHP too. |
+
+Trusted proxies can't be checked from the command line.
+See [Behind a proxy](rate-limits.md#behind-a-proxy).
+
+`php artisan about` has a Form Shield section with the version and the main switches.
+
 ## A published config and later versions
 
 A published config is a snapshot of the version it came from.
