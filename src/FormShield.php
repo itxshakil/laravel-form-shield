@@ -7,6 +7,7 @@ namespace Itxshakil\FormShield;
 use Closure;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -14,8 +15,12 @@ use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\Recorder;
 use Itxshakil\FormShield\Contracts\Signal;
+use Itxshakil\FormShield\Events\SubmissionInspected;
+use Itxshakil\FormShield\Events\SubmissionQuarantined;
+use Itxshakil\FormShield\Events\SubmissionThrottled;
 use Itxshakil\FormShield\Models\ShieldSubmission;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
+use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Testing\FormShieldFake;
 use Itxshakil\FormShield\Tokens\TokenFailure;
@@ -68,11 +73,14 @@ final class FormShield
             }
         }
 
-        $verdict = $this->container->make(InspectorContract::class)->inspect($submission, $profile);
+        $inspector = $this->container->make(InspectorContract::class);
+        $verdict = $inspector->inspect($submission, $profile);
 
         if (isset($request)) {
             $request->attributes->set(self::REQUEST_ATTRIBUTE, $verdict);
         }
+
+        $record = null;
 
         if (Value::bool($this->config->get('form-shield.store.auto')) && $this->recorder->shouldRecord($verdict)) {
             $record = $this->recorder->record($submission, $verdict, $this->profile($profile));
@@ -82,7 +90,23 @@ final class FormShield
             }
         }
 
+        if (! $inspector instanceof FormShieldFake && Value::bool($this->config->get('form-shield.events', true))) {
+            $this->announce($submission, $verdict, $record);
+        }
+
         return $verdict;
+    }
+
+    private function announce(Submission $submission, Verdict $verdict, ?Model $record): void
+    {
+        $snapshot = SubmissionSnapshot::fromSubmission($submission, $this->profile($verdict->profile));
+        $events = $this->container->make(Dispatcher::class);
+
+        $events->dispatch(new SubmissionInspected($verdict, $snapshot, $record));
+
+        if ($verdict->isSpam) {
+            $events->dispatch(new SubmissionQuarantined($verdict, $snapshot, $record));
+        }
     }
 
     /**
@@ -156,6 +180,10 @@ final class FormShield
 
         if ($retryAfter !== null) {
             $request->attributes->set(self::REQUEST_ATTRIBUTE, Verdict::rateLimited($retryAfter, $profile));
+
+            if (Value::bool($this->config->get('form-shield.events', true))) {
+                $this->container->make(Dispatcher::class)->dispatch(new SubmissionThrottled($profile, $retryAfter, Hasher::ipOrNull($request->ip())));
+            }
         }
 
         return $retryAfter;

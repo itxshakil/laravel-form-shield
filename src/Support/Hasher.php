@@ -28,6 +28,12 @@ final class Hasher
         return self::hash($packed === false ? $ip : (string) inet_ntop($packed));
     }
 
+    /** The keyed hash of an address, or null when there is none. */
+    public static function ipOrNull(?string $ip): ?string
+    {
+        return $ip !== null && $ip !== '' ? self::ip($ip) : null;
+    }
+
     public static function network(string $ip, Policy $policy): string
     {
         return self::hash(Network::of(

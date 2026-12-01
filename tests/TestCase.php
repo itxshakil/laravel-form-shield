@@ -60,6 +60,7 @@ abstract class TestCase extends Orchestra
         $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
         $app['config']->set('database.default', 'testing');
         $app['config']->set('cache.default', 'array');
+        $app['config']->set('form-shield.hash_key', 'test-hash-key');
     }
 
     /**

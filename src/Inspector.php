@@ -14,9 +14,9 @@ use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SignalMode;
 use Itxshakil\FormShield\Events\SignalFailed;
-use Itxshakil\FormShield\Events\SubmissionInspected;
-use Itxshakil\FormShield\Events\SubmissionQuarantined;
+use Itxshakil\FormShield\Events\SubmissionThrottled;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
+use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Tokens\TokenFailure;
 use Throwable;
@@ -50,6 +50,10 @@ use Throwable;
  * fails open: it adds nothing, the verdict records a `signal_failed` finding,
  * and the error is reported and announced with a SignalFailed event.
  *
+ * The inspector announces SignalFailed and SubmissionThrottled itself. The
+ * SubmissionInspected and SubmissionQuarantined events come from
+ * FormShield::inspect(), after the row is stored.
+ *
  * The verdict always carries every finding and the actor. Store it whether the
  * submission is spam or not, so the report can measure each signal against
  * real traffic.
@@ -77,17 +81,7 @@ final class Inspector implements InspectorContract
     {
         $resolved = $this->policies->resolve($profile, Value::map($this->config->get('form-shield')));
 
-        $verdict = $this->decide($submission, $resolved);
-
-        if ($this->config->get('form-shield.events', true)) {
-            $this->events->dispatch(new SubmissionInspected($verdict, $submission));
-
-            if ($verdict->isSpam) {
-                $this->events->dispatch(new SubmissionQuarantined($verdict, $submission));
-            }
-        }
-
-        return $verdict;
+        return $this->decide($submission, $resolved);
     }
 
     private function decide(Submission $submission, Policy $profile): Verdict
@@ -95,6 +89,10 @@ final class Inspector implements InspectorContract
         $retryAfter = $submission->attemptCounted() ? null : $this->limiter->hit($submission, $profile);
 
         if ($retryAfter !== null) {
+            if ($this->config->get('form-shield.events', true)) {
+                $this->events->dispatch(new SubmissionThrottled($profile->name, $retryAfter, Hasher::ipOrNull($submission->ip())));
+            }
+
             return Verdict::rateLimited($retryAfter, $profile->name);
         }
 
