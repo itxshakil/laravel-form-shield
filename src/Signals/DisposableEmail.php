@@ -127,7 +127,7 @@ final class DisposableEmail implements Evaluates
         return $domains;
     }
 
-    /** Forget every parsed list. For tests. */
+    /** @internal Forgets every parsed list, for tests. */
     public static function flush(): void
     {
         self::$fileCache = [];
