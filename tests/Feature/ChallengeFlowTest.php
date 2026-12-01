@@ -323,6 +323,54 @@ final class ChallengeFlowTest extends TestCase
             ->assertJsonPath('action', 'allow');
     }
 
+    /**
+     * Challenge, then solve, both through the same client details; returns the replay's JSON.
+     *
+     * @param  array<string, string>  $server
+     */
+    private function replayThrough(array $server): \Illuminate\Testing\TestResponse
+    {
+        Route::post('/whoami', static fn (Request $request) => response()->json([
+            'ip' => $request->ip(),
+            'scheme' => $request->getScheme(),
+            'action' => $request->spamVerdict()?->action->value,
+        ]))->middleware('form-shield:contact');
+        $server += ['HTTP_ACCEPT' => 'application/json'];
+
+        $challenge = $this->challengeFrom($this->call('POST', '/whoami', $this->challenged(), [], [], $server));
+
+        return $this->call('POST', $challenge['url'], ['solution' => $this->solveFormShieldChallenge($challenge['payload'])], [], [], $server)->assertOk();
+    }
+
+    #[Test]
+    public function a_spoofed_forwarded_for_does_not_reach_the_replay_when_every_proxy_is_trusted(): void
+    {
+        TrustProxies::at('*');
+
+        // The proxy appends the real client; the client wrote the leftmost entry itself.
+        $this->replayThrough(['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '6.6.6.6, 203.0.113.5'])
+            ->assertJsonPath('ip', '203.0.113.5')
+            ->assertJsonPath('action', 'allow');
+    }
+
+    #[Test]
+    public function the_replay_keeps_the_forwarded_scheme_behind_a_listed_proxy(): void
+    {
+        TrustProxies::at('10.0.0.1');
+
+        $this->replayThrough(['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '6.6.6.6, 203.0.113.5', 'HTTP_X_FORWARDED_PROTO' => 'https'])
+            ->assertJsonPath('ip', '203.0.113.5')
+            ->assertJsonPath('scheme', 'https');
+    }
+
+    #[Test]
+    public function without_a_trusted_proxy_the_replay_ignores_forwarding_headers(): void
+    {
+        $this->replayThrough(['REMOTE_ADDR' => '203.0.113.9', 'HTTP_X_FORWARDED_FOR' => '6.6.6.6', 'HTTP_X_FORWARDED_PROTO' => 'https'])
+            ->assertJsonPath('ip', '203.0.113.9')
+            ->assertJsonPath('scheme', 'http');
+    }
+
     #[Test]
     public function an_unknown_parked_id_is_gone_before_any_check(): void
     {

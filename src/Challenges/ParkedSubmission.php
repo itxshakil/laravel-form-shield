@@ -38,8 +38,12 @@ final readonly class ParkedSubmission
     /** Headers the live request passes to the replay: the CSRF token and the browser's own origin report. */
     private const LIVE_HEADERS = ['X-CSRF-TOKEN', 'X-XSRF-TOKEN', 'Sec-Fetch-Site'];
 
-    /** Forwarding headers, passed to the replay only from a trusted proxy. */
-    private const FORWARDED_HEADERS = ['Forwarded', 'X-Forwarded-For', 'X-Forwarded-Host', 'X-Forwarded-Port', 'X-Forwarded-Proto', 'X-Forwarded-Prefix'];
+    /**
+     * Forwarding headers passed as they came, only from a trusted proxy. The
+     * address is never among them: the replay gets the one the live request
+     * resolved (see toRequest()).
+     */
+    private const FORWARDED_HEADERS = ['X-Forwarded-Host', 'X-Forwarded-Port', 'X-Forwarded-Proto', 'X-Forwarded-Prefix'];
 
     /**
      * @param  array<array-key, mixed>  $input  Without the shield fields and files.
@@ -148,9 +152,9 @@ final readonly class ParkedSubmission
             $server[self::serverKey($name)] = $value;
         }
 
-        $passed = $live->isFromTrustedProxy() ? [...self::LIVE_HEADERS, ...self::FORWARDED_HEADERS] : self::LIVE_HEADERS;
+        $proxied = $live->isFromTrustedProxy();
 
-        foreach ($passed as $name) {
+        foreach ($proxied ? [...self::LIVE_HEADERS, ...self::FORWARDED_HEADERS] : self::LIVE_HEADERS as $name) {
             $value = $live->headers->get($name);
 
             if (is_string($value) && $value !== '') {
@@ -161,7 +165,15 @@ final readonly class ParkedSubmission
         $ip = $live->ip();
 
         if (is_string($ip) && $ip !== '') {
-            $server['REMOTE_ADDR'] = $ip;
+            // Behind a trusted proxy the replay comes from that proxy again, and
+            // names only the address the live request resolved: a client's own
+            // leftmost X-Forwarded-For entry never reaches it, even when every
+            // proxy is trusted. Without one, the address is the client's.
+            if ($proxied) {
+                $server['HTTP_X_FORWARDED_FOR'] = $ip;
+            } else {
+                $server['REMOTE_ADDR'] = $ip;
+            }
         }
 
         $json = $this->isJson();
