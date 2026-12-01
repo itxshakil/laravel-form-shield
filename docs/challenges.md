@@ -53,7 +53,8 @@ The package parks the submission, encrypted in the cache for `challenge.park_sec
 A solved challenge is single use, and a parked submission is replayed once.
 The replay counts as a `human` actor and goes through your route's own middleware (session and CSRF) like the original request.
 A replay posted from another session carries the original form's CSRF token, so it fails with a `419`.
-It keeps the visitor's address: the endpoint passes the address the live request resolved, and a trusted proxy's forwarding headers, so caps, bans and the stored IP hash see the visitor, not the proxy.
+It keeps the visitor's address, so caps, bans and the stored IP hash see the visitor, not the proxy.
+Behind a trusted proxy, the replay names only the address the live request resolved in `X-Forwarded-For`, and keeps the forwarded scheme, host, port and prefix; a client's own `X-Forwarded-For` entries never reach it.
 It is not counted against the rate caps a second time, and `duplicate` doesn't count it as a copy of its own first post.
 
 Solving waives the challenge band and nothing else.
@@ -155,6 +156,10 @@ A file can't be parked.
 After the challenge, a visitor with an upload is asked to submit the form again.
 The solved pass is bound to the policy, the input that was scored (without the shield fields and the CSRF token) and the session, so the same form submitted again skips the challenge band once, and anything else is scored as usual.
 A JSON client gets `{"form_shield": {"solved": true, "resubmit": true}}` and posts the same body again.
+
+The input hash covers every posted field except the shield fields and `_token`.
+A hidden field your form regenerates on each render, such as a nonce, a timestamp or a request id, makes the resubmitted input differ, so the visitor is challenged again.
+Keep such values out of the form, or stable for the session, on forms with uploads or Livewire components behind a challenge band.
 
 ## Settings
 
