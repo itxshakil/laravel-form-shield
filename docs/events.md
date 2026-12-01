@@ -50,4 +50,5 @@ Event::listen(function (SubmissionReviewed $e) {
 });
 ```
 
-The snapshot's `input` is redacted, but it can still contain personal data. Don't log it wholesale.
+The snapshot's `input` is redacted, but it can still contain personal data.
+Don't log it wholesale.

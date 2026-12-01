@@ -21,11 +21,14 @@ Other findings you may see on a verdict, which are not signals you tune:
 
 A signal in `report` mode records its finding without letting it count, so you can watch a new one on real traffic before you enforce it.
 
-`expired` (older than `max_age_seconds`) is a verdict state, not a hard signal. See [how it works](how-it-works.md#why-expired-isnt-spam).
+`expired` (older than `max_age_seconds`) is a verdict state, not a hard signal.
+See [how it works](how-it-works.md#why-expired-isnt-spam).
 
 ## Soft signals
 
-Each one adds its weight when it fires. Default threshold: **4**. The names are also cases of `Itxshakil\FormShield\Enums\BuiltInSignal`.
+Each one adds its weight when it fires.
+Default threshold: **4**.
+The names are also cases of `Itxshakil\FormShield\Enums\BuiltInSignal`.
 
 | Name | Default weight | Fires when | Innocent explanation |
 |---|---|---|---|
@@ -48,10 +51,30 @@ Each one adds its weight when it fires. Default threshold: **4**. The names are 
 
 ## Deferred signals
 
-`no_mx` makes a DNS query, and PHP's resolver has no timeout, so it runs after every other soft signal, and only while the score is still under the threshold. Results are cached per domain for a day.
-A domain that isn't a valid hostname, including an internationalised one, is never looked up, and neither `no_mx` nor `disposable_email` fires on it. Make your own slow signals deferred by implementing `DeferredSignal`.
+`no_mx` makes a DNS query, and PHP's resolver has no timeout, so it is a deferred signal: it never runs before the response.
+Results are cached per domain for a day.
+A domain that isn't a valid hostname, including an internationalised one, is never looked up, and neither `no_mx` nor `disposable_email` fires on it.
+Make your own slow signals deferred by implementing `DeferredSignal`.
 
-With `store.auto` on, deferred signals do not run during the request. The inspector returns the verdict without them, stores the row, and queues a `RescoreSubmission` job that runs them on the stored record, saves the result, and fires `SubmissionRescored($record, $before, $after)`. A re-score can move a clean record into quarantine. The job keeps only the record, the policy name and the email domains, never the raw input. Without a stored record they run inline during inspection, as in 1.x. The same job is queued when a verdict with pending deferred signals reaches `FormShield::record()`, `createWithVerdict()`, or `applyVerdict()` followed by `save()`.
+When the verdict is still under the threshold, it carries the deferred signals as pending (`$verdict->hasDeferredPending()`).
+Saving that verdict on a record queues a `RescoreSubmission` job: `store.auto`, `FormShield::record()`, `createWithVerdict()`, or `applyVerdict()` followed by `save()`.
+The job runs the deferred signals on the stored record, saves the result, and fires `SubmissionRescored($record, $before, $after)`.
+A re-score can move a clean record into quarantine, so run a queue worker.
+It leaves a row a reviewer already decided alone, and it uses the policy the verdict was made for.
+
+The job carries a `SubmissionSnapshot`: the input redacted as the log stores it (strings capped at 10000 characters), the keyed IP hash and the user agent.
+Never the raw address, so a quarantine found by the re-score is not a strike toward a ban.
+
+A verdict that is never saved on a record leaves its deferred signals unrun.
+To run one before the response, as 1.x did, opt in per signal:
+
+```php
+'signals' => [
+    'no_mx' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => ['inline' => true]],
+],
+```
+
+`form-shield:doctor` warns when `no_mx` is on, `store.auto` is off and `inline` is off, since it then runs only for the verdicts your app saves.
 
 ## Input aliases
 
@@ -69,7 +92,10 @@ A key outside the lists isn't checked at all, so a decoy under a listed key stil
 
 ## The known-sender exemption
 
-When `exemption.enabled` is true and the submitted email matches `exemption.column` on `exemption.model`, soft scoring is skipped. Two different addresses under the `inputs.email` keys mean one is a decoy, and the exemption doesn't apply. The verdict is clean and its signal map is `['known_sender' => 0]`. The zero weight keeps it out of the report's precision table.
+When `exemption.enabled` is true and the submitted email matches `exemption.column` on `exemption.model`, soft scoring is skipped.
+Two different addresses under the `inputs.email` keys mean one is a decoy, and the exemption doesn't apply.
+The verdict is clean and its signal map is `['known_sender' => 0]`.
+The zero weight keeps it out of the report's precision table.
 
 Each address gets `exemption.max_per_day` exemptions (3 by default) per profile per day.
 Customer addresses are cheap to scrape, and without a limit one address would carry a bot past scoring indefinitely.
@@ -85,7 +111,8 @@ Bind your own `Itxshakil\FormShield\Contracts\SenderExemption` to change the rul
 
 ## Content rules
 
-`Itxshakil\FormShield\Rules\NoSpamContent` is a validation rule, not a signal. It fails visibly, so a real person can fix the message:
+`Itxshakil\FormShield\Rules\NoSpamContent` is a validation rule, not a signal.
+It fails visibly, so a real person can fix the message:
 
 - more than `max_links` (option of `excessive_links`) links (links are counted, because real customers paste their own website),
 - HTML `<a href>` or BBCode `[url]` markup,
@@ -96,7 +123,8 @@ Bind your own `Itxshakil\FormShield\Contracts\SenderExemption` to change the rul
 'message' => ['required', NoSpamContent::make()->maxLinks(0)->phrases(['buy now'])],
 ```
 
-Grow the phrase list from what you actually receive, not from imagination. Every entry is a chance to turn away a paying customer, so use multi-word phrases only.
+Grow the phrase list from what you actually receive, not from imagination.
+Every entry is a chance to turn away a paying customer, so use multi-word phrases only.
 
 ## Content signals
 

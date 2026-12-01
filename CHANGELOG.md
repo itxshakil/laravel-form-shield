@@ -11,36 +11,50 @@ Read [UPGRADING.md](UPGRADING.md) before you move a 1.x app: `composer require i
 
 ### Added
 - `php artisan form-shield:upgrade` moves a 1.x app to 2.0: it backs up and rewrites the config, generates `FORM_SHIELD_HASH_KEY`, writes the table migrations, and lists the code that still uses a 1.x name.
+  The 1.x settings go in `form-shield.v1-overrides.php` in the project root, laid over the new config while it exists, with lists replaced whole and each `env()` call kept on its own key.
+  The backup goes to `storage/app/form-shield/form-shield.v1.php`, and the 1.x token window reads `FORM_SHIELD_LEGACY_UNTIL`, to be set at deploy.
   A Rector set (`FormShieldSetList::V2`) rewrites the common code changes.
 - Challenges: a policy with a challenge band (`challengeAbove()`, `quarantineAbove()`) parks a grey-zone submission, answers with a challenge, and replays the original submission once it is solved.
   Drivers: a self-hosted proof of work (ALTCHA compatible, the default), Turnstile, hCaptcha and Friendly Captcha.
+  Solving waives the challenge band only: the replay is scored again, keeps the visitor's address, and still quarantines in the quarantine band.
+  A Livewire re-run or an upload resubmission gets a single-use pass, kept server-side and bound to the policy, the scored input and the session.
   `FormShield::respond()` returns the challenge response for controllers that do not use the middleware.
 - Escalating bans (`bans`, `banAfter()`), and a per-form cap, `rate_limits.per_form_per_minute`.
-- Held actions: `$verdict->unlessSpam()` holds a side effect on a quarantined record, and `markAsHam()` runs it.
+  A banned sender is counted against the caps like anyone, and its verdicts are not logged.
+- Held actions: `$verdict->unlessSpam()` holds a side effect on a quarantined record, and `markAsHam()` runs it once the review is committed.
+  Each held entry is signed with a key derived from `FORM_SHIELD_HASH_KEY` and checked before it is unserialised.
   New `spam_held` column and `SubmissionReleased` event.
 - Report-only mode (`report_only`, `reportOnly()`) for challenges, bans and rate limits.
   It records `would_*` findings, and `form-shield:report` and the digest show them.
 - Verdicts carry an `action`, an `actor` and every `findings` entry, and `passes()` is true only for `Action::Allow`.
 - Fluent per-form policies: `FormShield::policy('contact')->threshold(5)->signal(...)`, plus `policyUsing()` to choose the policy per request and `cachePrefixUsing()` to separate tenants.
+  A form rendered without a profile is minted for the policy the resolver picks.
+- Livewire components name their policy in `formShieldProfile()`, used by mount, reset and inspection.
 - One `signals` config block per signal (`enabled`, `weight`, `mode`, `options`).
   `mode: report` records a signal's findings without letting them count, and a signal that throws no longer fails the request.
 - Tokens are versioned and signed, bound to the profile, and verified against `APP_PREVIOUS_KEYS`.
+  A token no key verifies is quarantined as `no_token`.
   `tokens.bind_session`, `tokens.single_use` and `tokens.legacy_until` are new.
-- A queued re-score (`RescoreSubmission`, `SubmissionRescored`) runs the networked checks on the stored row.
+- A queued re-score (`RescoreSubmission`, `SubmissionRescored`) runs the networked checks on a saved record, from a redacted `SubmissionSnapshot`, and leaves reviewed rows alone.
 - New events: `SubmissionThrottled`, `SignalFailed`, `SubmissionRescored` and `SubmissionReleased`.
 - Storage: the `spam_action`, `spam_actor`, `spam_profile`, `spam_campaign` and `spam_held` columns, keyed hashes of the IP, network and email (`FORM_SHIELD_HASH_KEY`), a `Recorder` contract, and `form-shield:columns --upgrade`.
-- Client v2: the endpoint returns `names`, `values` and `expires_at`, the script re-arms forms after restores and navigation and refreshes tokens before they expire, and the module is published as `@itxshakil/form-shield`.
-- Doctor checks for the hash key, challenge drivers, challenge bands and the new columns.
+- Client v2: the endpoint returns `names`, `values` and `expires_at`, and the script re-arms forms after restores and navigation and refreshes tokens before they expire.
+  The module will be published to npm as `@itxshakil/form-shield`, with types for the client and `challenge.js`.
+  The challenge solver runs in a Web Worker (`worker-src blob:`) and on the page where a worker is refused.
+- Doctor checks for the hash key, `APP_PREVIOUS_KEYS`, the 1.x token window, `no_mx` without storage, challenge drivers, challenge bands and the new columns.
 
 ### Changed
 - PHP 8.3 and `ext-sodium` are required.
 - The timestamp token is `v2.<issued_at>.<profile>.<nonce>.<mac>`, and the JS marker is `sha256("form-shield-marker:" + token)`.
 - `SubmissionInspected` and `SubmissionQuarantined` carry a `SubmissionSnapshot` and fire after storage.
+- `VerdictStatus` has a `Challenge` case, so an exhaustive `match` on it needs a new arm.
 - An undefined profile falls back to `default` with one logged warning, where it threw.
 - The built-in log stores keyed hashes by default.
   Set `store.raw_identifiers` to keep the raw IP and email.
 - `foreign_script` is off until you name the scripts your visitors write in.
-- With `store.auto` on, the MX check runs in a queued re-score after the response.
+- The MX check, and any `DeferredSignal`, never runs before the response: it runs in a queued re-score once the verdict is saved on a record.
+  Set `options.inline` on a signal to run it during inspection, as in 1.x.
+- Rate limit, exemption and duplicate cache keys hold keyed hashes, and the caps and bans use `cache_store` when it is set.
 - `form-shield:report --profile` filters on the stored policy name, and reads every row without it.
 - A hard-flagged verdict lists the soft findings too, and the stateful soft signals run on it.
 - `FormShield::extend()` closures receive a `Policy`, may return a `Finding`, and no longer write to the config.

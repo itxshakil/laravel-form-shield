@@ -51,8 +51,14 @@ The package parks the submission, encrypted in the cache for `challenge.park_sec
   See [Livewire](livewire.md#challenges).
 
 A solved challenge is single use, and a parked submission is replayed once.
-The replay counts as a `human` actor, goes through your route's own middleware (session and CSRF) like the original request, and is allowed unless a hard signal fires on it.
-It is not counted against the rate caps a second time.
+The replay counts as a `human` actor and goes through your route's own middleware (session and CSRF) like the original request.
+A replay posted from another session carries the original form's CSRF token, so it fails with a `419`.
+It keeps the visitor's address: the endpoint passes the address the live request resolved, and a trusted proxy's forwarding headers, so caps, bans and the stored IP hash see the visitor, not the proxy.
+It is not counted against the rate caps a second time, and `duplicate` doesn't count it as a copy of its own first post.
+
+Solving waives the challenge band and nothing else.
+The replay is scored again, and only a `Challenge` action turns into `Allow`: a score in the quarantine band, or a hard signal, still quarantines it.
+The endpoint marks the request it replays itself, in the same process, so no header or client state can claim a solved challenge.
 
 ## Write the controller for it
 
@@ -129,6 +135,9 @@ FORM_SHIELD_FRIENDLY_CAPTCHA_API_KEY=...
 
 A provider with no keys falls back to `pow` at runtime, with one logged warning, and `form-shield:doctor` fails for it.
 Provider calls time out after 3 seconds, and a failed call counts as a wrong answer, so the submission stays parked.
+An id with nothing parked under it is answered with a `410` before any provider is asked.
+When Turnstile or hCaptcha report the hostname the widget was solved on, it must be the host the solution was posted to.
+The Friendly Captcha script is pinned to one version with its integrity hash.
 
 A provider's widget is rendered on the challenge page, which only a browser form gets.
 A Livewire or JSON client cannot solve a provider challenge by itself: the shield script announces `form-shield:challenge-failed`, and your page has to render the provider's widget and post its token.
@@ -136,11 +145,16 @@ Use `pow` for those forms.
 
 The proof-of-work difficulty is `challenge.pow.max_number` (100000 is about a second on a phone), and an issued challenge stays solvable for `challenge.expires_seconds`.
 
+The npm module's `challenge.js` searches in a Web Worker built from a Blob URL, so the page stays responsive.
+A Content Security Policy needs `worker-src blob:` for that.
+Where the worker is refused or fails, the search runs on the page instead, a little slower to paint.
+
 ## Uploads
 
 A file can't be parked.
-After the challenge, a visitor with an upload is asked to submit the form again, and that next submission from their session passes once.
-A stateless JSON client sends the header `X-Form-Shield-Solved: <parkedId>` with the resubmission instead.
+After the challenge, a visitor with an upload is asked to submit the form again.
+The solved pass is bound to the policy, the input that was scored (without the shield fields and the CSRF token) and the session, so the same form submitted again skips the challenge band once, and anything else is scored as usual.
+A JSON client gets `{"form_shield": {"solved": true, "resubmit": true}}` and posts the same body again.
 
 ## Settings
 
@@ -162,6 +176,7 @@ The replay goes through your route's own `web` stack, and a second session and c
 Do not put `StartSession` or `EncryptCookies` in your global middleware.
 
 The parked submission and the solved passes live in the cache, so use a shared store (Redis or the database) when you run several servers.
+A Livewire or upload pass is kept there, never in the page.
 The parked copy is encrypted with your app key, drops uploaded files, and keeps only a short list of safe headers.
 
 ## Testing a challenge

@@ -42,7 +42,8 @@ Read the field names from `names`, never from the order of the keys in `values`.
 `FormShield::fields()` still returns the plain map of values for PHP callers.
 `FormShield::fieldSet()` returns the same shape as the endpoint, and is what to pass as an Inertia prop.
 
-Responses are `Cache-Control: no-store`. Fetch fields when the form is shown, not when the page loads, if the page can sit open for a long time.
+Responses are `Cache-Control: no-store`.
+Fetch fields when the form is shown, not when the page loads, if the page can sit open for a long time.
 
 ## Restores and long-open forms
 
@@ -63,7 +64,7 @@ Network errors during a refresh are silent.
 import { fetchShield, armShield, fieldNamesFrom } from '../../vendor/itxshakil/laravel-form-shield/resources/js/client.js';
 ```
 
-The same module is published to npm as `@itxshakil/form-shield`, with TypeScript types:
+The same module will be published to npm as `@itxshakil/form-shield`, with TypeScript types, when 2.0 leaves alpha:
 
 ```js
 import { fetchShield, armShield, fieldNamesFrom } from '@itxshakil/form-shield';
@@ -112,12 +113,14 @@ With a challenge band in the policy, a grey-zone JSON or Inertia submission gets
 {"form_shield": {"challenge": {"parkedId": "...", "payload": {...}, "url": "https://example.com/form-shield/challenge/...", "driver": "pow", "expiresAt": 1798000000}}}
 ```
 
-Solve it with `solve()` from `@itxshakil/form-shield/challenge.js`, and post `{"solution": "..."}` to `url` with the same CSRF header your form used.
+Solve it with `solve()` from `resources/js/challenge.js` (`@itxshakil/form-shield/challenge.js` once on npm), and post `{"solution": "..."}` to `url` with the same CSRF header your form used.
+The solver runs in a Web Worker, so a Content Security Policy needs `worker-src blob:`; without it, it solves on the page.
 The response is your route's own response to the original submission, which the server replays.
 With Inertia, handle the `409` in `router.on('invalid', ...)`.
 
-When the submission had files, they couldn't be held: the endpoint answers `{"form_shield": {"solved": true, "resubmit": true, "parkedId": "..."}}`.
-Submit the form again with the header `X-Form-Shield-Solved: <parkedId>`, and it passes once.
+When the submission had files, they couldn't be held: the endpoint answers `{"form_shield": {"solved": true, "resubmit": true}}`.
+Submit the same form again, with fresh shield fields if you like, and it skips the challenge band once.
+The pass is bound to the input that was scored, so a changed form is scored as usual.
 
 ## Embedded booking or lead widgets
 

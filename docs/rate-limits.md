@@ -1,6 +1,7 @@
 # Rate limits
 
-Caps are off by default. Turn them on in the config, or per profile:
+Caps are off by default.
+Turn them on in the config, or per profile:
 
 ```php
 'rate_limits' => [
@@ -17,11 +18,18 @@ Or set `FORM_SHIELD_IP_ALLOWLIST=10.0.0.0/8,203.0.113.4`.
 
 ## Behaviour
 
-- Every inspection counts as an attempt, clean or spam. A flood is a flood either way.
-- A sender over a cap gets a `rate_limited` verdict (`$verdict->isRateLimited`, `$verdict->retryAfter` in seconds). It isn't spam, so storing it as spam would pollute the report.
-- With the middleware, rate-limited requests get a `429` with `Retry-After`. Set `middleware.reject_rate_limited` to `false` to handle them yourself.
-- Allowlisted IPs and CIDR ranges (IPv4 and IPv6) skip every cap and the network count. Everything else still applies to them.
-- Counters use your default cache store through Laravel's `RateLimiter`. Use a shared store (Redis, database) when you run several servers.
+- Every inspection counts as an attempt, clean or spam.
+  A flood is a flood either way.
+- A sender over a cap gets a `rate_limited` verdict (`$verdict->isRateLimited`, `$verdict->retryAfter` in seconds).
+  It isn't spam, so storing it as spam would pollute the report.
+- With the middleware, rate-limited requests get a `429` with `Retry-After`.
+  Set `middleware.reject_rate_limited` to `false` to handle them yourself.
+- A cap in [report-only mode](report-only.md) never answers `429`, behind the middleware or not: the verdict records a `would_rate_limit` finding instead.
+- Allowlisted IPs and CIDR ranges (IPv4 and IPv6) skip every cap and the network count.
+  Everything else still applies to them.
+- Counters use `cache_store` when it is set, else your rate limiter's store, through Laravel's `RateLimiter`.
+  Use a shared store (Redis, database) when you run several servers.
+- Counter keys hold keyed hashes of the address and email (`FORM_SHIELD_HASH_KEY`), never the raw values.
 
 - Windows are fixed, not sliding: each counter runs for a day (or an hour) from its first hit, then resets.
 
@@ -32,9 +40,12 @@ One seen in production posted a contact form about 80 times a day from six addre
 
 So every attempt is also counted against the sender's network, per profile and per day, whether or not a cap is set:
 
-- `network_prefix` sets the network size: /24 for IPv4 and /64 for IPv6 by default. An IPv4-mapped IPv6 address counts as IPv4.
-- The [`busy_network`](signals.md#soft-signals) soft signal fires once a network passes `signals.busy_network.options.after` attempts (default 5). Hard-flagged attempts (honeypot, `too_fast`) count too, which is what makes a flood visible.
-- `per_network_per_day` caps the network outright. It is off by default.
+- `network_prefix` sets the network size: /24 for IPv4 and /64 for IPv6 by default.
+  An IPv4-mapped IPv6 address counts as IPv4.
+- The [`busy_network`](signals.md#soft-signals) soft signal fires once a network passes `signals.busy_network.options.after` attempts (default 5).
+  Hard-flagged attempts (honeypot, `too_fast`) count too, which is what makes a flood visible.
+- `per_network_per_day` caps the network outright.
+  It is off by default.
   Offices, campuses and mobile carriers (carrier-grade NAT) put many real people behind one network, so measure with the signal and the report before setting a cap.
 
 ## Per form
@@ -67,7 +78,8 @@ FormShield::policy('contact')->banAfter(quarantines: 3, windowSeconds: 3600);
 ```
 
 A banned sender gets your normal success response.
-Nothing is inspected, stored or counted against any cap, so a bot that is banned learns nothing and fills nothing.
+No signal runs and nothing is stored, so a banned bot learns nothing and fills nothing.
+It is still counted against the caps like anyone, so over a cap it gets the same `429` anyone would: a ban can't be told apart from no ban.
 The verdict is `Action::Ban` with a hard `banned` finding, and `$verdict->passes()` is false.
 The first ban lasts `base_seconds`, and each repeat within `memory_seconds` doubles it, up to `max_seconds`.
 
@@ -76,12 +88,14 @@ The first ban lasts `base_seconds`, and each repeat within `memory_seconds` doub
 - `network` also strikes and bans the sender's whole network (`network_prefix`).
   It is off by default, because offices and mobile carriers share a network, and one bot there would lock real people out.
 - Strikes and bans are keyed by a keyed hash of the address, in your cache, so use a shared store when you run several servers.
+- A quarantine found later, by the queued re-score, is no strike: the re-score never holds the address.
 
 Try a ban in [report-only mode](report-only.md) first: it counts strikes and records a `would_ban` finding, and bans nobody.
 
 ## Behind a proxy
 
-Caps and the network count key on `$request->ip()`. Behind a load balancer or Cloudflare, configure Laravel's [trusted proxies](https://laravel.com/docs/requests#configuring-trusted-proxies), or every visitor shares the proxy's IP and one cap.
+Caps and the network count key on `$request->ip()`.
+Behind a load balancer or Cloudflare, configure Laravel's [trusted proxies](https://laravel.com/docs/requests#configuring-trusted-proxies), or every visitor shares the proxy's IP and one cap.
 
 This matters even with every cap off, because `busy_network` is on by default.
 With misconfigured proxies, every visitor counts against one network, so after five submissions a day each one carries `busy_network` (+2).

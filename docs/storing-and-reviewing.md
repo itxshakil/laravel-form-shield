@@ -1,6 +1,7 @@
 # Storing verdicts and reviewing
 
-You have two options. Pick one per form; you can mix them across forms.
+You have two options.
+Pick one per form; you can mix them across forms.
 
 | | Columns on your table | Built-in log |
 |---|---|---|
@@ -18,7 +19,8 @@ php artisan form-shield:columns inquiries            # writes the migration
 php artisan form-shield:columns inquiries --migrate  # ...and runs it
 ```
 
-The command refuses a table that already has spam columns, won't write a second migration for the same table, and warns (but still writes) if the table doesn't exist yet. The migration it writes is just:
+The command refuses a table that already has spam columns, won't write a second migration for the same table, and warns (but still writes) if the table doesn't exist yet.
+The migration it writes is just:
 
 ```php
 Schema::create('inquiries', function (Blueprint $table) {
@@ -97,7 +99,10 @@ $inquiry->isFalsePositive();      // reviewed ham, detector flagged it
 $inquiry->isMissedSpam();         // reviewed spam, detector passed it
 ```
 
-Don't spread `$verdict->toAttributes()` into `create()`. If the model has a `$fillable` list (most do), Laravel silently drops the spam columns, and the row is saved as "not spam". Under `Model::shouldBeStrict()` you get an exception instead. `createWithVerdict()` and `applyVerdict()` force-fill only the verdict columns; your own `$data` still goes through `$fillable`.
+Don't spread `$verdict->toAttributes()` into `create()`.
+If the model has a `$fillable` list (most do), Laravel silently drops the spam columns, and the row is saved as "not spam".
+Under `Model::shouldBeStrict()` you get an exception instead.
+`createWithVerdict()` and `applyVerdict()` force-fill only the verdict columns; your own `$data` still goes through `$fillable`.
 
 `markAsSpam()` and `markAsHam()` never touch `spam_reason`, `spam_score` or `spam_signals`, and they dispatch `SubmissionReviewed`.
 `markAsHam()` also runs the [held actions](held-actions.md) of the row, and `markAsSpam()` discards them.
@@ -115,8 +120,10 @@ The log stores hashes, not the raw IP address and email.
 They are enough to group submissions by sender and to see which network a flood came from, and the log holds no address that a breach could leak.
 The hashes are keyed with `FORM_SHIELD_HASH_KEY`, which the installer generates.
 Keep that key apart from `APP_KEY`, so rotating the app key does not change every stored hash.
+Without it, a key derived from `APP_KEY` is used, and `form-shield:doctor` warns.
 To store the raw `ip` and `email` as well, set `store.raw_identifiers` to `true`.
 Upgrading a 1.x log adds the hash columns and leaves the raw values it already has.
+Its rows keep their 1.x outcome: `spam_action` stays empty and reads from `is_spam`, and `spam_profile` is copied from the 1.x `profile` column, so `form-shield:report --profile` still finds them.
 
 If you created the table before 1.3, widen its payload column.
 It was `TEXT`, which MySQL caps at 64KB, and one long non-ASCII message, once encrypted, could exceed that and fail to save:
@@ -136,12 +143,15 @@ $record->attachTo($ticket);
 // or in one go: FormShield::record($request, $verdict, $ticket);
 ```
 
-Set `FORM_SHIELD_STORE=true` (`store.auto`) to log every inspection without calling `record()`. `FormShield::recorded($request)` returns the row written for the current request.
+Set `FORM_SHIELD_STORE=true` (`store.auto`) to log every inspection without calling `record()`.
+`FormShield::recorded($request)` returns the row written for the current request.
 
 What gets stored:
 
-- **The payload**, minus `_token`, `_method`, the shield fields and every key in `store.redact` (passwords and card fields by default), at any depth, so `user[password]` is dropped too. Uploaded files become a `[Illuminate\Http\UploadedFile]` placeholder, and long strings are capped at 10,000 characters.
-- **Encrypted at rest** with your app key (`store.encrypt_payload`). Rotating `APP_KEY` makes old payloads unreadable; the verdict columns are unaffected.
+- **The payload**, minus `_token`, `_method`, the shield fields and every key in `store.redact` (passwords and card fields by default), at any depth, so `user[password]` is dropped too.
+  Uploaded files become a `[Illuminate\Http\UploadedFile]` placeholder, and long strings are capped at 10,000 characters.
+- **Encrypted at rest** with your app key (`store.encrypt_payload`).
+  Rotating `APP_KEY` makes old payloads unreadable; the verdict columns are unaffected.
 - **Hashed:** the sender's IP, network and email, as above.
 - **Not stored:** rate-limited and expired submissions, and submissions from a banned sender.
   Logging floods would let a bot fill your table.
@@ -155,17 +165,20 @@ What gets stored:
 Schedule::command('model:prune', ['--model' => [\Itxshakil\FormShield\Models\ShieldSubmission::class]])->daily();
 ```
 
-Unreviewed rows older than `store.retention_days` (90) are removed. Reviewed rows are kept, because they're the report's ground truth.
+Unreviewed rows older than `store.retention_days` (90) are removed.
+Reviewed rows are kept, because they're the report's ground truth.
 
 To customise the model (extra relations, a different connection), extend `ShieldSubmission` and set `store.model`.
 
 ## Store clean submissions too
 
-Store the verdict on **every** row, not only flagged ones. The report needs the signal maps of clean rows to count misses, and to see which signals fire on legitimate traffic.
+Store the verdict on **every** row, not only flagged ones.
+The report needs the signal maps of clean rows to count misses, and to see which signals fire on legitimate traffic.
 
 ## Handling the ham decision
 
-`markAsHam()` only records the label. To send the email the detector held back, listen for the event:
+`markAsHam()` only records the label.
+To send the email the detector held back, listen for the event:
 
 ```php
 Event::listen(function (SubmissionReviewed $event) {
@@ -177,9 +190,12 @@ Event::listen(function (SubmissionReviewed $event) {
 
 ## A minimal review screen
 
-Any admin UI works: Filament, Nova, or a plain Blade table. You need a list of `unreviewed()->spam()` rows, and two buttons calling `markAsHam()` / `markAsSpam()`. Showing `spam_signals` next to each row helps reviewers see why it was flagged.
+Any admin UI works: Filament, Nova, or a plain Blade table.
+You need a list of `unreviewed()->spam()` rows, and two buttons calling `markAsHam()` / `markAsSpam()`.
+Showing `spam_signals` next to each row helps reviewers see why it was flagged.
 
-Review a sample of **clean** rows now and then too. Misses only show up in the report if someone marks them.
+Review a sample of **clean** rows now and then too.
+Misses only show up in the report if someone marks them.
 
 ## The quarantine digest
 
@@ -213,7 +229,8 @@ For Slack or another channel, extend it and send it from your own command; its p
 
 ## Pruning
 
-Nothing is pruned automatically. With Laravel's `Prunable`:
+Nothing is pruned automatically.
+With Laravel's `Prunable`:
 
 ```php
 public function prunable(): Builder

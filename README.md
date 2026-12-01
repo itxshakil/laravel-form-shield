@@ -8,15 +8,25 @@
 
 **Spam scoring for Laravel forms, with no CAPTCHA. Suspected spam is quarantined instead of rejected, and the rules are tuned against your own labelled data.**
 
-A honeypot catches the dumbest bots. A CAPTCHA catches more, but it costs you real visitors, a third-party script, and a privacy question. Rejecting suspected spam outright quietly throws away the occasional real lead, and nobody ever finds out.
+A honeypot catches the dumbest bots.
+A CAPTCHA catches more, but it costs you real visitors, a third-party script, and a privacy question.
+Rejecting suspected spam outright quietly throws away the occasional real lead, and nobody ever finds out.
 
 Form Shield is the layer after the honeypot:
 
-- **It scores, it doesn't guess.** Hard signals (honeypot, forged token, too fast) flag on their own. Soft signals (no JavaScript, duplicate message, disposable or dead email domain, link in the name field, gibberish...) add up to a threshold, and no single soft signal can quarantine anyone.
-- **It quarantines.** A flagged submission gets the normal success page, but no email goes out and no side effects run. You keep the row. Bots learn nothing, and a false positive is one click to recover.
-- **It challenges only the grey zone.** If you set a challenge band, a submission that scores between "fine" and "spam" gets a short proof-of-work or CAPTCHA, and is replayed once it is solved.
+- **It scores, it doesn't guess.**
+  Hard signals (honeypot, forged token, too fast) flag on their own.
+  Soft signals (no JavaScript, duplicate message, disposable or dead email domain, link in the name field, gibberish...) add up to a threshold, and no single soft signal can quarantine anyone.
+- **It quarantines.**
+  A flagged submission gets the normal success page, but no email goes out and no side effects run.
+  You keep the row.
+  Bots learn nothing, and a false positive is one click to recover.
+- **It challenges only the grey zone.**
+  If you set a challenge band, a submission that scores between "fine" and "spam" gets a short proof-of-work or CAPTCHA, and is replayed once it is solved.
   Nobody types anything twice.
-- **It learns from your labels.** Every verdict is stored, spam or not. When someone marks a submission as spam or ham, `php artisan form-shield:report` shows each signal's precision, so you tune weights from data instead of hunches.
+- **It learns from your labels.**
+  Every verdict is stored, spam or not.
+  When someone marks a submission as spam or ham, `php artisan form-shield:report` shows each signal's precision, so you tune weights from data instead of hunches.
 
 Example report output:
 
@@ -53,7 +63,8 @@ The installer publishes the config, then asks where verdicts should be stored:
 
 For scripts and CI: `php artisan form-shield:install --table=inquiries --migrate` or `--log --migrate`.
 
-Upgrading from 1.x? Run `composer require itxshakil/laravel-form-shield:^2.0`, `php artisan form-shield:upgrade` and `php artisan migrate`, then read [UPGRADING.md](UPGRADING.md).
+Upgrading from 1.x?
+Run `composer require itxshakil/laravel-form-shield:^2.0`, `php artisan form-shield:upgrade` and `php artisan migrate`, then read [UPGRADING.md](UPGRADING.md).
 
 Then check the setup, locally and in your deploy script:
 
@@ -65,7 +76,8 @@ It fails on problems that weaken the shield without any error: a missing `APP_KE
 It warns about a honeypot name autofill recognises, a weight at or over the threshold, and the PCRE JIT being off.
 `php artisan about` also lists the main settings.
 
-Using [Laravel Boost](https://github.com/laravel/boost)? The package ships Boost guidelines that teach your AI agent where the shield goes and how to inspect, store and test.
+Using [Laravel Boost](https://github.com/laravel/boost)?
+The package ships Boost guidelines that teach your AI agent where the shield goes and how to inspect, store and test.
 Pick `itxshakil/laravel-form-shield` when `php artisan boost:install` lists third-party guidelines.
 
 ## Quick start
@@ -86,7 +98,9 @@ Pick `itxshakil/laravel-form-shield` when `php artisan boost:install` lists thir
 @formShieldScripts
 ```
 
-**2. Store verdicts.** If you picked an existing table, the installer already wrote the migration. You can also run it on its own:
+**2. Store verdicts.**
+If you picked an existing table, the installer already wrote the migration.
+You can also run it on its own:
 
 ```bash
 php artisan form-shield:columns inquiries
@@ -108,7 +122,8 @@ class Inquiry extends Model
 
 **3. Inspect, store, and skip the side effects for spam.**
 
-Give each form a profile name, so it can get its own rules later. Add it to `config/form-shield.php` (an empty array uses the defaults):
+Give each form a profile name, so it can get its own rules later.
+Add it to `config/form-shield.php` (an empty array uses the defaults):
 
 ```php
 'profiles' => [
@@ -145,9 +160,13 @@ public function store(Request $request)
 }
 ```
 
-> **Don't** write `Inquiry::create([...$data, ...$verdict->toAttributes()])`. If your model lists its fields in `$fillable`, Laravel silently drops the spam columns and every row is saved as "not spam". `createWithVerdict()` fills `$data` normally and force-fills only the verdict columns. The two-step equivalent is `Inquiry::make($data)->applyVerdict($verdict)->save()`.
+> **Don't** write `Inquiry::create([...$data, ...$verdict->toAttributes()])`.
+> If your model lists its fields in `$fillable`, Laravel silently drops the spam columns and every row is saved as "not spam".
+> `createWithVerdict()` fills `$data` normally and force-fills only the verdict columns.
+> The two-step equivalent is `Inquiry::make($data)->applyVerdict($verdict)->save()`.
 
-**No table of your own?** Use the built-in log instead of the `Inquiry` model:
+**No table of your own?**
+Use the built-in log instead of the `Inquiry` model:
 
 ```php
 $verdict = FormShield::inspect($request, 'contact');
@@ -158,7 +177,8 @@ if ($verdict->passes()) {
 }
 ```
 
-**Prefer `match`?** Every verdict has an `action`:
+**Prefer `match`?**
+Every verdict has an `action`:
 
 ```php
 use Itxshakil\FormShield\Enums\Action;
@@ -195,7 +215,9 @@ See [the quarantine digest](docs/storing-and-reviewing.md#the-quarantine-digest)
 
 ## Optional: reject obvious spam content
 
-The scoring above never shows an error, because the point is that bots can't tell what was caught. A few patterns are different: a real person can fix them, so it's kinder to say so. `NoSpamContent` is a normal validation rule for those:
+The scoring above never shows an error, because the point is that bots can't tell what was caught.
+A few patterns are different: a real person can fix them, so it's kinder to say so.
+`NoSpamContent` is a normal validation rule for those:
 
 ```php
 use Itxshakil\FormShield\Rules\NoSpamContent;
@@ -203,7 +225,9 @@ use Itxshakil\FormShield\Rules\NoSpamContent;
 'message' => ['required', 'string', new NoSpamContent],
 ```
 
-It fails with a visible error for more than 2 links, HTML or BBCode link markup, or a configured phrase like "quality backlinks". Leave it out if you'd rather everything went through quarantine. See [signals](docs/signals.md#content-rules).
+It fails with a visible error for more than 2 links, HTML or BBCode link markup, or a configured phrase like "quality backlinks".
+Leave it out if you'd rather everything went through quarantine.
+See [signals](docs/signals.md#content-rules).
 
 ## Prefer middleware?
 
@@ -214,8 +238,12 @@ Route::post('/contact', ContactController::class)->middleware('form-shield:conta
 $verdict = $request->spamVerdict();
 ```
 
-The middleware applies the rate caps up front (a `429`) and, if you turn it on, rejects expired forms (a `422`). It never rejects spam, because quarantine is your controller's job.
-If a policy has a [challenge band](docs/challenges.md), it also swaps the challenge in for your response, so act only when `$verdict->passes()`. The inspection itself runs on the first `spamVerdict()` call, so call it **after validation**. A visitor who fixes a typo and resubmits shouldn't be scored as a duplicate of their own first attempt. The same applies when you call `FormShield::inspect()` yourself.
+The middleware applies the rate caps up front (a `429`) and, if you turn it on, rejects expired forms (a `422`).
+It never rejects spam, because quarantine is your controller's job.
+If a policy has a [challenge band](docs/challenges.md), it also swaps the challenge in for your response, so act only when `$verdict->passes()`.
+The inspection itself runs on the first `spamVerdict()` call, so call it **after validation**.
+A visitor who fixes a typo and resubmits shouldn't be scored as a duplicate of their own first attempt.
+The same applies when you call `FormShield::inspect()` yourself.
 
 ## Livewire
 
@@ -229,9 +257,15 @@ class ContactForm extends Component
     public string $email = '';
     public string $message = '';
 
+    // The policy the token is minted for at mount; leave it out for `default`.
+    protected function formShieldProfile(): string
+    {
+        return 'contact';
+    }
+
     public function save(): void
     {
-        $verdict = $this->inspectFormShield('contact', ['email' => $this->email, 'message' => $this->message]);
+        $verdict = $this->inspectFormShield(data: ['email' => $this->email, 'message' => $this->message]);
         // ...
     }
 }
@@ -247,7 +281,8 @@ class ContactForm extends Component
 
 ## Inertia, SPAs, and cross-origin forms
 
-Share `FormShield::fieldSet()` as a prop, or enable the JSON endpoint (`form-shield.route.enabled`). Then arm the shield on the form's first interaction:
+Share `FormShield::fieldSet()` as a prop, or enable the JSON endpoint (`form-shield.route.enabled`).
+Then arm the shield on the form's first interaction:
 
 ```js
 import { armShield, fieldNamesFrom } from '../../vendor/itxshakil/laravel-form-shield/resources/js/client.js';
@@ -316,11 +351,13 @@ class ContactTest extends TestCase
 | What happens on a false positive | lead lost | lead lost | quarantined, recoverable |
 | Tells you which rules are wrong | no | no | yes, precision per signal |
 
-Form Shield isn't a CAPTCHA replacement for high-value targets like login or signup under attack. It's for contact, quote, booking, newsletter and lead forms, where the cost of a lost real message is high and the attacker is a generic bot.
+Form Shield isn't a CAPTCHA replacement for high-value targets like login or signup under attack.
+It's for contact, quote, booking, newsletter and lead forms, where the cost of a lost real message is high and the attacker is a generic bot.
 
 ## Origin
 
-Form Shield is extracted from the contact and booking forms of a production hosting platform, where it replaced a CAPTCHA proposal. The design decisions are written up in [docs/how-it-works.md](docs/how-it-works.md).
+Form Shield is extracted from the contact and booking forms of a production hosting platform, where it replaced a CAPTCHA proposal.
+The design decisions are written up in [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Upgrading
 
@@ -343,7 +380,8 @@ Three commands do most of it: `composer require itxshakil/laravel-form-shield:^2
 
 Two changes: autofill no longer quarantines people silently, and attempts are counted per network.
 
-*Honeypot autofill.* Browser and password-manager autofill could fill the honeypot and silently quarantine a real person.
+*Honeypot autofill.*
+Browser and password-manager autofill could fill the honeypot and silently quarantine a real person.
 - A filled honeypot is now hard only when the shield script didn't run.
   When it did, the fill scores as the soft signal `honeypot_with_js` (weight 3).
   A test that posts a filled honeypot to prove quarantine should send `$this->formShieldFields(withJs: false)`, the shape a bot sends.
@@ -356,9 +394,11 @@ Two changes: autofill no longer quarantines people silently, and attempts are co
   With `allowed_fields` set, each of those posts fires `unexpected_fields` (+2) in that window.
 - Move `<x-form-shield />` to the end of each form, just before the submit button.
 
-*Busy networks.* Every attempt also counts against the sender's network (/24 or /64), and the soft signal `busy_network` (weight 2) fires after `signals.busy_network.options.after` (5) attempts a day from one network.
+*Busy networks.*
+Every attempt also counts against the sender's network (/24 or /64), and the soft signal `busy_network` (weight 2) fires after `signals.busy_network.options.after` (5) attempts a day from one network.
 - Check your [trusted proxies](docs/rate-limits.md#behind-a-proxy) first: if every visitor shares the proxy's IP, every visitor counts against one network.
-- A test that inspects more than five times from one network (127.0.0.1 in HTTP tests) will see the signal. Vary the IP, or leave `busy_network` out of that profile's `signals`.
+- A test that inspects more than five times from one network (127.0.0.1 in HTTP tests) will see the signal.
+  Vary the IP, or leave `busy_network` out of that profile's `signals`.
 
 ### 1.1
 
@@ -370,11 +410,13 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). New signals are especially welcome; please include precision numbers from real traffic if you have them.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+New signals are especially welcome; please include precision numbers from real traffic if you have them.
 
 ## Security
 
-Please report vulnerabilities privately. See [SECURITY.md](SECURITY.md).
+Please report vulnerabilities privately.
+See [SECURITY.md](SECURITY.md).
 
 ## Credits
 

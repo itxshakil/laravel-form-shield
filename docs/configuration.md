@@ -1,12 +1,14 @@
 # Configuration
 
-`php artisan form-shield:install` publishes the config file. To publish it on its own:
+`php artisan form-shield:install` publishes the config file.
+To publish it on its own:
 
 ```bash
 php artisan vendor:publish --tag=form-shield-config
 ```
 
-Every key is documented inline in `config/form-shield.php`. The important ones:
+Every key is documented inline in `config/form-shield.php`.
+The important ones:
 
 | Key | Default | What it does |
 |---|---|---|
@@ -40,14 +42,17 @@ Every key is documented inline in `config/form-shield.php`. The important ones:
 
 | Check | Fails or warns when |
 |---|---|
-| `APP_KEY` | Fails when it is empty: tokens are encrypted with it. |
+| `APP_KEY` | Fails when it is empty: tokens are signed with it. |
+| `APP_PREVIOUS_KEYS` | Warns when it is empty: rotating `APP_KEY` without moving the old key here quarantines every form that is already open. |
+| `tokens.legacy_until` | Warns when it accepts 1.x tokens past the deploy time plus `max_age_seconds`, longer than any 1.x page could still be open. |
 | Honeypot name | Warns when it contains a word autofill recognises (`email`, `name`, `phone`, `fax`, `address`, `company`...). |
 | Cache stores | Fails outside `local` and `testing` when the rate limiter's store or `cache_store` uses the `array` or `null` driver. |
 | `FORM_SHIELD_HASH_KEY` | Warns when it is unset, because hashes then use a key derived from `APP_KEY`. |
-| Profiles | Fails when a profile can't be resolved, and warns when a weight is at or over its threshold, or a challenge band is not under the quarantine band. |
+| Profiles | Warns when a weight is at or over its threshold, or a challenge band is not under the quarantine band. |
 | Challenge driver | Fails, per profile, when the driver is unknown or a provider is missing its `site_key` or `secret`. |
 | Exemption model | Fails when the exemption is on and `exemption.model` isn't an Eloquent model. |
 | Log table | Fails when `store.auto` is on and the table doesn't exist, and warns when it lacks the 2.0 hash or `spam_held` columns. |
+| Deferred signal `no_mx` | Warns when it is on, `store.auto` is off and its `options.inline` is off: it then runs only for the verdicts your app saves. |
 | `pcre.jit` | Warns when it is off for the CLI. Check the web server's PHP too. |
 
 Trusted proxies can't be checked from the command line.
@@ -76,6 +81,7 @@ FORM_SHIELD_DNS_CHECK=false          # in CI and local dev
 FORM_SHIELD_IP_ALLOWLIST=10.0.0.0/8,203.0.113.4
 FORM_SHIELD_STORE=true               # log every inspection to form_shield_submissions
 FORM_SHIELD_HASH_KEY=base64:...      # written by form-shield:install and form-shield:upgrade
+FORM_SHIELD_LEGACY_UNTIL=1798000000  # after a 1.x upgrade: the deploy time plus max_age_seconds
 FORM_SHIELD_CHALLENGE_DRIVER=pow     # pow, turnstile, hcaptcha or friendly_captcha
 FORM_SHIELD_DIGEST_TO=team@example.com
 FORM_SHIELD_REVIEW_URL=https://example.com/admin/quarantine

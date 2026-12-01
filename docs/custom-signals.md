@@ -73,7 +73,13 @@ or implement `Itxshakil\FormShield\Contracts\HardSignal`.
 
 ## Deferred signals
 
-Implement `Itxshakil\FormShield\Contracts\DeferredSignal` for anything slow or networked, such as a reputation API. It runs last, and only while the verdict is still undecided.
+Implement `Itxshakil\FormShield\Contracts\DeferredSignal` for anything slow or networked, such as a reputation API.
+It never runs before the response: it runs in the queued re-score once the verdict is saved on a record, and only while the verdict is still undecided.
+See [deferred signals](signals.md#deferred-signals).
+
+The re-score rebuilds the submission from a `SubmissionSnapshot`, so a deferred signal sees the redacted input (strings capped at 10000 characters) and the user agent.
+It sees no IP address, and no field in `store.redact`.
+Set `options.inline` on the signal to run it during inspection instead, with the full submission.
 
 ## Removing a built-in
 
@@ -85,8 +91,12 @@ To drop a signal for one form only, disable it in that policy: `'signals' => ['f
 
 ## Reading the submission safely
 
-`Submission::string($key)` returns `''` for anything that isn't a string, such as arrays, numbers or nulls. Use it, or the policy helpers (`$policy->email($submission)`, `->name($submission)`, `->message($submission)`, which follow the `inputs` map), instead of reaching into `all()`. Bots post hostile shapes on purpose.
+`Submission::string($key)` returns `''` for anything that isn't a string, such as arrays, numbers or nulls.
+Use it, or the policy helpers (`$policy->email($submission)`, `->name($submission)`, `->message($submission)`, which follow the `inputs` map), instead of reaching into `all()`.
+Bots post hostile shapes on purpose.
 
 ## Contributing a signal
 
-If a signal is useful beyond your app, open a PR. Include its precision from `form-shield:report` on real traffic and its innocent explanations. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+If a signal is useful beyond your app, open a PR.
+Include its precision from `form-shield:report` on real traffic and its innocent explanations.
+See [CONTRIBUTING.md](../CONTRIBUTING.md).
