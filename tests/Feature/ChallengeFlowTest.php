@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Route;
@@ -22,6 +24,14 @@ final class ChallengeFlowTest extends TestCase
     use CreatesTables;
 
     private int $sent = 0;
+
+    protected function tearDown(): void
+    {
+        TrustProxies::flushState();
+        Request::setTrustedProxies([], Request::HEADER_X_FORWARDED_FOR);
+
+        parent::tearDown();
+    }
 
     protected function setUp(): void
     {
@@ -150,7 +160,7 @@ final class ChallengeFlowTest extends TestCase
         $solution = ['solution' => $this->solveFormShieldChallenge($challenge['payload'])];
 
         $this->postJson($challenge['url'], $solution)->assertOk();
-        $this->postJson($challenge['url'], $solution)->assertStatus(422);
+        $this->postJson($challenge['url'], $solution)->assertStatus(410);
 
         self::assertSame(1, Inquiry::query()->count());
     }
@@ -223,22 +233,110 @@ final class ChallengeFlowTest extends TestCase
     }
 
     #[Test]
-    public function a_replay_from_another_session_is_not_treated_as_solved(): void
+    public function a_replay_from_another_session_fails_its_csrf_check(): void
     {
-        $page = $this->post('/web-contact', $this->challenged());
+        $this->app->bind(PreventRequestForgery::class, StrictCsrf::class);
+
+        $page = $this->withSession(['_token' => 'token-a'])->post('/web-contact', $this->challenged(['_token' => 'token-a']));
+        $page->assertOk()->assertSee('data-form-shield-challenge', false);
+        $sessionId = $this->app['session']->getId();
         $challenge = $page->viewData('challenge');
+        $solution = ['solution' => $this->solveFormShieldChallenge($challenge->payload)];
+
+        // Forget what the test process holds in memory: each request reads its own session.
+        $this->app['session']->driver()->flush();
+        $this->app['session']->driver()->save();
 
         $this->withCookie(config('session.cookie'), str_repeat('x', 40))
-            ->post(route('form-shield.challenge', $challenge->parkedId), ['solution' => $this->solveFormShieldChallenge($challenge->payload)]);
+            ->post(route('form-shield.challenge', $challenge->parkedId), $solution)
+            ->assertStatus(419);
 
         self::assertSame(0, Inquiry::query()->count());
     }
 
     #[Test]
+    public function a_replay_from_the_same_session_passes_its_csrf_check(): void
+    {
+        $this->app->bind(PreventRequestForgery::class, StrictCsrf::class);
+
+        $page = $this->withSession(['_token' => 'token-a'])->post('/web-contact', $this->challenged(['_token' => 'token-a']));
+        $sessionId = $this->app['session']->getId();
+        $challenge = $page->viewData('challenge');
+
+        $this->app['session']->driver()->setId(str_repeat('y', 40));
+        $this->app['session']->driver()->flush();
+
+        $this->withCookie(config('session.cookie'), $sessionId)
+            ->post(route('form-shield.challenge', $challenge->parkedId), ['solution' => $this->solveFormShieldChallenge($challenge->payload)])
+            ->assertRedirect('/thanks');
+
+        self::assertSame(1, Inquiry::query()->count());
+    }
+
+    #[Test]
+    public function solving_waives_only_the_challenge_band(): void
+    {
+        // A soft signal that fires only on its second run: the replay scores
+        // in the quarantine band, and solving the challenge doesn't excuse that.
+        $runs = 0;
+        FormShield::extend('second_look', static function () use (&$runs): bool {
+            return ++$runs > 1;
+        }, weight: 5);
+
+        $challenge = $this->challengeFrom($this->postJson('/contact', $this->challenged()));
+
+        $this->postJson($challenge['url'], ['solution' => $this->solveFormShieldChallenge($challenge['payload'])])
+            ->assertOk()
+            ->assertJsonPath('action', 'quarantine')
+            ->assertJsonPath('actor', 'human');
+
+        self::assertSame(0, Inquiry::query()->count());
+    }
+
+    #[Test]
+    public function a_solved_replay_is_not_a_duplicate_of_its_own_first_pass(): void
+    {
+        FormShield::policy('tight')->challengeAbove(2)->quarantineAbove(4)->signal('duplicate', weight: 3);
+        Route::post('/tight', static fn (Request $request) => response()->json(['action' => $request->spamVerdict()?->action->value]))
+            ->middleware('form-shield:tight');
+
+        $challenge = $this->challengeFrom($this->postJson('/tight', $this->humanPayload(['name' => 'Jane', 'message' => 'A quote for hosting please, my shop needs it.', '_fs_js' => ''], profile: 'tight')));
+
+        $this->postJson($challenge['url'], ['solution' => $this->solveFormShieldChallenge($challenge['payload'])])
+            ->assertOk()
+            ->assertJsonPath('action', 'allow');
+    }
+
+    #[Test]
+    public function a_replay_keeps_the_client_ip_behind_a_trusted_proxy(): void
+    {
+        TrustProxies::at('10.0.0.1');
+        Route::post('/whoami', static fn (Request $request) => response()->json(['ip' => $request->ip(), 'action' => $request->spamVerdict()?->action->value]))
+            ->middleware('form-shield:contact');
+        $proxied = ['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.5'];
+
+        $challenge = $this->challengeFrom($this->call('POST', '/whoami', $this->challenged(), [], [], [...$proxied, 'HTTP_ACCEPT' => 'application/json']));
+
+        $this->call('POST', $challenge['url'], ['solution' => $this->solveFormShieldChallenge($challenge['payload'])], [], [], [...$proxied, 'HTTP_ACCEPT' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('ip', '203.0.113.5')
+            ->assertJsonPath('action', 'allow');
+    }
+
+    #[Test]
+    public function an_unknown_parked_id_is_gone_before_any_check(): void
+    {
+        $this->postJson(route('form-shield.challenge', str_repeat('z', 40)), ['solution' => 'anything'])
+            ->assertStatus(410)
+            ->assertJsonPath('form_shield.error', 'expired');
+    }
+
+    #[Test]
     public function an_upload_is_solved_then_submitted_again(): void
     {
+        $input = $this->challenged();
         $page = $this->withHeader('Referer', 'http://localhost/contact-form')
-            ->post('/web-contact', $this->challenged(['attachment' => UploadedFile::fake()->create('cv.pdf', 10)]));
+            ->post('/web-contact', [...$input, 'attachment' => UploadedFile::fake()->create('cv.pdf', 10)]);
         $sessionId = $this->app['session']->getId();
         $challenge = $page->viewData('challenge');
 
@@ -249,22 +347,29 @@ final class ChallengeFlowTest extends TestCase
 
         self::assertSame(0, Inquiry::query()->count());
 
-        // The person submits again from a fresh form: the solved pass for their session is honoured once.
-        $this->withCookie(config('session.cookie'), $sessionId)
-            ->post('/web-contact', $this->challenged(['attachment' => UploadedFile::fake()->create('cv.pdf', 10)]))
-            ->assertRedirect('/thanks');
-        self::assertSame(1, Inquiry::query()->count());
-
+        // Other input from the same session does not get the pass.
         $this->withCookie(config('session.cookie'), $sessionId)
             ->post('/web-contact', $this->challenged())
             ->assertOk()
             ->assertSee('data-form-shield-challenge', false);
+
+        // The person submits the same form again, with a fresh token: the pass is honoured once.
+        $this->withCookie(config('session.cookie'), $sessionId)
+            ->post('/web-contact', [...$input, ...$this->formShieldFields(20, false, 'contact'), 'attachment' => UploadedFile::fake()->create('cv.pdf', 10)])
+            ->assertRedirect('/thanks');
+        self::assertSame(1, Inquiry::query()->count());
+
+        // The pass is spent: the same input again is scored like any repeat.
+        $this->withCookie(config('session.cookie'), $sessionId)
+            ->post('/web-contact', [...$input, ...$this->formShieldFields(20, false, 'contact')]);
+        self::assertSame(1, Inquiry::query()->count());
     }
 
     #[Test]
-    public function a_json_upload_is_told_to_resubmit_with_the_solved_header(): void
+    public function a_json_upload_is_told_to_resubmit_the_same_input(): void
     {
-        $challenge = $this->challengeFrom($this->postJson('/contact', $this->challenged(['attachment' => UploadedFile::fake()->create('cv.pdf', 10)])));
+        $input = $this->challenged();
+        $challenge = $this->challengeFrom($this->postJson('/contact', [...$input, 'attachment' => UploadedFile::fake()->create('cv.pdf', 10)]));
 
         $this->postJson($challenge['url'], ['solution' => $this->solveFormShieldChallenge($challenge['payload'])])
             ->assertOk()
@@ -273,7 +378,11 @@ final class ChallengeFlowTest extends TestCase
 
         self::assertSame(0, Inquiry::query()->count());
 
+        // Naming the parked id in the old header buys nothing for other input.
         $this->postJson('/contact', $this->challenged(), ['X-Form-Shield-Solved' => $challenge['parkedId']])
+            ->assertStatus(409);
+
+        $this->postJson('/contact', [...$input, ...$this->formShieldFields(20, false, 'contact')])
             ->assertOk()
             ->assertJsonPath('actor', 'human');
         self::assertSame(1, Inquiry::query()->count());
@@ -384,6 +493,72 @@ final class ChallengeFlowTest extends TestCase
         self::assertCount(1, $component->dispatched);
 
         // The pass is spent: the next submission is scored again.
+        $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0', 'HTTP_X_LIVEWIRE' => 'true']));
         self::assertFalse($component->save()->passes());
+    }
+
+    #[Test]
+    public function a_solved_livewire_pass_does_not_carry_to_another_component_in_the_batch(): void
+    {
+        $make = fn (string $message): object => new class($message)
+        {
+            use WithFormShield;
+
+            public string $name = 'Jane';
+
+            /** @var list<array{0: string, 1: array<string, mixed>}> */
+            public array $dispatched = [];
+
+            public function __construct(public string $message) {}
+
+            public function all(): array
+            {
+                return ['name' => $this->name, 'message' => $this->message];
+            }
+
+            protected function formShieldProfile(): string
+            {
+                return 'contact';
+            }
+
+            public function save(): Verdict
+            {
+                return $this->inspectFormShield();
+            }
+
+            public function dispatch(string $event, mixed ...$params): void
+            {
+                $this->dispatched[] = [$event, $params];
+            }
+        };
+
+        $first = $make('Please send a quote for the hosting plan for my shop.');
+        $second = $make('A different message, about a different hosting plan entirely.');
+        $first->formShield = FormShield::fields('contact');
+        $second->formShield = FormShield::fields('contact');
+        $this->travel(20)->seconds();
+        $livewire = fn () => $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0', 'HTTP_X_LIVEWIRE' => 'true']));
+
+        $livewire();
+        self::assertSame(Action::Challenge, $first->save()->action);
+        $params = $first->dispatched[0][1];
+        $this->postJson($params['url'], ['solution' => $this->solveFormShieldChallenge($params['payload'])])->assertOk();
+
+        // One Livewire request, both components. The second names the first's
+        // parked id in its client-writable state; it must not share the pass.
+        $livewire();
+        $second->formShield['_fs_parked'] = $params['parkedId'];
+
+        self::assertTrue($first->save()->passes());
+        self::assertSame(Action::Challenge, $second->save()->action);
+    }
+}
+
+/** The CSRF check as it runs outside tests: Laravel skips it while unit tests run. */
+final class StrictCsrf extends PreventRequestForgery
+{
+    protected function runningUnitTests()
+    {
+        return false;
     }
 }

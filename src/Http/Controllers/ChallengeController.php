@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Facade;
 use Itxshakil\FormShield\Challenges\ChallengeManager;
 use Itxshakil\FormShield\Challenges\ParkedSubmission;
 use Itxshakil\FormShield\Challenges\SolvedChallenges;
+use Itxshakil\FormShield\FormShield;
 use Itxshakil\FormShield\Http\Responder;
 use Itxshakil\FormShield\Support\Value;
 use Symfony\Component\HttpFoundation\Response;
@@ -29,9 +30,11 @@ use Symfony\Component\HttpFoundation\Response;
  * data, and encrypt the replay's cookies twice. The live request's cookies
  * and CSRF headers are passed to the replay untouched.
  *
- * A Livewire submission isn't replayed: the component re-runs its action,
- * and the pass written here lets that run through. An upload can't be
- * replayed either, since files aren't parked: the visitor submits it again.
+ * The replay is marked as solved in-process, on the rebuilt request, so no
+ * pass exists that another request could spend. A Livewire submission isn't
+ * replayed: the component re-runs its action, and the pass written here
+ * lets that run through for the same input. An upload can't be replayed
+ * either, since files aren't parked: the visitor submits the same input again.
  */
 final class ChallengeController
 {
@@ -45,11 +48,15 @@ final class ChallengeController
     public function __invoke(Request $request, string $parkedId): Response
     {
         $solution = $request->input('solution');
-
-        // Verify before taking the submission out: a wrong guess leaves it parked.
         $found = ParkedSubmission::find($parkedId);
 
-        if (! is_string($solution) || ! $this->drivers->forPolicy($found->policy ?? 'default')->verify($parkedId, $solution)) {
+        // Nothing parked under this id: no provider is asked about it.
+        if ($found === null) {
+            return $this->notice($request, 'expired', null, 410);
+        }
+
+        // Verify before taking the submission out: a wrong guess leaves it parked.
+        if (! is_string($solution) || ! $this->drivers->forPolicy($found->policy)->verify($parkedId, $solution)) {
             return $this->notice($request, 'invalid', $found, 422);
         }
 
@@ -66,19 +73,18 @@ final class ChallengeController
         }
 
         if ($parked->filesPresent) {
-            $this->solved->mark($parked, bySession: true);
+            $this->solved->mark($parked);
 
             return $this->notice($request, 'resubmit', $parked, 200);
         }
-
-        $this->solved->mark($parked);
 
         return $this->replay($parked, $request);
     }
 
     private function replay(ParkedSubmission $parked, Request $request): Response
     {
-        $replay = $parked->toRequest($request, SolvedChallenges::HEADER);
+        $replay = $parked->toRequest($request);
+        $replay->attributes->set(FormShield::REPLAY_ATTRIBUTE, ['policy' => $parked->policy, 'parked' => $parked->id]);
 
         try {
             return $this->container->make(Kernel::class)->handle($replay);
@@ -94,7 +100,7 @@ final class ChallengeController
     {
         if ($request->expectsJson()) {
             $body = $outcome === 'resubmit'
-                ? ['solved' => true, 'resubmit' => true, 'parkedId' => $parked?->id]
+                ? ['solved' => true, 'resubmit' => true]
                 : ['solved' => false, 'error' => $outcome];
 
             return new JsonResponse(['form_shield' => $body], $status, Responder::noStore());

@@ -24,12 +24,22 @@ use Itxshakil\FormShield\Support\Value;
  * out exactly once to be replayed. Uploaded files can't be held, so a parked
  * upload only remembers that it had files: the visitor submits it again.
  *
+ * It also keeps a hash of the input that was scored (see
+ * SolvedChallenges::inputHash()), which binds the pass a solved Livewire or
+ * upload challenge earns to that same input.
+ *
  * @internal
  */
 final readonly class ParkedSubmission
 {
     /** The request headers kept for the replay. Nothing that authenticates. */
     public const HEADERS = ['Accept', 'Content-Type', 'X-Inertia', 'X-Livewire', 'Accept-Language', 'User-Agent', 'Referer'];
+
+    /** Headers the live request passes to the replay: the CSRF token and the browser's own origin report. */
+    private const LIVE_HEADERS = ['X-CSRF-TOKEN', 'X-XSRF-TOKEN', 'Sec-Fetch-Site'];
+
+    /** Forwarding headers, passed to the replay only from a trusted proxy. */
+    private const FORWARDED_HEADERS = ['Forwarded', 'X-Forwarded-For', 'X-Forwarded-Host', 'X-Forwarded-Port', 'X-Forwarded-Proto', 'X-Forwarded-Prefix'];
 
     /**
      * @param  array<array-key, mixed>  $input  Without the shield fields and files.
@@ -45,10 +55,15 @@ final readonly class ParkedSubmission
         public ?string $sessionId,
         public string $policy,
         public bool $filesPresent,
+        public string $inputHash = '',
     ) {}
 
-    /** Park the request and return its id. */
-    public static function park(Request $request, string $policy): string
+    /**
+     * Park the request and return its id.
+     *
+     * @param  array<array-key, mixed>|null  $scored  The input that was scored, when it isn't the request body (Livewire).
+     */
+    public static function park(Request $request, string $policy, ?array $scored = null): string
     {
         $id = Str::random(40);
         $headers = [];
@@ -73,9 +88,10 @@ final readonly class ParkedSubmission
             'route' => $route instanceof Route ? $route->getName() : null,
             // The body only: a query string travels in the URL. Files are never in it.
             'input' => $livewire ? [] : Arr::except(
-                $request->isJson() ? $request->json()->all() : $request->request->all(),
+                SolvedChallenges::body($request),
                 array_values(app(FormShield::class)->fieldNames()),
             ),
+            'input_hash' => app(SolvedChallenges::class)->inputHash($scored ?? SolvedChallenges::body($request)),
             'headers' => $headers,
             'session' => $request->hasSession() ? $request->session()->getId() : null,
             'policy' => $policy,
@@ -114,11 +130,13 @@ final readonly class ParkedSubmission
     /**
      * The original request, rebuilt for the HTTP kernel.
      *
-     * It travels with the live request's client details (address, cookies,
-     * CSRF headers), so the route's own middleware sees the same visitor:
-     * the session, the CSRF check and the rate caps apply as they would have.
+     * It travels with the live request's client details (cookies, CSRF
+     * headers, and the client address the live request resolved, with the
+     * forwarding headers of a trusted proxy), so the route's own middleware
+     * sees the same visitor: the session, the CSRF check, the rate caps and
+     * bans apply as they would have.
      */
-    public function toRequest(Request $live, string $solvedHeader): Request
+    public function toRequest(Request $live): Request
     {
         $server = array_filter(
             $live->server->all(),
@@ -127,18 +145,24 @@ final readonly class ParkedSubmission
         );
 
         foreach ($this->headers as $name => $value) {
-            $server[$name === 'Content-Type' ? 'CONTENT_TYPE' : 'HTTP_'.strtoupper(str_replace('-', '_', $name))] = $value;
+            $server[self::serverKey($name)] = $value;
         }
 
-        foreach (['X-CSRF-TOKEN', 'X-XSRF-TOKEN'] as $name) {
+        $passed = $live->isFromTrustedProxy() ? [...self::LIVE_HEADERS, ...self::FORWARDED_HEADERS] : self::LIVE_HEADERS;
+
+        foreach ($passed as $name) {
             $value = $live->headers->get($name);
 
             if (is_string($value) && $value !== '') {
-                $server['HTTP_'.str_replace('-', '_', $name)] = $value;
+                $server[self::serverKey($name)] = $value;
             }
         }
 
-        $server['HTTP_'.strtoupper(str_replace('-', '_', $solvedHeader))] = $this->id;
+        $ip = $live->ip();
+
+        if (is_string($ip) && $ip !== '') {
+            $server['REMOTE_ADDR'] = $ip;
+        }
 
         $json = $this->isJson();
 
@@ -160,6 +184,11 @@ final readonly class ParkedSubmission
         $scheme = parse_url($referer, PHP_URL_SCHEME);
 
         return in_array($scheme, ['http', 'https'], true) && parse_url($referer, PHP_URL_HOST) === $live->getHost() ? $referer : null;
+    }
+
+    private static function serverKey(string $header): string
+    {
+        return $header === 'Content-Type' ? 'CONTENT_TYPE' : 'HTTP_'.strtoupper(str_replace('-', '_', $header));
     }
 
     private static function decode(string $id, mixed $stored): ?self
@@ -196,6 +225,7 @@ final readonly class ParkedSubmission
             $session === '' ? null : $session,
             Value::string($data['policy'] ?? null, 'default'),
             ($data['files_present'] ?? false) === true,
+            Value::string($data['input_hash'] ?? null),
         );
     }
 

@@ -7,70 +7,48 @@ namespace Itxshakil\FormShield\Challenges;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Config\Repository as Config;
+use Illuminate\Http\Request;
 use Itxshakil\FormShield\Support\CacheKey;
 use Itxshakil\FormShield\Support\Value;
 
 /**
- * The single-use passes written when a challenge is solved.
+ * The single-use passes written when a challenge is solved for a submission
+ * that can't be replayed: a Livewire action, which re-runs itself, and an
+ * upload, which the visitor submits again.
  *
- * A pass is keyed by the parked submission's id and exists only after the
- * driver verified a solution for it, so a client that merely sends the
- * `X-Form-Shield-Solved` header with an id it was given gains nothing. It is
- * bound to the policy and, when the parked submission had one, the session,
- * and it is spent by the first inspection that presents it.
+ * A pass exists only after the driver verified a solution. It is bound to the
+ * policy, a hash of the input that was scored (without the shield fields),
+ * and the session when the parked submission had one, so it carries over to
+ * that same submission only. It is kept server-side, never named by the
+ * client, and spent by the first inspection that matches it.
+ *
+ * A plain HTTP submission needs no pass: the challenge endpoint replays it
+ * in-process and marks the rebuilt request itself.
  *
  * @internal
  */
 final class SolvedChallenges
 {
-    public const HEADER = 'X-Form-Shield-Solved';
+    /** Input keys that never count toward the hash: they change between two posts of the same form. */
+    private const VOLATILE = ['_token'];
 
     public function __construct(
         private readonly Config $config,
         private readonly CacheFactory $cache,
     ) {}
 
-    /**
-     * Record a solved challenge. With `$bySession`, the session's next
-     * submission to the policy also finds the pass without naming its id:
-     * a classic upload form, submitted again by hand.
-     */
-    public function mark(ParkedSubmission $parked, bool $bySession = false): void
+    /** Record a solved challenge for the parked submission's input. */
+    public function mark(ParkedSubmission $parked): void
     {
-        $ttl = $this->ttl();
-
-        $this->store()->put($this->key($parked->id), ['policy' => $parked->policy, 'session' => $parked->sessionId], $ttl);
-
-        if ($bySession && $parked->sessionId !== null) {
-            $this->store()->put($this->sessionKey($parked->sessionId, $parked->policy), $parked->id, $ttl);
-        }
+        $this->store()->put($this->key($parked->policy, $parked->inputHash, $parked->sessionId), $parked->id, $this->ttl());
     }
 
-    /**
-     * Spend the pass for this policy, if there is one. `$parkedId` comes from
-     * the header or the Livewire state; without one, the session's pass is
-     * looked up.
-     */
-    public function consume(?string $parkedId, string $policy, ?string $sessionId): bool
+    /** Spend the pass for this policy and input, if there is one. */
+    public function consume(string $policy, string $inputHash, ?string $sessionId): bool
     {
-        if (($parkedId === null || $parkedId === '') && $sessionId !== null) {
-            $parkedId = Value::string($this->store()->pull($this->sessionKey($sessionId, $policy)));
-        }
+        $key = $this->key($policy, $inputHash, $sessionId);
 
-        if ($parkedId === null || $parkedId === '') {
-            return false;
-        }
-
-        $key = $this->key($parkedId);
-        $pass = Value::map($this->store()->get($key));
-
-        if ($pass === [] || ($pass['policy'] ?? null) !== $policy) {
-            return false;
-        }
-
-        $boundTo = $pass['session'] ?? null;
-
-        if (is_string($boundTo) && ($sessionId === null || ! hash_equals($boundTo, $sessionId))) {
+        if (! is_string($this->store()->get($key))) {
             return false;
         }
 
@@ -81,21 +59,53 @@ final class SolvedChallenges
 
         $this->store()->forget($key);
 
-        if ($sessionId !== null) {
-            $this->store()->forget($this->sessionKey($sessionId, $policy));
-        }
-
         return true;
     }
 
-    private function key(string $parkedId): string
+    /**
+     * A stable hash of the input a submission was scored on: the shield
+     * fields and the CSRF token left out, keys sorted at every depth, and
+     * anything that is not a scalar or an array reduced to its type.
+     *
+     * @param  array<array-key, mixed>  $input
+     */
+    public function inputHash(array $input): string
     {
-        return CacheKey::make('solved', hash('sha256', $parkedId));
+        $ignored = [
+            ...self::VOLATILE,
+            Value::string($this->config->get('form-shield.fields.honeypot'), 'form_reference'),
+            Value::string($this->config->get('form-shield.fields.timestamp'), '_fs_started'),
+            Value::string($this->config->get('form-shield.fields.js'), '_fs_js'),
+        ];
+
+        return hash('sha256', (string) json_encode(self::canonical(array_diff_key($input, array_flip($ignored)))));
     }
 
-    private function sessionKey(string $sessionId, string $policy): string
+    /**
+     * The body of a request, as a parked submission keeps it: JSON or form
+     * fields, never the query string or files.
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function body(Request $request): array
     {
-        return CacheKey::make('solved-session', hash('sha256', $sessionId), hash('sha256', $policy));
+        return $request->isJson() ? $request->json()->all() : $request->request->all();
+    }
+
+    private static function canonical(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            ksort($value);
+
+            return array_map(self::canonical(...), $value);
+        }
+
+        return is_scalar($value) || $value === null ? $value : '['.get_debug_type($value).']';
+    }
+
+    private function key(string $policy, string $inputHash, ?string $sessionId): string
+    {
+        return CacheKey::make('solved', hash('sha256', $policy), $inputHash, $sessionId === null ? '-' : hash('sha256', $sessionId));
     }
 
     private function ttl(): int

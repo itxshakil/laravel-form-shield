@@ -44,6 +44,9 @@ final class FormShield
 
     public const SOLVED_ATTRIBUTE = 'form_shield.solved';
 
+    /** Set by the challenge endpoint on the request it replays: `['policy' => string, 'parked' => string]`. */
+    public const REPLAY_ATTRIBUTE = 'form_shield.replay';
+
     /** Set when `policyUsing()` picked the request's policy, rather than the app naming it. */
     public const RESOLVED_ATTRIBUTE = 'form_shield.policy_resolved';
 
@@ -206,25 +209,42 @@ final class FormShield
     }
 
     /**
-     * Whether this request replays, or resubmits, a challenge its sender
-     * solved for the policy. The single-use pass is spent on the first call;
-     * later calls for the same request return the same answer.
+     * Whether this request is the replay of a challenge its sender solved for
+     * the policy, or resubmits the same input after solving one (an upload,
+     * or a Livewire action re-run). Solving waives only the challenge band.
+     *
+     * `$input` is the input that is scored, when it isn't the request body
+     * (Livewire). A resubmission's single-use pass is spent on the first
+     * call; later calls for the same request, policy and input return the
+     * same answer.
+     *
+     * @param  array<array-key, mixed>|null  $input
      */
-    public function challengeSolved(Request $request, string $profile, ?string $parkedId = null): bool
+    public function challengeSolved(Request $request, string $profile, ?array $input = null): bool
     {
-        $known = $request->attributes->get(self::SOLVED_ATTRIBUTE);
+        // Set in-process by the challenge endpoint on the request it rebuilt:
+        // no header or client state can claim it.
+        $replay = $request->attributes->get(self::REPLAY_ATTRIBUTE);
 
-        if (is_bool($known)) {
-            return $known;
+        if (is_array($replay)) {
+            return ($replay['policy'] ?? null) === $profile;
         }
 
-        $parkedId ??= $request->headers->get(SolvedChallenges::HEADER);
+        $passes = $this->container->make(SolvedChallenges::class);
+        $hash = $passes->inputHash($input ?? SolvedChallenges::body($request));
+        $known = Value::map($request->attributes->get(self::SOLVED_ATTRIBUTE));
+        $key = $profile.'|'.$hash;
+
+        if (is_bool($known[$key] ?? null)) {
+            return $known[$key];
+        }
+
         $sessionId = $request->hasSession() ? $request->session()->getId() : null;
-        $solved = $this->container->make(SolvedChallenges::class)->consume($parkedId, $profile, $sessionId);
+        $known[$key] = $passes->consume($profile, $hash, $sessionId);
 
-        $request->attributes->set(self::SOLVED_ATTRIBUTE, $solved);
+        $request->attributes->set(self::SOLVED_ATTRIBUTE, $known);
 
-        return $solved;
+        return $known[$key];
     }
 
     /** The log row written for this request, if any. */

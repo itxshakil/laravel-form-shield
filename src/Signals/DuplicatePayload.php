@@ -37,6 +37,12 @@ final class DuplicatePayload implements Evaluates
 
     private function fires(Submission $submission, Policy $profile): bool
     {
+        // The replay of a solved challenge carries the payload its own first
+        // pass recorded here: it is that submission, not a copy of it.
+        if ($submission->challengeSolved()) {
+            return false;
+        }
+
         $message = $profile->message($submission);
 
         if ($message === '') {

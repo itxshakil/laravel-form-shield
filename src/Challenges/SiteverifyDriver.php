@@ -19,7 +19,10 @@ use Itxshakil\FormShield\Support\Value;
  *
  * Verification fails closed. On a timeout or an error response the solution
  * is refused, the submission stays parked, and the error is reported.
- * The provider spends each token, so a solution can't be replayed.
+ * The provider spends each token, so a solution can't be replayed. When the
+ * provider reports the hostname the widget was solved on, it must be this
+ * request's host, so a token solved on another site that shares the site
+ * key is refused.
  */
 abstract class SiteverifyDriver implements ChallengeDriver
 {
@@ -53,7 +56,13 @@ abstract class SiteverifyDriver implements ChallengeDriver
             return false;
         }
 
-        return $response->json('success') === true;
+        if ($response->json('success') !== true) {
+            return false;
+        }
+
+        $hostname = $response->json('hostname');
+
+        return ! is_string($hostname) || $hostname === '' || strcasecmp($hostname, request()->getHost()) === 0;
     }
 
     public function siteKey(): string

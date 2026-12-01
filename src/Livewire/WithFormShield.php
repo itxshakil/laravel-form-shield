@@ -40,7 +40,8 @@ use Itxshakil\FormShield\Verdict;
  * With a policy that has a challenge band, a grey-zone submission gets
  * `Action::Challenge`: the trait dispatches the `form-shield:challenge`
  * browser event, the shield script solves it and submits the form again, and
- * that second run passes. So act only when `$verdict->passes()`.
+ * that second run, with the same input, skips the challenge band. So act only
+ * when `$verdict->passes()`.
  *
  * @property array<string, string> $formShield
  */
@@ -48,9 +49,6 @@ trait WithFormShield
 {
     /** @var array<string, string> */
     public array $formShield = [];
-
-    /** Where the component keeps the id of a submission parked for a challenge. */
-    private const FORM_SHIELD_PARKED = '_fs_parked';
 
     /** Livewire calls mount<TraitName>() automatically. */
     public function mountWithFormShield(): void
@@ -81,20 +79,17 @@ trait WithFormShield
         $shield = array_intersect_key($this->formShield, array_flip(FormShield::fieldNames()));
         $submission = Submission::fromArray([...$data, ...$shield], $request->ip(), $request->userAgent());
 
-        // The re-run after a solved challenge. The parked id was set by the
-        // server below; a client that edits it gains nothing, since the pass
-        // exists only for a challenge that was solved.
-        $parkedId = $this->formShield[self::FORM_SHIELD_PARKED] ?? null;
-        unset($this->formShield[self::FORM_SHIELD_PARKED]);
-
-        if (is_string($parkedId) && FormShield::challengeSolved($request, FormShield::policyName($request, $profile), $parkedId)) {
+        // The re-run after a solved challenge. The pass is kept server-side,
+        // bound to the policy and to this exact input, so nothing in the
+        // component's client state can claim it.
+        if (FormShield::challengeSolved($request, $profile, $data)) {
             $submission = $submission->withAttemptCounted()->withChallengeSolved();
         }
 
         $verdict = FormShield::inspect($submission, $profile);
 
         if ($verdict->action === Action::Challenge && Value::bool(config('form-shield.challenge.enabled'), true)) {
-            $this->challengeFormShield($request, $verdict->profile);
+            $this->challengeFormShield($request, $verdict->profile, $data);
         }
 
         return $verdict;
@@ -103,14 +98,14 @@ trait WithFormShield
     /**
      * Park the submission and ask the browser to solve a challenge. The shield
      * script solves it, posts the solution, then submits the form again; this
-     * component's next inspectFormShield() call finds the pass and is allowed.
-     * Nothing else happens on this request: the app acts only on passes().
+     * component's next inspectFormShield() call with the same input finds the
+     * pass. Nothing else happens on this request: the app acts only on passes().
+     *
+     * @param  array<string, mixed>  $scored
      */
-    private function challengeFormShield(Request $request, string $profile): void
+    private function challengeFormShield(Request $request, string $profile, array $scored): void
     {
-        $challenge = app(Responder::class)->challenge($request, $profile);
-
-        $this->formShield[self::FORM_SHIELD_PARKED] = $challenge['parkedId'];
+        $challenge = app(Responder::class)->challenge($request, $profile, $scored);
 
         self::dispatchFormShieldEvent($this, 'form-shield:challenge', $challenge);
     }

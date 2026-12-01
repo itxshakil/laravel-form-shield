@@ -71,16 +71,18 @@ final class Responder
      * Park the request and issue a challenge for it. What the client needs
      * to solve it and where to post the solution.
      *
+     * @param  array<array-key, mixed>|null  $scored  The input that was scored, when it isn't the request body (Livewire).
      * @return array{parkedId: string, payload: array<string, mixed>, url: string, driver: string, expiresAt: int}
      */
-    public function challenge(Request $request, string $policy): array
+    public function challenge(Request $request, string $policy, ?array $scored = null): array
     {
-        return $this->describe($this->issue($request, $policy));
+        return $this->describe($this->issue($request, $policy, $scored));
     }
 
-    private function issue(Request $request, string $policy): Challenge
+    /** @param  array<array-key, mixed>|null  $scored */
+    private function issue(Request $request, string $policy, ?array $scored = null): Challenge
     {
-        return $this->drivers->forPolicy($policy)->issue(ParkedSubmission::park($request, $policy));
+        return $this->drivers->forPolicy($policy)->issue(ParkedSubmission::park($request, $policy, $scored));
     }
 
     /** @return array{parkedId: string, payload: array<string, mixed>, url: string, driver: string, expiresAt: int} */

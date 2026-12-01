@@ -18,7 +18,8 @@
 @section('scripts')
     @php($nonce = \Illuminate\Support\Facades\Vite::cspNonce())
     @include('form-shield::challenge.provider-callback', ['nonce' => $nonce])
-    <script type="module" src="https://cdn.jsdelivr.net/npm/@friendlycaptcha/sdk@0.1.9/site.min.js" async defer{!! $nonce ? ' nonce="'.e($nonce).'"' : '' !!}></script>
+    {{-- Pinned, with the hash of that exact file: a changed CDN copy is refused by the browser. --}}
+    <script type="module" src="https://cdn.jsdelivr.net/npm/@friendlycaptcha/sdk@0.1.9/site.min.js" integrity="sha384-bKzehXIt3ECYSFev63IQJpx6bSLs1dU4CI3hVRiBc84p5QBmeZl/nV3i9Cs9//Wl" crossorigin="anonymous" async defer{!! $nonce ? ' nonce="'.e($nonce).'"' : '' !!}></script>
     <script{!! $nonce ? ' nonce="'.e($nonce).'"' : '' !!}>
         document.addEventListener('frc:widget.complete', function (event) {
             window.formShieldSolved(event.detail && event.detail.response);

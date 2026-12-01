@@ -53,7 +53,8 @@ use Throwable;
  *
  * A submission marked `withChallengeSolved()` (the replay of a challenge the
  * sender solved) skips the token checks, which its first pass already made,
- * counts as `human`, and is allowed unless a hard finding fires.
+ * and counts as `human`. Solving waives the challenge band and nothing else:
+ * a score in the quarantine band, or a hard finding, still quarantines.
  *
  * A signal that is disabled for the profile doesn't run. One in `report` mode
  * is recorded but never counts toward the score or the action. One that throws
@@ -206,12 +207,6 @@ final class Inspector implements InspectorContract
 
         $deferredDomains = null;
 
-        if ($solved) {
-            // Soft findings are kept for the report, but they can no longer
-            // change the outcome, so networked checks aren't worth running.
-            return Verdict::make($hard ? $profile->actionFor(0, true) : Action::Allow, $actor, [...$findings, ...$would], $profile->name, threshold: $threshold);
-        }
-
         if ($submission->deferredQueued()) {
             if (! $hard && $this->score($findings) < $threshold && $this->pendingDeferred($profile) !== []) {
                 $deferredDomains = $this->domains($submission, $profile);
@@ -221,6 +216,12 @@ final class Inspector implements InspectorContract
         }
 
         $action = $profile->actionFor($this->score($findings), $hard);
+
+        // The sender already solved this policy's challenge for this input.
+        if ($solved && $action === Action::Challenge) {
+            $action = Action::Allow;
+        }
+
         $would = [...$would, ...$this->wouldChallenge($profile, $this->score($findings), $hard)];
 
         return Verdict::make($action, $actor, [...$findings, ...$would], $profile->name, threshold: $threshold, deferredDomains: $deferredDomains);

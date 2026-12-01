@@ -233,6 +233,51 @@ final class ChallengeDriversTest extends TestCase
     }
 
     #[Test]
+    public function the_provider_is_not_called_for_an_unknown_parked_id(): void
+    {
+        config()->set('form-shield.challenge.driver', 'turnstile');
+        Http::fake(['*' => Http::response(['success' => true])]);
+
+        $this->postJson(route('form-shield.challenge', str_repeat('z', 40)), ['solution' => 'good'])->assertStatus(410);
+
+        Http::assertNothingSent();
+    }
+
+    /** @param class-string<ChallengeDriver> $class */
+    #[Test]
+    #[DataProvider('providers')]
+    public function a_token_solved_on_another_host_is_refused(string $name, string $class, string $endpoint, string $siteKey): void
+    {
+        Http::fake(['*' => Http::response(['success' => true, 'hostname' => 'evil.example'])]);
+
+        self::assertFalse($this->app->make($class)->verify('parked-1', 'token-1'));
+    }
+
+    /** @param class-string<ChallengeDriver> $class */
+    #[Test]
+    #[DataProvider('providers')]
+    public function a_token_solved_on_this_host_is_accepted(string $name, string $class, string $endpoint, string $siteKey): void
+    {
+        Http::fake(['*' => Http::response(['success' => true, 'hostname' => 'LOCALHOST'])]);
+
+        self::assertTrue($this->app->make($class)->verify('parked-1', 'token-1'));
+    }
+
+    #[Test]
+    public function the_friendly_captcha_script_is_pinned_with_its_integrity_hash(): void
+    {
+        config()->set('form-shield.challenge.driver', 'friendly_captcha');
+        FormShield::policy('contact')->challengeAbove(2)->quarantineAbove(5);
+        Route::post('/web-contact', static fn (Request $request) => FormShield::respond($request->spamVerdict(), $request) ?? 'ok')->middleware(['web', 'form-shield:contact']);
+
+        $this->post('/web-contact', $this->challenged())
+            ->assertOk()
+            ->assertSee('@friendlycaptcha/sdk@0.1.9/site.min.js', false)
+            ->assertSee('integrity="sha384-bKzehXIt3ECYSFev63IQJpx6bSLs1dU4CI3hVRiBc84p5QBmeZl/nV3i9Cs9//Wl"', false)
+            ->assertSee('crossorigin="anonymous"', false);
+    }
+
+    #[Test]
     public function the_challenge_page_renders_the_provider_widget(): void
     {
         config()->set('form-shield.challenge.driver', 'turnstile');
