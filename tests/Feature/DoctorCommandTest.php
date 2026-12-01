@@ -35,8 +35,10 @@ final class DoctorCommandTest extends TestCase
         [$code, $output] = $this->doctor();
 
         self::assertSame(0, $code);
-        self::assertStringContainsString('APP_PREVIOUS_KEYS', $output);
         self::assertStringContainsString('forms that are already open', $output);
+        // Nothing to fix until a rotation: information, not a warning.
+        self::assertMatchesRegularExpression('/APP_PREVIOUS_KEYS \.+ INFO/', $output);
+        self::assertDoesNotMatchRegularExpression('/APP_PREVIOUS_KEYS \.+ WARN/', $output);
     }
 
     #[Test]

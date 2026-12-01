@@ -43,7 +43,7 @@ The important ones:
 | Check | Fails or warns when |
 |---|---|
 | `APP_KEY` | Fails when it is empty: tokens are signed with it. |
-| `APP_PREVIOUS_KEYS` | Warns when it is empty: rotating `APP_KEY` without moving the old key here quarantines every form that is already open. |
+| `APP_PREVIOUS_KEYS` | Notes, without warning, when it is empty: rotating `APP_KEY` without moving the old key here quarantines every form that is already open. |
 | `tokens.legacy_until` | Warns when it accepts 1.x tokens past the deploy time plus `max_age_seconds`, longer than any 1.x page could still be open. |
 | Honeypot name | Warns when it contains a word autofill recognises (`email`, `name`, `phone`, `fax`, `address`, `company`...). |
 | Cache stores | Fails outside `local` and `testing` when the rate limiter's store or `cache_store` uses the `array` or `null` driver. |

@@ -80,7 +80,8 @@ final class DoctorCommand extends Command
     private function checkPreviousKeys(Config $config): void
     {
         if (Value::strings($config->get('app.previous_keys')) === []) {
-            $this->reportWarning('APP_PREVIOUS_KEYS', 'Empty. Tokens are signed with APP_KEY, so rotating it without moving the old key into APP_PREVIOUS_KEYS quarantines every submission from forms that are already open.');
+            // Nothing is wrong until APP_KEY is rotated, so this only informs.
+            $this->reportInfo('APP_PREVIOUS_KEYS', 'Empty. Tokens are signed with APP_KEY: when you rotate it, move the old key into APP_PREVIOUS_KEYS, or submissions from forms that are already open are quarantined.');
 
             return;
         }
@@ -341,6 +342,12 @@ final class DoctorCommand extends Command
     private function reportSkip(string $check, string $why): void
     {
         $this->components->twoColumnDetail(OutputFormatter::escape($check), '<fg=gray>'.OutputFormatter::escape($why).'</>');
+    }
+
+    private function reportInfo(string $check, string $hint): void
+    {
+        $this->components->twoColumnDetail(OutputFormatter::escape($check), '<fg=blue;options=bold>INFO</>');
+        $this->hint($hint);
     }
 
     private function reportWarning(string $check, string $hint): void

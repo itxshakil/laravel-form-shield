@@ -117,7 +117,7 @@ It's signed rather than plain because a plain hidden timestamp is trivial to for
 The token is bound to the profile it was minted for, so a token from a lenient form can't be replayed against a strict one.
 Keys in `APP_PREVIOUS_KEYS` still verify.
 A token that no key verifies is quarantined as `no_token`, whether it was tampered with or signed with a key that is gone: the two can't be told apart without trusting the token.
-So when you rotate `APP_KEY`, move the old key into `APP_PREVIOUS_KEYS` for at least `max_age_seconds`, or forms that are already open are quarantined; `form-shield:doctor` warns while the list is empty.
+So when you rotate `APP_KEY`, move the old key into `APP_PREVIOUS_KEYS` for at least `max_age_seconds`, or forms that are already open are quarantined; `form-shield:doctor` reminds you while the list is empty.
 
 The JS marker field stays empty until the shield script writes `sha256("form-shield-marker:" + token)` into it on the visitor's first focus, input or click.
 Arming on interaction, not on page load, means a headless client has to simulate a person to fill it.

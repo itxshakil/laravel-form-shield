@@ -113,7 +113,7 @@ APP_PREVIOUS_KEYS=base64:the-old-key
 
 A token that no key verifies is quarantined as `no_token`, as in 1.x.
 A tampered token and one signed with a key that is gone can't be told apart without trusting the token, so both fail closed.
-Keep the old key in `APP_PREVIOUS_KEYS` for at least `max_age_seconds` after a rotation; `form-shield:doctor` warns while the list is empty.
+Keep the old key in `APP_PREVIOUS_KEYS` for at least `max_age_seconds` after a rotation; `form-shield:doctor` reminds you while the list is empty.
 
 New options: `tokens.bind_session` also binds a token to the visitor's session, and `tokens.single_use` lets a token verify once.
 With `bind_session`, logging in or out regenerates the session id, so render the form again after either.
