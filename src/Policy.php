@@ -6,6 +6,7 @@ namespace Itxshakil\FormShield;
 
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 use Itxshakil\FormShield\Config\LegacyConfig;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\SignalMode;
@@ -31,6 +32,9 @@ use Itxshakil\FormShield\Support\Value;
  */
 class Policy
 {
+    /** The rules `reportOnly()` can take. */
+    public const REPORTABLE = ['challenge', 'ban', 'rate_limit'];
+
     /** @var array<string, bool> Names already warned about, so a typo logs once per process. */
     private static array $warned = [];
 
@@ -169,6 +173,34 @@ class Policy
         return $this->put(['ban_after' => ['quarantines' => $quarantines, 'window' => $windowSeconds]]);
     }
 
+    /**
+     * Put caps, bans or the challenge band in report-only mode: each decision
+     * is computed and recorded as a `would_*` finding, but never applied.
+     * Name any of 'challenge', 'ban' and 'rate_limit'; none means all three.
+     * The config key `report_only` takes the same names.
+     */
+    public function reportOnly(string ...$what): static
+    {
+        $what = $what === [] ? self::REPORTABLE : array_values(array_unique($what));
+        $unknown = array_diff($what, self::REPORTABLE);
+
+        if ($unknown !== []) {
+            throw new InvalidArgumentException(sprintf(
+                'Unknown report-only rule [%s]. Use any of: %s.',
+                implode(', ', $unknown),
+                implode(', ', self::REPORTABLE),
+            ));
+        }
+
+        return $this->put(['report_only' => $what]);
+    }
+
+    /** Whether 'challenge', 'ban' or 'rate_limit' is in report-only mode for this policy. */
+    public function reportsOnly(string $what): bool
+    {
+        return in_array($what, $this->strings('report_only'), true);
+    }
+
     /** Stored only for now: agent handling arrives in a later release task. Read it with agentMode(). */
     public function allowAgents(bool $skipTiming = true): static
     {
@@ -217,9 +249,20 @@ class Policy
             return Action::Quarantine;
         }
 
+        return $this->inChallengeBand($score) && ! $this->reportsOnly('challenge') ? Action::Challenge : Action::Allow;
+    }
+
+    /** Whether the challenge band would challenge this score: set, reached, and under the quarantine band. */
+    public function wouldChallenge(int $score, bool $hard): bool
+    {
+        return ! $hard && $score < $this->quarantineThreshold() && $this->inChallengeBand($score);
+    }
+
+    private function inChallengeBand(int $score): bool
+    {
         $challenge = $this->challengeThreshold();
 
-        return $challenge !== null && $score >= $challenge ? Action::Challenge : Action::Allow;
+        return $challenge !== null && $score >= $challenge;
     }
 
     /** Whether `challenge_above` is set but not under the quarantine band, so it is ignored. */

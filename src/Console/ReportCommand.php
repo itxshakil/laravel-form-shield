@@ -11,6 +11,7 @@ use Itxshakil\FormShield\Console\Concerns\ResolvesVerdictModel;
 use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SpamSource;
+use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\FormShield;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Verdict;
@@ -49,6 +50,9 @@ final class ReportCommand extends Command
     /** @var array<string, int> */
     private array $firedOnHam = [];
 
+    /** @var array<string, array{fired: int, reviewed: int, ham: int}> `would_*` findings of report-only rules. */
+    private array $would = [];
+
     private int $total = 0;
 
     private int $quarantined = 0;
@@ -61,7 +65,7 @@ final class ReportCommand extends Command
 
     public function handle(FormShield $shield): int
     {
-        $this->fired = $this->firedOnReviewed = $this->firedOnHam = [];
+        $this->fired = $this->firedOnReviewed = $this->firedOnHam = $this->would = [];
         $this->total = $this->quarantined = $this->reviewed = $this->falsePositives = $this->missed = 0;
 
         $model = $this->verdictModel();
@@ -126,6 +130,7 @@ final class ReportCommand extends Command
         $this->newLine();
 
         $this->renderSignalTable($weights);
+        $this->renderWouldHave();
         $this->renderTotals();
 
         if ($this->reviewed === 0) {
@@ -172,6 +177,7 @@ final class ReportCommand extends Command
             'false_positives' => $this->falsePositives,
             'missed' => $this->missed,
             'signals' => $signals,
+            'would_have' => $this->wouldHaveRows(),
         ];
     }
 
@@ -201,6 +207,14 @@ final class ReportCommand extends Command
             if ($isSpam && ! $flagged) {
                 $this->missed++;
             }
+        }
+
+        foreach ($this->wouldHaveFindings($row) as $finding) {
+            $tally = $this->would[$finding] ?? ['fired' => 0, 'reviewed' => 0, 'ham' => 0];
+            $tally['fired']++;
+            $tally['reviewed'] += $isGroundTruth ? 1 : 0;
+            $tally['ham'] += $isHam ? 1 : 0;
+            $this->would[$finding] = $tally;
         }
 
         foreach ($this->firedSignals($row) as $signal) {
@@ -245,6 +259,69 @@ final class ReportCommand extends Command
         }
 
         $this->table(['Signal', 'Weight', 'Fired', 'Reviewed', 'Reviewed as ham', 'Precision'], $rows);
+    }
+
+    /**
+     * What report-only rules would have done, with precision worked out as for
+     * a signal: of the reviewed rows it fired on, how many were spam.
+     *
+     * @return list<array{finding: string, fired: int, reviewed: int, reviewed_as_ham: int, precision: float|null}>
+     */
+    private function wouldHaveRows(): array
+    {
+        $would = $this->would;
+        uasort($would, static fn (array $a, array $b): int => $b['fired'] <=> $a['fired']);
+
+        $rows = [];
+
+        foreach ($would as $finding => $tally) {
+            $rows[] = [
+                'finding' => $finding,
+                'fired' => $tally['fired'],
+                'reviewed' => $tally['reviewed'],
+                'reviewed_as_ham' => $tally['ham'],
+                'precision' => $tally['reviewed'] === 0 ? null : round(($tally['reviewed'] - $tally['ham']) / $tally['reviewed'], 4),
+            ];
+        }
+
+        return $rows;
+    }
+
+    private function renderWouldHave(): void
+    {
+        $rows = $this->wouldHaveRows();
+
+        if ($rows === []) {
+            return;
+        }
+
+        $this->newLine();
+        $this->line('<comment>Would have</comment> (report-only rules: decided and recorded, never applied)');
+        $this->table(
+            ['Would have', 'Fired', 'Reviewed', 'Reviewed as ham', 'Precision'],
+            array_map(fn (array $row): array => [
+                $row['finding'],
+                (string) $row['fired'],
+                (string) $row['reviewed'],
+                (string) $row['reviewed_as_ham'],
+                $this->rate($row['reviewed'] - $row['reviewed_as_ham'], $row['reviewed']),
+            ], $rows),
+        );
+    }
+
+    /**
+     * The `would_*` findings stored on a row. They sit in `spam_signals` at
+     * weight 0, so they never count as signals.
+     *
+     * @return list<string>
+     */
+    private function wouldHaveFindings(Model $row): array
+    {
+        $signals = $row->getAttribute('spam_signals');
+
+        return is_array($signals)
+            ? array_values(array_filter(array_map(strval(...), array_keys($signals)), static fn (string $name): bool => in_array($name, Finding::WOULD_HAVE, true)))
+            : [];
     }
 
     private function renderTotals(): void

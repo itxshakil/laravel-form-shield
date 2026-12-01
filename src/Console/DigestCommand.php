@@ -12,6 +12,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Notification;
 use Itxshakil\FormShield\Console\Concerns\ResolvesVerdictModel;
 use Itxshakil\FormShield\Enums\Reason;
+use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\Notifications\QuarantineDigest;
 use Itxshakil\FormShield\Support\Value;
 use Stringable;
@@ -79,6 +80,7 @@ final class DigestCommand extends Command
             });
 
         $quarantined = array_sum($reasons);
+        $wouldHave = $quarantined === 0 ? [] : $this->wouldHave($model, $instance, $since);
 
         if ($quarantined === 0) {
             $this->components->info(sprintf('Nothing quarantined in the last %d hours. No digest sent.', $hours));
@@ -96,6 +98,7 @@ final class DigestCommand extends Command
             $signals,
             $hours,
             Value::string($config->get('form-shield.digest.review_url')) ?: null,
+            $wouldHave,
         );
 
         if ($this->option('dry-run')) {
@@ -109,6 +112,37 @@ final class DigestCommand extends Command
         $this->components->info(sprintf('Digest of %d quarantined sent to %s.', $quarantined, implode(', ', $recipients)));
 
         return self::SUCCESS;
+    }
+
+    /**
+     * How often each report-only rule fired in the window, over every row,
+     * not only the quarantined ones: a would-be challenge or rate limit lets
+     * the submission through.
+     *
+     * @param  class-string<Model>  $model
+     * @return array<string, int>
+     */
+    private function wouldHave(string $model, Model $instance, Carbon $since): array
+    {
+        $counts = [];
+
+        $model::query()
+            ->when((bool) $this->option('without-global-scopes'), static fn (Builder $query): Builder => $query->withoutGlobalScopes())
+            ->where($instance->qualifyColumn($instance->getCreatedAtColumn() ?? 'created_at'), '>=', $since)
+            ->select([$instance->getKeyName(), 'spam_signals'])
+            ->chunkById(1000, function ($rows) use (&$counts): void {
+                foreach ($rows as $row) {
+                    foreach (array_keys(Value::map($row->getAttribute('spam_signals'))) as $name) {
+                        if (in_array($name, Finding::WOULD_HAVE, true)) {
+                            $counts[$name] = ($counts[$name] ?? 0) + 1;
+                        }
+                    }
+                }
+            });
+
+        arsort($counts);
+
+        return $counts;
     }
 
     /**

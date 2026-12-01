@@ -29,7 +29,13 @@ final class SubmissionLimiter
 
     public function __construct(private readonly RateLimiter $limiter) {}
 
-    /** Seconds until the sender may submit again, or null when under every cap. */
+    /**
+     * Seconds until the sender may submit again, or null when under every cap.
+     *
+     * A profile in report-only mode for `rate_limit` still gets the answer,
+     * but the attempt is counted like any other: nothing is taken back, and
+     * every counter is hit even after one is over.
+     */
     public function hit(Submission $submission, Policy $profile): ?int
     {
         $ip = $submission->ip();
@@ -57,6 +63,8 @@ final class SubmissionLimiter
         // in one step, so two concurrent requests can't both take the last
         // slot, as they could by reading the count and writing it separately.
         $counted = [];
+        $reportOnly = $profile->reportsOnly('rate_limit');
+        $retryAfter = null;
 
         foreach ($counters as [$key, $cap, $decay, $always]) {
             if ($cap === null && ! $always) {
@@ -66,7 +74,9 @@ final class SubmissionLimiter
             $count = $this->limiter->hit($key, $decay);
             $counted[] = [$key, $decay];
 
-            if ($cap !== null && $count > $cap) {
+            if ($cap !== null && $count > $cap && $reportOnly) {
+                $retryAfter ??= max(1, $this->limiter->availableIn($key));
+            } elseif ($cap !== null && $count > $cap) {
                 // A rejected request isn't an attempt: take back its counts.
                 foreach ($counted as [$countedKey, $countedDecay]) {
                     $this->limiter->decrement($countedKey, $countedDecay);
@@ -76,7 +86,7 @@ final class SubmissionLimiter
             }
         }
 
-        return null;
+        return $retryAfter;
     }
 
     /** Attempts from the sender's network for this profile in the current day. */

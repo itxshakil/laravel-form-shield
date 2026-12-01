@@ -32,20 +32,38 @@ final class BanList
         private readonly Cache $cache,
     ) {}
 
-    /** Record a quarantine. Bans a key whose strikes reach the rule. */
-    public function strike(string $ipHash, string $networkHash, Policy $policy): void
+    /**
+     * Record a quarantine. Bans a key whose strikes reach the rule.
+     *
+     * A policy in report-only mode for `ban` strikes as usual but sets no
+     * ban. What the longest of them would have been is returned instead, as
+     * `['scope' => 'ip'|'net', 'seconds' => int]`; null when none was reached.
+     *
+     * @return array{scope: string, seconds: int}|null
+     */
+    public function strike(string $ipHash, string $networkHash, Policy $policy): ?array
     {
         $rule = $this->rule($policy);
 
         if ($rule === null) {
-            return;
+            return null;
         }
 
-        $this->strikeKey('ip', $ipHash, $rule, $policy);
+        $would = [$this->strikeKey('ip', $ipHash, $rule, $policy)];
 
         if (Value::bool($policy->get('bans.network'))) {
-            $this->strikeKey('net', $networkHash, $rule, $policy);
+            $would[] = $this->strikeKey('net', $networkHash, $rule, $policy);
         }
+
+        $longest = null;
+
+        foreach ($would as $ban) {
+            if ($ban !== null && ($longest === null || $ban['seconds'] > $longest['seconds'])) {
+                $longest = $ban;
+            }
+        }
+
+        return $longest;
     }
 
     /** Seconds left on the longest ban covering this sender, or null when none applies. */
@@ -77,31 +95,45 @@ final class BanList
         return $rule !== null && $rule['quarantines'] > 0 && $rule['window'] > 0 ? $rule : null;
     }
 
-    /** @param array{quarantines: int, window: int} $rule */
-    private function strikeKey(string $scope, string $hash, array $rule, Policy $policy): void
+    /**
+     * @param  array{quarantines: int, window: int}  $rule
+     * @return array{scope: string, seconds: int}|null The ban this strike earned, applied or, in report-only mode, only reported.
+     */
+    private function strikeKey(string $scope, string $hash, array $rule, Policy $policy): ?array
     {
         $key = CacheKey::make('strikes', $scope, $hash);
 
         // Count first, then compare, as the submission caps do, so two
         // concurrent quarantines can't both miss the last strike.
         if ($this->limiter->hit($key, $rule['window']) < $rule['quarantines']) {
-            return;
+            return null;
         }
 
         $this->limiter->clear($key);
-        $this->ban($scope, $hash, $policy);
+
+        return ['scope' => $scope, 'seconds' => $this->ban($scope, $hash, $policy, $policy->reportsOnly('ban'))];
     }
 
-    private function ban(string $scope, string $hash, Policy $policy): void
+    /** Sets the ban and returns its length. With `$reportOnly`, sets nothing and returns the length it would have had. */
+    private function ban(string $scope, string $hash, Policy $policy, bool $reportOnly): int
     {
         $repeats = CacheKey::make('ban-count', $scope, $hash);
-        $this->cache->add($repeats, 0, max(1, $policy->int('bans.memory_seconds', 2592000)));
-        $count = Value::int($this->cache->increment($repeats), 1);
+
+        if ($reportOnly) {
+            $count = Value::int($this->cache->get($repeats)) + 1;
+        } else {
+            $this->cache->add($repeats, 0, max(1, $policy->int('bans.memory_seconds', 2592000)));
+            $count = Value::int($this->cache->increment($repeats), 1);
+        }
 
         $base = max(1, $policy->int('bans.base_seconds', 3600));
         $max = max($base, $policy->int('bans.max_seconds', 604800));
         $length = min($max, $base * (2 ** min(30, $count - 1)));
 
-        $this->cache->put(CacheKey::make('ban', $scope, $hash), Carbon::now()->getTimestamp() + $length, $length);
+        if (! $reportOnly) {
+            $this->cache->put(CacheKey::make('ban', $scope, $hash), Carbon::now()->getTimestamp() + $length, $length);
+        }
+
+        return $length;
     }
 }

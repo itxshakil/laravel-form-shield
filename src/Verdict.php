@@ -83,7 +83,7 @@ final class Verdict implements JsonSerializable
         public readonly ?string $campaign,
         public readonly ?string $threat,
         int $score,
-        int $threshold,
+        private readonly int $threshold,
         public readonly ?array $deferredDomains = null,
     ) {
         $signals = [];
@@ -149,6 +149,19 @@ final class Verdict implements JsonSerializable
     }
 
     /**
+     * The same verdict with more findings. They are recorded, not scored, so
+     * the action, score and confidence stay as they were: used for the
+     * `would_*` findings of report-only rules. Held actions are kept.
+     */
+    public function withFindings(Finding ...$extra): self
+    {
+        $copy = new self($this->action, $this->actor, array_values([...$this->findings, ...$extra]), $this->profile, $this->retryAfter, $this->campaign, $this->threat, $this->score, $this->threshold, $this->deferredDomains);
+        $copy->heldActions = $this->heldActions;
+
+        return $copy;
+    }
+
+    /**
      * @deprecated 1.x constructor. Use `make(Action::Allow, ...)`.
      *
      * @param  array<string, int>  $signals
@@ -187,6 +200,14 @@ final class Verdict implements JsonSerializable
         return self::make(Action::RateLimited, Actor::unknown(), [], $profile, $retryAfter);
     }
 
+    /** A `would_*` name is a report-only finding; any other is an enforced soft signal. */
+    private static function findingFor(string $name, int $weight): Finding
+    {
+        return in_array($name, Finding::WOULD_HAVE, true)
+            ? new Finding($name, 0, mode: Finding::REPORT)
+            : new Finding($name, $weight);
+    }
+
     /**
      * @param  array<string, int>  $signals
      * @return list<Finding>
@@ -196,7 +217,7 @@ final class Verdict implements JsonSerializable
         $findings = [];
 
         foreach ($signals as $name => $weight) {
-            $findings[] = new Finding((string) $name, $weight);
+            $findings[] = self::findingFor((string) $name, $weight);
         }
 
         return $findings;
@@ -283,6 +304,10 @@ final class Verdict implements JsonSerializable
      * them silently. Use `Model::createWithVerdict($data, $verdict)` or
      * `$model->applyVerdict($verdict)`, which bypass mass-assignment.
      *
+     * `spam_signals` holds the enforced soft signals with their weights, then
+     * the `would_*` findings of report-only rules, each at 0: they are kept so
+     * the report can measure them, and never counted as signals.
+     *
      * @return array{is_spam: bool, spam_reason: ?string, spam_score: int, spam_signals: array<string, int>, spam_source: string}
      */
     public function toAttributes(): array
@@ -291,7 +316,7 @@ final class Verdict implements JsonSerializable
             'is_spam' => $this->isSpam,
             'spam_reason' => $this->reason,
             'spam_score' => $this->score,
-            'spam_signals' => $this->signals,
+            'spam_signals' => $this->signals + $this->wouldHave(),
             'spam_source' => SpamSource::Detector->value,
         ];
     }
@@ -312,12 +337,27 @@ final class Verdict implements JsonSerializable
         ];
     }
 
+    /** @return array<string, int> */
+    private function wouldHave(): array
+    {
+        $would = [];
+
+        foreach ($this->findings as $finding) {
+            if ($finding->isWouldHave()) {
+                $would[$finding->signal] = 0;
+            }
+        }
+
+        return $would;
+    }
+
     /**
      * Rebuild a verdict from the columns of a stored row.
      *
      * The stored columns hold the enforced findings only: the soft signals
-     * and the hard reason that decided. Report-mode findings and evidence
-     * aren't kept, so they don't come back.
+     * and the hard reason that decided, plus the names of the `would_*`
+     * findings. Other report-mode findings and all evidence aren't kept, so
+     * they don't come back.
      */
     public static function fromRecord(Model $record): self
     {
@@ -334,7 +374,7 @@ final class Verdict implements JsonSerializable
         $findings = [];
 
         foreach (is_array($signals) ? $signals : [] as $name => $weight) {
-            $findings[] = new Finding((string) $name, Value::int($weight));
+            $findings[] = self::findingFor((string) $name, Value::int($weight));
         }
 
         $reason = Value::string($record->getAttribute('spam_reason'));

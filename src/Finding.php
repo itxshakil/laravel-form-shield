@@ -16,6 +16,15 @@ final class Finding
 
     public const REPORT = 'report';
 
+    /** Findings for a rule that is in report-only mode: what it would have done, never done. */
+    public const WOULD_CHALLENGE = 'would_challenge';
+
+    public const WOULD_BAN = 'would_ban';
+
+    public const WOULD_RATE_LIMIT = 'would_rate_limit';
+
+    public const WOULD_HAVE = [self::WOULD_CHALLENGE, self::WOULD_BAN, self::WOULD_RATE_LIMIT];
+
     /** @param array<string, mixed> $evidence */
     public function __construct(
         public readonly string $signal,
@@ -24,6 +33,12 @@ final class Finding
         public readonly array $evidence = [],
         public readonly string $mode = self::ENFORCE,
     ) {}
+
+    /** Whether this records what a report-only rule would have done. */
+    public function isWouldHave(): bool
+    {
+        return in_array($this->signal, self::WOULD_HAVE, true);
+    }
 
     public function enforced(): bool
     {

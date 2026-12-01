@@ -106,6 +106,17 @@ return [
     'challenge_above' => null,
 
     /*
+    | Report-only rules. List any of 'challenge', 'ban' and 'rate_limit' to
+    | have each decision made and recorded as a `would_*` finding, without
+    | applying it: no challenge, no ban, no rejected request. Run
+    | `php artisan form-shield:report` to see how often each would have fired
+    | and how precise it would have been, then take it out of the list. Can be
+    | set per profile, or with a policy's `reportOnly()`.
+    */
+
+    'report_only' => [],
+
+    /*
     |--------------------------------------------------------------------------
     | Signals
     |--------------------------------------------------------------------------
@@ -511,7 +522,7 @@ return [
     |--------------------------------------------------------------------------
     |
     | Per-form overrides. Any top-level key above that shapes a verdict can be
-    | overridden: threshold, challenge_above, quarantine_above, inputs (merged), min_seconds, max_age_seconds,
+    | overridden: threshold, challenge_above, quarantine_above, report_only, inputs (merged), min_seconds, max_age_seconds,
     | requires_token, allowed_fields, exemption (merged), rate_limits (merged)
     | and `signals`, a map of signal blocks that overrides only the fields you
     | list, e.g. ['no_js' => ['weight' => 1], 'no_mx' => ['enabled' => false]].

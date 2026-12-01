@@ -24,6 +24,7 @@ class QuarantineDigest extends Notification
      * @param  int  $waiting  Every quarantined row still waiting for review.
      * @param  array<string, int>  $reasons  Quarantined rows per reason, most first.
      * @param  array<string, int>  $signals  How often each soft signal fired on rows quarantined on score, most first.
+     * @param  array<string, int>  $wouldHave  How often each report-only rule (`would_*`) fired in the window, most first.
      */
     public function __construct(
         public readonly int $quarantined,
@@ -32,6 +33,7 @@ class QuarantineDigest extends Notification
         public readonly array $signals,
         public readonly int $hours,
         public readonly ?string $reviewUrl = null,
+        public readonly array $wouldHave = [],
     ) {}
 
     /** @return list<string> */
@@ -67,6 +69,14 @@ class QuarantineDigest extends Notification
                 static fn (string $signal, int $count): string => sprintf('%s (%d)', $signal, $count),
                 array_keys($this->signals),
                 $this->signals,
+            )).'.');
+        }
+
+        if ($this->wouldHave !== []) {
+            $message->line('Report-only, not applied: '.implode(', ', array_map(
+                static fn (string $finding, int $count): string => sprintf('%s (%d)', $finding, $count),
+                array_keys($this->wouldHave),
+                $this->wouldHave,
             )).'.');
         }
 

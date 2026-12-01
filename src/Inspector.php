@@ -92,24 +92,38 @@ final class Inspector implements InspectorContract
     {
         $resolved = $this->policies->resolve($profile, Value::map($this->config->get('form-shield')));
 
-        $banned = $this->banned($submission, $resolved);
+        $would = [];
+        $left = $this->banLeft($submission, $resolved);
 
-        if ($banned !== null) {
-            return $banned;
+        if ($left !== null) {
+            if (! $resolved->reportsOnly('ban')) {
+                return $this->bannedVerdict($left, $resolved);
+            }
+
+            $would[] = new Finding(Finding::WOULD_BAN, 0, false, ['seconds_left' => $left], Finding::REPORT);
         }
 
         $verdict = $this->decide($submission, $resolved);
 
-        $this->strike($submission, $resolved, $verdict);
+        $struck = $this->strike($submission, $resolved, $verdict);
 
-        return $verdict;
+        if ($struck !== null) {
+            $would[] = $struck;
+        }
+
+        return $would === [] ? $verdict : $verdict->withFindings(...$would);
     }
 
     private function decide(Submission $submission, Policy $profile): Verdict
     {
         $retryAfter = $submission->attemptCounted() ? null : $this->limiter->hit($submission, $profile);
 
-        if ($retryAfter !== null) {
+        // Report-only decisions: recorded on the verdict, never applied.
+        $would = [];
+
+        if ($retryAfter !== null && $profile->reportsOnly('rate_limit')) {
+            $would[] = new Finding(Finding::WOULD_RATE_LIMIT, 0, false, ['retry_after' => $retryAfter], Finding::REPORT);
+        } elseif ($retryAfter !== null) {
             if ($this->config->get('form-shield.events', true)) {
                 $this->events->dispatch(new SubmissionThrottled($profile->name, $retryAfter, Hasher::ipOrNull($submission->ip())));
             }
@@ -165,7 +179,7 @@ final class Inspector implements InspectorContract
 
         if (! $hard && $this->exemption->exempts($submission, $profile) && $this->limiter->spendExemption($submission, $profile)) {
             // Weight zero: a bypass marker, kept out of the report's precision table.
-            return Verdict::make(Action::Allow, $actor, [new Finding($this->exemption->name(), 0)], $profile->name, threshold: $profile->quarantineThreshold());
+            return Verdict::make(Action::Allow, $actor, [new Finding($this->exemption->name(), 0), ...$would], $profile->name, threshold: $profile->quarantineThreshold());
         }
 
         $threshold = $profile->quarantineThreshold();
@@ -191,7 +205,7 @@ final class Inspector implements InspectorContract
         if ($solved) {
             // Soft findings are kept for the report, but they can no longer
             // change the outcome, so networked checks aren't worth running.
-            return Verdict::make($hard ? $profile->actionFor(0, true) : Action::Allow, $actor, $findings, $profile->name, threshold: $threshold);
+            return Verdict::make($hard ? $profile->actionFor(0, true) : Action::Allow, $actor, [...$findings, ...$would], $profile->name, threshold: $threshold);
         }
 
         if ($submission->deferredQueued()) {
@@ -203,8 +217,9 @@ final class Inspector implements InspectorContract
         }
 
         $action = $profile->actionFor($this->score($findings), $hard);
+        $would = [...$would, ...$this->wouldChallenge($profile, $this->score($findings), $hard)];
 
-        return Verdict::make($action, $actor, $findings, $profile->name, threshold: $threshold, deferredDomains: $deferredDomains);
+        return Verdict::make($action, $actor, [...$findings, ...$would], $profile->name, threshold: $threshold, deferredDomains: $deferredDomains);
     }
 
     /**
@@ -216,14 +231,19 @@ final class Inspector implements InspectorContract
     public function rescore(Submission $submission, Verdict $before): Verdict
     {
         $profile = $this->policies->resolve($before->profile, Value::map($this->config->get('form-shield')));
-        $findings = $before->findings;
+        // The first pass judged the band on a partial score: judge it again.
+        $findings = array_values(array_filter(
+            $before->findings,
+            static fn (Finding $finding): bool => $finding->signal !== Finding::WOULD_CHALLENGE,
+        ));
         $this->runDeferred($submission, $profile, $findings, $this->hasEnforcedHard($findings));
         $threshold = $profile->quarantineThreshold();
+        $hard = $this->hasEnforcedHard($findings);
 
         $verdict = Verdict::make(
-            $profile->actionFor($this->score($findings), $this->hasEnforcedHard($findings)),
+            $profile->actionFor($this->score($findings), $hard),
             $before->actor,
-            $findings,
+            [...$findings, ...$this->wouldChallenge($profile, $this->score($findings), $hard)],
             $before->profile,
             campaign: $before->campaign,
             threat: $before->threat,
@@ -232,14 +252,18 @@ final class Inspector implements InspectorContract
 
         // The first pass let it through, so this is the quarantine's first strike.
         if ($before->action !== Action::Quarantine) {
-            $this->strike($submission, $profile, $verdict);
+            $struck = $this->strike($submission, $profile, $verdict);
+
+            if ($struck !== null) {
+                return $verdict->withFindings($struck);
+            }
         }
 
         return $verdict;
     }
 
-    /** The Ban verdict for a banned sender, or null. An allowlisted address is never banned. */
-    private function banned(Submission $submission, Policy $profile): ?Verdict
+    /** Seconds left on the sender's ban, or null when it is not banned. An allowlisted address is never banned. */
+    private function banLeft(Submission $submission, Policy $profile): ?int
     {
         $ip = $submission->ip();
 
@@ -247,12 +271,11 @@ final class Inspector implements InspectorContract
             return null;
         }
 
-        $left = $this->bans->banned(Hasher::ip($ip), Hasher::network($ip, $profile));
+        return $this->bans->banned(Hasher::ip($ip), Hasher::network($ip, $profile));
+    }
 
-        if ($left === null) {
-            return null;
-        }
-
+    private function bannedVerdict(int $left, Policy $profile): Verdict
+    {
         return Verdict::make(
             Action::Ban,
             Actor::unknown(),
@@ -262,16 +285,34 @@ final class Inspector implements InspectorContract
         );
     }
 
-    /** A quarantine is a strike against the sender. Challenges, allows and other outcomes are not. */
-    private function strike(Submission $submission, Policy $profile, Verdict $verdict): void
+    /**
+     * A quarantine is a strike against the sender. Challenges, allows and other outcomes are not.
+     *
+     * Returns the `would_ban` finding when a report-only ban rule was reached.
+     */
+    private function strike(Submission $submission, Policy $profile, Verdict $verdict): ?Finding
     {
         $ip = $submission->ip();
 
         if ($verdict->action !== Action::Quarantine || $ip === null || $ip === '' || $this->limiter->isAllowlisted($ip, $profile)) {
-            return;
+            return null;
         }
 
-        $this->bans->strike(Hasher::ip($ip), Hasher::network($ip, $profile), $profile);
+        $ban = $this->bans->strike(Hasher::ip($ip), Hasher::network($ip, $profile), $profile);
+
+        return $ban !== null && $profile->reportsOnly('ban')
+            ? new Finding(Finding::WOULD_BAN, 0, false, $ban, Finding::REPORT)
+            : null;
+    }
+
+    /** @return list<Finding> The `would_challenge` finding, when a report-only challenge band was reached. */
+    private function wouldChallenge(Policy $profile, int $score, bool $hard): array
+    {
+        if (! $profile->reportsOnly('challenge') || ! $profile->wouldChallenge($score, $hard)) {
+            return [];
+        }
+
+        return [new Finding(Finding::WOULD_CHALLENGE, 0, false, ['score' => $score, 'challenge_above' => $profile->challengeThreshold()], Finding::REPORT)];
     }
 
     /**
