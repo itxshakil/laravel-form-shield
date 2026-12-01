@@ -7,6 +7,7 @@ namespace Itxshakil\FormShield;
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Log;
 use Itxshakil\FormShield\Config\LegacyConfig;
+use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\SignalMode;
 use Itxshakil\FormShield\Support\Value;
 
@@ -150,13 +151,13 @@ class Policy
         return $this->put(['requires_token' => $requires]);
     }
 
-    /** Stored only for now: the challenge action arrives in a later release task. Read it with challengeThreshold(). */
+    /** The score from which a submission without a hard finding is challenged. Must be under quarantineAbove(). */
     public function challengeAbove(int $score): static
     {
         return $this->put(['challenge_above' => $score]);
     }
 
-    /** Stored only for now: tiered actions arrive in a later release task. Read it with quarantineThreshold(). */
+    /** The score from which a submission is quarantined. Defaults to the threshold. */
     public function quarantineAbove(int $score): static
     {
         return $this->put(['quarantine_above' => $score]);
@@ -192,14 +193,41 @@ class Policy
         return $this->put(['threat' => $oatClass]);
     }
 
+    /** The score from which a submission is challenged, or null when no valid challenge band is set. */
     public function challengeThreshold(): ?int
     {
-        return Value::nullableInt($this->get('challenge_above'));
+        $challenge = Value::nullableInt($this->get('challenge_above'));
+
+        return $challenge !== null && $challenge < $this->quarantineThreshold() ? $challenge : null;
     }
 
-    public function quarantineThreshold(): ?int
+    /** The score from which a submission is quarantined: `quarantine_above`, or else the threshold. */
+    public function quarantineThreshold(): int
     {
-        return Value::nullableInt($this->get('quarantine_above'));
+        return Value::nullableInt($this->get('quarantine_above')) ?? $this->threshold();
+    }
+
+    /**
+     * The action a score earns. An enforced hard finding is always Quarantine;
+     * the challenge band applies only to submissions without one.
+     */
+    public function actionFor(int $score, bool $hard): Action
+    {
+        if ($hard || $score >= $this->quarantineThreshold()) {
+            return Action::Quarantine;
+        }
+
+        $challenge = $this->challengeThreshold();
+
+        return $challenge !== null && $score >= $challenge ? Action::Challenge : Action::Allow;
+    }
+
+    /** Whether `challenge_above` is set but not under the quarantine band, so it is ignored. */
+    public function hasInvalidBands(): bool
+    {
+        $challenge = Value::nullableInt($this->get('challenge_above'));
+
+        return $challenge !== null && $challenge >= $this->quarantineThreshold();
     }
 
     /** @return array{quarantines: int, window: int}|null */
@@ -338,6 +366,30 @@ class Policy
         $this->config = array_replace($config, $overrides, $code);
         $this->signals = $signals;
         $this->only = $only;
+
+        if ($this->hasInvalidBands()) {
+            self::warnBands($this->name);
+        }
+    }
+
+    private static function warnBands(string $name): void
+    {
+        $key = 'bands:'.$name;
+
+        if (isset(self::$warned[$key])) {
+            return;
+        }
+
+        self::$warned[$key] = true;
+
+        if (! Container::getInstance()->bound('log')) {
+            return;
+        }
+
+        Log::warning(sprintf(
+            'Form Shield policy [%s] sets challenge_above at or over its quarantine band, so no challenge band applies. Set challenge_above below quarantine_above (the threshold when unset).',
+            $name,
+        ));
     }
 
     private static function warnUndefined(string $name): void

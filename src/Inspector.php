@@ -143,10 +143,10 @@ final class Inspector implements InspectorContract
 
         if (! $hard && $this->exemption->exempts($submission, $profile) && $this->limiter->spendExemption($submission, $profile)) {
             // Weight zero: a bypass marker, kept out of the report's precision table.
-            return Verdict::make(Action::Allow, $actor, [new Finding($this->exemption->name(), 0)], $profile->name, threshold: $profile->threshold());
+            return Verdict::make(Action::Allow, $actor, [new Finding($this->exemption->name(), 0)], $profile->name, threshold: $profile->quarantineThreshold());
         }
 
-        $threshold = $profile->threshold();
+        $threshold = $profile->quarantineThreshold();
 
         // The fallback covers a published config whose `weights` predate this
         // signal: the published array replaces the package's, key and all.
@@ -174,7 +174,7 @@ final class Inspector implements InspectorContract
             $this->runDeferred($submission, $profile, $findings, $hard);
         }
 
-        $action = $hard || $this->score($findings) >= $threshold ? Action::Quarantine : Action::Allow;
+        $action = $profile->actionFor($this->score($findings), $hard);
 
         return Verdict::make($action, $actor, $findings, $profile->name, threshold: $threshold, deferredDomains: $deferredDomains);
     }
@@ -190,11 +190,10 @@ final class Inspector implements InspectorContract
         $profile = $this->policies->resolve($before->profile, Value::map($this->config->get('form-shield')));
         $findings = $before->findings;
         $this->runDeferred($submission, $profile, $findings, $this->hasEnforcedHard($findings));
-        $threshold = $profile->threshold();
-        $quarantine = $this->hasEnforcedHard($findings) || $this->score($findings) >= $threshold;
+        $threshold = $profile->quarantineThreshold();
 
         return Verdict::make(
-            $quarantine ? Action::Quarantine : Action::Allow,
+            $profile->actionFor($this->score($findings), $this->hasEnforcedHard($findings)),
             $before->actor,
             $findings,
             $before->profile,
@@ -212,7 +211,7 @@ final class Inspector implements InspectorContract
      */
     private function runDeferred(Submission $submission, Policy $profile, array &$findings, bool $hard): void
     {
-        $threshold = $profile->threshold();
+        $threshold = $profile->quarantineThreshold();
 
         foreach ($this->signals->deferred() as $name => $signal) {
             if ($hard || $this->score($findings) >= $threshold) {

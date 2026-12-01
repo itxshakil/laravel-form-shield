@@ -145,11 +145,18 @@ final class DoctorCommand extends Command
                 continue;
             }
 
+            if ($profile->hasInvalidBands()) {
+                $this->reportWarning(
+                    sprintf('Profile [%s] bands', $profile->name),
+                    sprintf('challenge_above %d is at or over the quarantine band of %d, so no challenge band applies.', Value::int($profile->get('challenge_above')), $profile->quarantineThreshold()),
+                );
+            }
+
             foreach ($profile->weights() as $signal => $weight) {
-                if ($weight >= $profile->threshold()) {
+                if ($weight >= $profile->quarantineThreshold()) {
                     $this->reportWarning(
                         sprintf('Profile [%s] weight %s', $profile->name, $signal),
-                        sprintf('%d is at or over the threshold of %d, so this signal quarantines on its own.', $weight, $profile->threshold()),
+                        sprintf('%d is at or over the threshold of %d, so this signal quarantines on its own.', $weight, $profile->quarantineThreshold()),
                     );
                 }
             }

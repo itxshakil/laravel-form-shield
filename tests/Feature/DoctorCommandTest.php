@@ -92,6 +92,16 @@ final class DoctorCommandTest extends TestCase
     }
 
     #[Test]
+    public function a_challenge_band_not_under_the_quarantine_band_warns(): void
+    {
+        config()->set('form-shield.profiles.contact', ['challenge_above' => 5, 'quarantine_above' => 5]);
+
+        [, $output] = $this->doctor();
+
+        self::assertStringContainsString('Profile [contact] bands', $output);
+    }
+
+    #[Test]
     public function the_pcre_jit_check_reads_the_ini_value(): void
     {
         $jit = (string) ini_get('pcre.jit');

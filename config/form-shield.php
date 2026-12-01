@@ -97,6 +97,15 @@ return [
     'threshold' => 4,
 
     /*
+    | Optional score bands. `challenge_above` is the score from which a
+    | submission without a hard finding is challenged instead of delivered.
+    | It must be lower than `quarantine_above`, which defaults to the
+    | threshold. Both can be set per profile. Null means no challenge band.
+    */
+
+    'challenge_above' => null,
+
+    /*
     |--------------------------------------------------------------------------
     | Signals
     |--------------------------------------------------------------------------
@@ -433,7 +442,7 @@ return [
     |--------------------------------------------------------------------------
     |
     | Per-form overrides. Any top-level key above that shapes a verdict can be
-    | overridden: threshold, inputs (merged), min_seconds, max_age_seconds,
+    | overridden: threshold, challenge_above, quarantine_above, inputs (merged), min_seconds, max_age_seconds,
     | requires_token, allowed_fields, exemption (merged), rate_limits (merged)
     | and `signals`, a map of signal blocks that overrides only the fields you
     | list, e.g. ['no_js' => ['weight' => 1], 'no_mx' => ['enabled' => false]].
