@@ -56,6 +56,18 @@ final class SubmissionLogTest extends TestCase
     }
 
     #[Test]
+    public function redacted_keys_are_dropped_at_any_depth(): void
+    {
+        $request = Request::create('/contact', 'POST', $this->humanPayload([
+            'user' => ['name' => 'Jane', 'Password' => 'hunter2', 'billing' => ['card_number' => '4242', 'city' => 'Pune']],
+        ]), server: ['REMOTE_ADDR' => '203.0.113.9']);
+
+        $record = FormShield::record($request, FormShield::inspect($request, 'contact'))->fresh();
+
+        self::assertSame(['name' => 'Jane', 'billing' => ['city' => 'Pune']], $record?->payload['user'] ?? null);
+    }
+
+    #[Test]
     public function the_payload_is_encrypted_at_rest_by_default(): void
     {
         FormShield::record(Submission::fromArray(['message' => 'secret-content']), Verdict::clean());

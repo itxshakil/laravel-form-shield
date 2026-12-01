@@ -58,6 +58,12 @@ A key outside the lists isn't checked at all, so a decoy under a listed key stil
 
 When `exemption.enabled` is true and the submitted email matches `exemption.column` on `exemption.model`, soft scoring is skipped. Two different addresses under the `inputs.email` keys mean one is a decoy, and the exemption doesn't apply. The verdict is clean and its signal map is `['known_sender' => 0]`. The zero weight keeps it out of the report's precision table.
 
+Each address gets `exemption.max_per_day` exemptions (3 by default) per profile per day.
+Customer addresses are cheap to scrape, and without a limit one address would carry a bot past scoring indefinitely.
+After the limit, that address's submissions are scored like anyone else's, so a real customer sending a fourth message still passes unless other signals fire.
+Set it to `null` for no limit.
+A custom exemption that doesn't use an email (for example, logged-in users) isn't limited.
+
 By default the lookup runs through the model's global scopes.
 If a tenant or soft-delete scope hides the row from the form's request, set `exemption.without_global_scopes` to `true` and the lookup runs with `withoutGlobalScopes()`.
 It is `false` by default, which is the behaviour of v1.
@@ -86,18 +92,8 @@ Set `content.signals` to `true` and the same three checks run as soft signals in
 They are registered like any other soft signal, so a profile's `signals` list and `weights` apply to them.
 They are off by default, which is the behaviour of v1.
 
-If you published the config before v1.1, it has no weights for these signals.
-A signal without a weight records 0, adds nothing to the score and disappears from `form-shield:report`.
-Add the three weights (2, 3 and 3) to `weights`, or to the `weights` of the profile that turns the signals on:
-
-```php
-'weights' => [
-    // ...
-    'excessive_links' => 2,
-    'link_markup' => 3,
-    'blocked_phrase' => 3,
-],
-```
+Their weights are 2, 3 and 3.
+From 1.3, a config published before these signals existed picks up those weights from the package; see [A published config and later versions](configuration.md#a-published-config-and-later-versions).
 
 The rule and the signals share one implementation (`Itxshakil\FormShield\Support\Content`), so they agree about what counts as a link, as markup or as a blocked phrase.
 The rule reads the top-level `content` config, while the signals read the profile's merged `content`.

@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\Tests\Feature;
+
+use Itxshakil\FormShield\FormShieldServiceProvider;
+use Itxshakil\FormShield\Tests\TestCase;
+use PHPUnit\Framework\Attributes\Test;
+
+/**
+ * A published config is a snapshot of the version it was published from.
+ * Its maps must still pick up keys added by later versions.
+ */
+final class ConfigMergeTest extends TestCase
+{
+    /** Registers the provider again over a config published before `busy_network` and `network_prefix` existed. */
+    private function registerOver(array $published): void
+    {
+        config()->set('form-shield', $published);
+
+        (new FormShieldServiceProvider($this->app))->register();
+    }
+
+    #[Test]
+    public function weights_missing_from_a_published_config_fall_back_to_the_package(): void
+    {
+        $this->registerOver(['weights' => ['no_js' => 5]]);
+
+        self::assertSame(5, config('form-shield.weights.no_js'));
+        self::assertSame(2, config('form-shield.weights.busy_network'));
+    }
+
+    #[Test]
+    public function nested_maps_pick_up_new_keys(): void
+    {
+        $this->registerOver(['rate_limits' => ['per_ip_per_day' => 50]]);
+
+        self::assertSame(50, config('form-shield.rate_limits.per_ip_per_day'));
+        self::assertSame(['ipv4' => 24, 'ipv6' => 64], config('form-shield.rate_limits.network_prefix'));
+    }
+
+    #[Test]
+    public function lists_and_profiles_are_left_as_published(): void
+    {
+        $this->registerOver([
+            'disposable_domains' => ['only.test'],
+            'profiles' => ['contact' => ['threshold' => 6]],
+        ]);
+
+        self::assertSame(['only.test'], config('form-shield.disposable_domains'));
+        self::assertSame(['contact' => ['threshold' => 6]], config('form-shield.profiles'));
+    }
+
+    #[Test]
+    public function a_published_zero_weight_still_turns_a_signal_off(): void
+    {
+        $this->registerOver(['weights' => ['busy_network' => 0]]);
+
+        self::assertSame(0, config('form-shield.weights.busy_network'));
+    }
+}

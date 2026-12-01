@@ -100,6 +100,15 @@ php artisan form-shield:install --log --migrate
 
 This creates `form_shield_submissions`, with columns for: profile, email, payload (encrypted), ip, user agent, an optional polymorphic `subject`, and the spam columns.
 
+If you created the table before 1.3, widen its payload column.
+It was `TEXT`, which MySQL caps at 64KB, and one long non-ASCII message, once encrypted, could exceed that and fail to save:
+
+```bash
+php artisan vendor:publish --tag=form-shield-payload-migration && php artisan migrate
+```
+
+Don't re-publish `form-shield-migrations` for this; it would add a second create migration.
+
 ```php
 $verdict = FormShield::inspect($request, 'contact');
 $record = FormShield::record($request, $verdict);
@@ -113,7 +122,7 @@ Set `FORM_SHIELD_STORE=true` (`store.auto`) to log every inspection without call
 
 What gets stored:
 
-- **The payload**, minus `_token`, `_method`, the shield fields and every key in `store.redact` (passwords and card fields by default). Uploaded files become a `[Illuminate\Http\UploadedFile]` placeholder, and long strings are capped at 10,000 characters.
+- **The payload**, minus `_token`, `_method`, the shield fields and every key in `store.redact` (passwords and card fields by default), at any depth, so `user[password]` is dropped too. Uploaded files become a `[Illuminate\Http\UploadedFile]` placeholder, and long strings are capped at 10,000 characters.
 - **Encrypted at rest** with your app key (`store.encrypt_payload`). Rotating `APP_KEY` makes old payloads unreadable; the verdict columns are unaffected.
 - **Not stored:** rate-limited and expired submissions. Logging floods would let a bot fill your table.
 

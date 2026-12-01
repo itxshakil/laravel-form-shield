@@ -670,4 +670,46 @@ final class InspectorTest extends TestCase
 
         self::assertArrayHasKey('foreign_script', $verdict->signals);
     }
+
+    #[Test]
+    public function a_known_sender_is_exempt_only_so_many_times_a_day(): void
+    {
+        User::query()->create(['email' => 'customer@example.com']);
+
+        foreach (range(1, 3) as $i) {
+            $verdict = $this->inspect($this->humanPayload(['email' => 'customer@example.com', 'message' => "Question number {$i} about hosting.", '_fs_js' => '']));
+            self::assertSame(['known_sender' => 0], $verdict->signals);
+        }
+
+        // A bot replaying a scraped address: scored like anyone else from the 4th.
+        $verdict = $this->inspect($this->humanPayload(['email' => 'customer@example.com', 'message' => 'Question number 4 about hosting.', '_fs_js' => '']), userAgent: null);
+
+        self::assertTrue($verdict->isSpam);
+        self::assertSame(['no_js' => 2, 'no_user_agent' => 2], $verdict->signals);
+    }
+
+    #[Test]
+    public function the_exemption_budget_can_be_lifted(): void
+    {
+        config()->set('form-shield.exemption.max_per_day', null);
+        User::query()->create(['email' => 'customer@example.com']);
+
+        foreach (range(1, 5) as $i) {
+            $verdict = $this->inspect($this->humanPayload(['email' => 'customer@example.com', 'message' => "Question number {$i} about hosting."]));
+            self::assertSame(['known_sender' => 0], $verdict->signals);
+        }
+    }
+
+    #[Test]
+    public function the_exemption_budget_is_per_address(): void
+    {
+        User::query()->create(['email' => 'one@example.com']);
+        User::query()->create(['email' => 'two@example.com']);
+
+        foreach (range(1, 3) as $i) {
+            $this->inspect($this->humanPayload(['email' => 'one@example.com', 'message' => "Question number {$i} about hosting."]));
+        }
+
+        self::assertSame(['known_sender' => 0], $this->inspect($this->humanPayload(['email' => 'two@example.com']))->signals);
+    }
 }

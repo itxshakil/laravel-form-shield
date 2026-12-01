@@ -81,6 +81,34 @@ final class ReportCommandTest extends TestCase
     }
 
     #[Test]
+    public function it_prints_json_for_scripts(): void
+    {
+        $this->store(Verdict::flagged('score', ['no_js' => 2, 'duplicate' => 3], 5), true);
+        $this->store(Verdict::flagged('score', ['no_js' => 2, 'disposable_email' => 2], 4), false);
+        $this->store(Verdict::flagged('honeypot'), true);
+
+        $report = json_decode($this->report(options: ['--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertSame(3, $report['submissions']);
+        self::assertSame(3, $report['reviewed']);
+        self::assertSame(1, $report['false_positives']);
+        self::assertSame(
+            ['signal' => 'no_js', 'weight' => 2, 'fired' => 2, 'reviewed' => 2, 'reviewed_as_ham' => 1, 'precision' => 0.5],
+            $report['signals'][0],
+        );
+        self::assertNull(collect($report['signals'])->firstWhere('signal', 'honeypot')['weight']);
+    }
+
+    #[Test]
+    public function json_output_is_valid_with_no_rows(): void
+    {
+        $report = json_decode($this->report(options: ['--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertSame(0, $report['submissions']);
+        self::assertSame([], $report['signals']);
+    }
+
+    #[Test]
     public function it_respects_the_days_window(): void
     {
         $this->store(Verdict::flagged('honeypot'), true, Carbon::now()->subDays(40));

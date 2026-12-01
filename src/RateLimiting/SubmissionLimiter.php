@@ -70,6 +70,26 @@ final class SubmissionLimiter
         return Value::int($this->limiter->attempts($this->networkKey($ip, $profile)));
     }
 
+    /**
+     * Spends one of the sender's known-sender exemptions for today. False once
+     * `exemption.max_per_day` is used up, so a scraped customer address can't
+     * carry unlimited submissions past scoring. Unlimited without a cap or an
+     * email.
+     */
+    public function spendExemption(Submission $submission, Profile $profile): bool
+    {
+        $max = Value::nullableInt($profile->get('exemption.max_per_day'));
+        $email = $profile->email($submission);
+
+        if ($max === null || $max <= 0 || $email === '') {
+            return true;
+        }
+
+        // hit() increments and returns the new count in one step, so two
+        // concurrent requests can't both spend the last exemption.
+        return $this->limiter->hit($this->exemptionKey($email, $profile), self::DAY) <= $max;
+    }
+
     public function isAllowlisted(string $ip, Profile $profile): bool
     {
         $allowlist = array_values(array_filter(
@@ -95,6 +115,11 @@ final class SubmissionLimiter
         $cap = Value::nullableInt($profile->get('rate_limits.'.$name));
 
         return $cap !== null && $cap > 0 ? $cap : null;
+    }
+
+    private function exemptionKey(string $email, Profile $profile): string
+    {
+        return 'form-shield:exempt:'.$profile->name.':'.hash('xxh128', $email);
     }
 
     private function networkKey(string $ip, Profile $profile): string

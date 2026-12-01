@@ -1,0 +1,31 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Laravel Form Shield 1.3: widens the built-in log's payload column.
+ *
+ * Before 1.3 it was TEXT, which MySQL caps at 64KB. One long non-ASCII
+ * message, once encrypted, can exceed that, so saving the log row failed
+ * and the visitor got an error. Safe to run on a table that is already wide.
+ */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        if (! Schema::hasTable('form_shield_submissions')) {
+            return;
+        }
+
+        Schema::table('form_shield_submissions', function (Blueprint $table) {
+            $table->longText('payload')->nullable()->change();
+        });
+    }
+
+    public function down(): void
+    {
+        // Narrowing the column again would truncate rows written since.
+    }
+};

@@ -32,7 +32,9 @@ use Itxshakil\FormShield\Support\Value;
  *      as the soft signal `honeypot_with_js` instead of being dropped silently.
  *   3. The known-sender exemption. It comes after the hard signals because
  *      customer email addresses are cheap to scrape. If it came first, any
- *      bot with a scraped address would skip every check.
+ *      bot with a scraped address would skip every check. For the same
+ *      reason each address gets `exemption.max_per_day` exemptions a day;
+ *      after that, its submissions are scored like anyone else's.
  *   4. Soft signals add their weights. Deferred (networked) signals run only
  *      while the score is still under the threshold.
  *
@@ -113,7 +115,7 @@ final class Inspector implements InspectorContract
             }
         }
 
-        if ($this->exemption->exempts($submission, $profile)) {
+        if ($this->exemption->exempts($submission, $profile) && $this->limiter->spendExemption($submission, $profile)) {
             // Weight zero: a bypass marker, kept out of the report's precision table.
             return Verdict::clean([$this->exemption->name() => 0], profile: $profile->name);
         }

@@ -1,0 +1,237 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\Console;
+
+use Illuminate\Console\Command;
+use Illuminate\Contracts\Config\Repository as Config;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Schema;
+use InvalidArgumentException;
+use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Storage\SubmissionRecorder;
+use Itxshakil\FormShield\Support\Value;
+use Symfony\Component\Console\Formatter\OutputFormatter;
+use Throwable;
+
+/**
+ * Reads config directly rather than through FormShield, so it still runs,
+ * and reports the problem, when APP_KEY is missing.
+ *
+ * Checks the setup problems that make the shield quietly weaker or break it,
+ * none of which a test suite notices. Exits non-zero on a failure, so it can
+ * run in CI or a deploy script.
+ */
+final class DoctorCommand extends Command
+{
+    /** Name fragments browser autofill and password managers recognise. */
+    private const AUTOFILL_WORDS = [
+        'email', 'mail', 'name', 'phone', 'tel', 'mobile', 'fax', 'address', 'street', 'city',
+        'zip', 'postal', 'country', 'company', 'organization', 'url', 'website', 'user', 'login',
+    ];
+
+    protected $signature = 'form-shield:doctor';
+
+    protected $description = 'Check the Form Shield setup for problems that weaken it silently';
+
+    private int $failures = 0;
+
+    public function handle(Config $config, SubmissionRecorder $recorder): int
+    {
+        $this->checkAppKey($config);
+        $this->checkHoneypotName($config);
+        $this->checkCacheStores($config);
+        $this->checkProfiles($config);
+        $this->checkExemptionModel($config);
+        $this->checkLogTable($config, $recorder);
+        $this->checkPcreJit();
+
+        $this->newLine();
+
+        if ($this->failures > 0) {
+            $this->components->error(sprintf('%d %s to fix.', $this->failures, $this->failures === 1 ? 'problem' : 'problems'));
+
+            return self::FAILURE;
+        }
+
+        $this->components->info('No problems found.');
+
+        return self::SUCCESS;
+    }
+
+    private function checkAppKey(Config $config): void
+    {
+        if (Value::string($config->get('app.key')) === '') {
+            $this->reportFailure('APP_KEY', 'Not set. Tokens are encrypted with it, so no form can be submitted.');
+
+            return;
+        }
+
+        $this->reportPass('APP_KEY');
+    }
+
+    private function checkHoneypotName(Config $config): void
+    {
+        $name = Value::string($config->get('form-shield.fields.honeypot'), 'form_reference');
+        $lower = mb_strtolower($name);
+
+        foreach (self::AUTOFILL_WORDS as $word) {
+            if (str_contains($lower, $word)) {
+                $this->reportWarning(
+                    sprintf('Honeypot name [%s]', $name),
+                    sprintf('Autofill recognises "%s" and may fill it for a real person. Use a name like form_reference.', $word),
+                );
+
+                return;
+            }
+        }
+
+        $this->reportPass(sprintf('Honeypot name [%s]', $name));
+    }
+
+    private function checkCacheStores(Config $config): void
+    {
+        if ($this->laravel->environment('local', 'testing')) {
+            $this->reportSkip('Cache stores', 'not checked in local and testing');
+
+            return;
+        }
+
+        $default = Value::string($config->get('cache.default'));
+        $stores = [
+            'Rate limiter cache' => Value::string($config->get('cache.limiter'), $default),
+            'Signal cache' => Value::string($config->get('form-shield.cache_store'), $default),
+        ];
+
+        foreach ($stores as $user => $store) {
+            $driver = Value::string($config->get('cache.stores.'.$store.'.driver'));
+
+            if (in_array($driver, ['array', 'null'], true)) {
+                $this->reportFailure(
+                    sprintf('%s [%s]', $user, $store),
+                    'This store forgets everything after each request, so rate caps, busy_network and duplicate never fire.',
+                );
+
+                continue;
+            }
+
+            $this->reportPass(sprintf('%s [%s]', $user, $store));
+        }
+    }
+
+    private function checkProfiles(Config $config): void
+    {
+        $names = array_values(array_unique(['default', ...array_map(strval(...), array_keys(Value::map($config->get('form-shield.profiles'))))]));
+
+        foreach ($names as $name) {
+            try {
+                $profile = Profile::resolve($name, Value::map($config->get('form-shield')));
+            } catch (InvalidArgumentException $e) {
+                $this->reportFailure(sprintf('Profile [%s]', $name), $e->getMessage());
+
+                continue;
+            }
+
+            foreach ($profile->weights() as $signal => $weight) {
+                if ($weight >= $profile->threshold()) {
+                    $this->reportWarning(
+                        sprintf('Profile [%s] weight %s', $profile->name, $signal),
+                        sprintf('%d is at or over the threshold of %d, so this signal quarantines on its own.', $weight, $profile->threshold()),
+                    );
+                }
+            }
+        }
+
+        $this->reportPass(sprintf('Profiles [%s]', implode(', ', $names)));
+    }
+
+    private function checkExemptionModel(Config $config): void
+    {
+        if (! Value::bool($config->get('form-shield.exemption.enabled'))) {
+            return;
+        }
+
+        $model = Value::string($config->get('form-shield.exemption.model'));
+
+        if (! class_exists($model) || ! is_subclass_of($model, Model::class)) {
+            $this->reportFailure(
+                sprintf('Exemption model [%s]', $model),
+                'Not an Eloquent model, so the known-sender exemption never applies. Fix it, or set exemption.enabled to false.',
+            );
+
+            return;
+        }
+
+        $this->reportPass(sprintf('Exemption model [%s]', $model));
+    }
+
+    private function checkLogTable(Config $config, SubmissionRecorder $recorder): void
+    {
+        if (! Value::bool($config->get('form-shield.store.auto'))) {
+            return;
+        }
+
+        $model = $recorder->modelClass();
+        $table = (new $model)->getTable();
+
+        try {
+            $exists = Schema::hasTable($table);
+        } catch (Throwable $e) {
+            $this->reportFailure('Log table', 'store.auto is on, but the database could not be reached: '.$e->getMessage());
+
+            return;
+        }
+
+        if (! $exists) {
+            $this->reportFailure(
+                sprintf('Log table [%s]', $table),
+                'store.auto is on, but the table does not exist, so every inspection throws. Run: php artisan form-shield:install --log --migrate',
+            );
+
+            return;
+        }
+
+        $this->reportPass(sprintf('Log table [%s]', $table));
+    }
+
+    private function checkPcreJit(): void
+    {
+        if (! filter_var(ini_get('pcre.jit'), FILTER_VALIDATE_BOOLEAN)) {
+            $this->reportWarning('pcre.jit', 'Off in this CLI PHP; check your web PHP too. The text checks still work, but run slower on long messages.');
+
+            return;
+        }
+
+        $this->reportPass('pcre.jit');
+    }
+
+    private function reportPass(string $check): void
+    {
+        $this->components->twoColumnDetail(OutputFormatter::escape($check), '<fg=green;options=bold>OK</>');
+    }
+
+    private function reportSkip(string $check, string $why): void
+    {
+        $this->components->twoColumnDetail(OutputFormatter::escape($check), '<fg=gray>'.OutputFormatter::escape($why).'</>');
+    }
+
+    private function reportWarning(string $check, string $hint): void
+    {
+        $this->components->twoColumnDetail(OutputFormatter::escape($check), '<fg=yellow;options=bold>WARN</>');
+        $this->hint($hint);
+    }
+
+    private function reportFailure(string $check, string $hint): void
+    {
+        $this->failures++;
+
+        $this->components->twoColumnDetail(OutputFormatter::escape($check), '<fg=red;options=bold>FAIL</>');
+        $this->hint($hint);
+    }
+
+    private function hint(string $hint): void
+    {
+        $this->line('  <fg=gray>⇂ '.OutputFormatter::escape($hint).'</>');
+    }
+}

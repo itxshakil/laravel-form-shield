@@ -74,26 +74,29 @@ final class SubmissionRecorder
             $profile->field('js'),
         ]);
 
-        $payload = [];
-
-        foreach ($submission->all() as $key => $value) {
-            $key = (string) $key;
-
-            if (in_array(mb_strtolower($key), $redact, true)) {
-                continue;
-            }
-
-            $payload[$key] = $this->clean($value);
-        }
-
-        return $payload;
+        /** @var array<string, mixed> */
+        return $this->clean($submission->all(), $redact);
     }
 
-    /** Scalars and nested arrays only, so uploaded files and objects never reach the log. */
-    private function clean(mixed $value): mixed
+    /**
+     * Scalars and nested arrays only, so uploaded files and objects never
+     * reach the log. Redacted keys are dropped at any depth, so
+     * `user[password]` is dropped like `password`.
+     *
+     * @param  list<string>  $redact
+     */
+    private function clean(mixed $value, array $redact): mixed
     {
         if (is_array($value)) {
-            return array_map($this->clean(...), $value);
+            $cleaned = [];
+
+            foreach ($value as $key => $item) {
+                if (! in_array(mb_strtolower((string) $key), $redact, true)) {
+                    $cleaned[$key] = $this->clean($item, $redact);
+                }
+            }
+
+            return $cleaned;
         }
 
         if (is_string($value)) {
