@@ -15,6 +15,7 @@ use Itxshakil\FormShield\FormShield;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Verdict;
+use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * Precision per signal, measured against human review labels.
@@ -33,7 +34,8 @@ final class ReportCommand extends Command
         {model? : The Eloquent model that stores submissions (uses HasSpamVerdict). Defaults to the built-in log}
         {--days=30 : How far back to measure}
         {--profile=default : Profile whose weights are shown}
-        {--without-global-scopes : Read every row, even ones a global scope on the model hides}';
+        {--without-global-scopes : Read every row, even ones a global scope on the model hides}
+        {--json : Print the report as JSON, for CI and dashboards}';
 
     protected $description = 'Per-signal spam detection precision, measured against human review labels';
 
@@ -104,6 +106,15 @@ final class ReportCommand extends Command
                 }
             });
 
+        if ($this->option('json')) {
+            $this->output->writeln(
+                (string) json_encode($this->summary($since, $days, $weights), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+                OutputInterface::OUTPUT_RAW,
+            );
+
+            return self::SUCCESS;
+        }
+
         if ($this->total === 0) {
             $this->warn(sprintf('No submissions in the last %d days.', $days));
 
@@ -124,6 +135,44 @@ final class ReportCommand extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * @param  array<string, int>  $weights
+     * @return array<string, mixed>
+     */
+    private function summary(Carbon $since, int $days, array $weights): array
+    {
+        $fired = $this->fired;
+        arsort($fired);
+
+        $signals = [];
+
+        foreach ($fired as $signal => $count) {
+            $reviewed = $this->firedOnReviewed[$signal] ?? 0;
+            $ham = $this->firedOnHam[$signal] ?? 0;
+
+            $signals[] = [
+                'signal' => $signal,
+                // Null for a hard signal: it has no weight, it decides alone.
+                'weight' => $weights[$signal] ?? null,
+                'fired' => $count,
+                'reviewed' => $reviewed,
+                'reviewed_as_ham' => $ham,
+                'precision' => $reviewed === 0 ? null : round(($reviewed - $ham) / $reviewed, 4),
+            ];
+        }
+
+        return [
+            'since' => $since->toIso8601String(),
+            'days' => $days,
+            'submissions' => $this->total,
+            'quarantined' => $this->quarantined,
+            'reviewed' => $this->reviewed,
+            'false_positives' => $this->falsePositives,
+            'missed' => $this->missed,
+            'signals' => $signals,
+        ];
     }
 
     private function tally(Model $row): void
