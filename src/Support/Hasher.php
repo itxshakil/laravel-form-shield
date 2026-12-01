@@ -73,11 +73,7 @@ final class Hasher
             return $key;
         }
 
-        $appKey = Value::string(config('app.key'));
-
-        if (str_starts_with($appKey, 'base64:')) {
-            $appKey = (string) base64_decode(substr($appKey, 7), true);
-        }
+        $appKey = SigningKeys::raw(config('app.key'));
 
         if ($appKey === '') {
             throw new RuntimeException('Form Shield cannot hash identifiers: neither FORM_SHIELD_HASH_KEY nor APP_KEY is set. Run `php artisan form-shield:install` to generate the key.');

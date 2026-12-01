@@ -146,4 +146,24 @@ final class ProofOfWorkTest extends TestCase
             self::assertFalse($this->pow->verify('parked-1', $garbage));
         }
     }
+
+    #[Test]
+    public function a_challenge_signed_with_a_previous_key_verifies(): void
+    {
+        [$challenge, $number] = $this->issue();
+
+        config(['app.previous_keys' => [config('app.key')], 'app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+
+        self::assertTrue($this->pow->verify('parked-1', $this->solution($challenge, $number)));
+    }
+
+    #[Test]
+    public function a_challenge_signed_with_a_retired_key_fails(): void
+    {
+        [$challenge, $number] = $this->issue();
+
+        config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+
+        self::assertFalse($this->pow->verify('parked-1', $this->solution($challenge, $number)));
+    }
 }

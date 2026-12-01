@@ -9,6 +9,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\PolicyRegistry;
 use Itxshakil\FormShield\Support\CacheKey;
+use Itxshakil\FormShield\Support\SigningKeys;
 use Itxshakil\FormShield\Support\Value;
 use RuntimeException;
 
@@ -126,28 +127,10 @@ final class TokenV2
         return $this->cache->store($store === '' ? null : $store)->add(CacheKey::make('nonce', $nonce), 1, $maxAge);
     }
 
-    /**
-     * The derived signing keys: the current one, then each previous key.
-     *
-     * @return list<string>
-     */
+    /** @return list<string> */
     private function keys(): array
     {
-        $keys = [];
-
-        foreach ([$this->config->get('app.key'), ...Value::strings($this->config->get('app.previous_keys'))] as $raw) {
-            $raw = Value::string($raw);
-
-            if (str_starts_with($raw, 'base64:')) {
-                $raw = (string) base64_decode(substr($raw, 7), true);
-            }
-
-            if ($raw !== '') {
-                $keys[] = hash_hkdf('sha256', $raw, 32, 'form-shield-token');
-            }
-        }
-
-        return $keys;
+        return SigningKeys::derive($this->config, 'form-shield-token');
     }
 
     private function mac(string $body, ?string $sessionId, string $key): string
