@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-01
+
+### Security
+- Livewire: `inspectFormShield()` scored any key the browser wrote into the client-writable `formShield` array over the component's own values.
+  A bot could score a clean `message` or borrow a customer's `email` for the known-sender exemption.
+  Only the three shield inputs are read from it now.
+- A clean decoy key could hide the stored one: only the first non-empty key in each `inputs` list was checked.
+  Every listed key is checked now; see Changed.
+- An email domain containing a NUL byte made the DNS check throw, a 500 for the visitor.
+  Domains that aren't valid hostnames, or are over 253 characters, are no longer looked up, and the cache key is hashed so a long domain fits a database cache column.
+- The `<a href` markup check took seconds on a 50KB message without the PCRE JIT.
+  The attribute run is now bounded.
+- One invalid UTF-8 byte switched `foreign_script` off for the message.
+  Input text is now scrubbed before the checks run.
+
+### Changed
+- The text checks read every `inputs.message` and `inputs.name` key together, `foreign_script` checks each message key on its own, and `disposable_email` and `no_mx` check every email key.
+  A form that posts two of the listed message keys gets a different `duplicate` fingerprint than before, once.
+- The known-sender exemption applies only when every `inputs.email` key holds the same address.
+- `no_mx` cache keys changed, so each domain is looked up once more after upgrading.
+
 ## [1.2.0] - 2026-12-01
 
 ### Added
@@ -92,7 +113,8 @@ First release. It ships what was planned as 1.0, 1.1 and 1.2 in a single version
 - Per-profile daily and global hourly caps per IP, with an IPv4/IPv6 CIDR allowlist and a `rate_limited` verdict (a 429 from the middleware).
 - Events: `SubmissionInspected`, `SubmissionQuarantined`, `SubmissionReviewed`.
 
-[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/itxshakil/laravel-form-shield/compare/v1.0.0...v1.0.1
