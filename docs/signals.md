@@ -37,11 +37,26 @@ Each one adds its weight when it fires. Default threshold: **4**. The names are 
 
 ## Deferred signals
 
-`no_mx` makes a DNS query, and PHP's resolver has no timeout, so it runs after every other soft signal, and only while the score is still under the threshold. Results are cached per domain for a day. Make your own slow signals deferred by implementing `DeferredSignal`.
+`no_mx` makes a DNS query, and PHP's resolver has no timeout, so it runs after every other soft signal, and only while the score is still under the threshold. Results are cached per domain for a day.
+A domain that isn't a valid hostname, including an internationalised one, is never looked up, and neither `no_mx` nor `disposable_email` fires on it. Make your own slow signals deferred by implementing `DeferredSignal`.
+
+## Input aliases
+
+The `inputs` lists let one profile serve forms with different field names.
+Every listed key that a submission carries is checked, not just the first.
+A bot can post a clean `message` beside the `comments` your app stores, or a scraped customer's `email` beside the `email_address` it saves, so checking only one key would let the decoy decide.
+
+- The text checks (`excessive_links`, `link_markup`, `blocked_phrase`, `gibberish`, `url_in_name`, `duplicate`) read all the message or name keys together, so links split across keys still add up.
+- `foreign_script` checks each message key on its own, so a long clean decoy can't dilute the ratio.
+- `disposable_email` and `no_mx` fire if any of the email addresses would.
+- The known-sender exemption applies only when every email key holds the same address.
+
+List the keys your forms really store.
+A key outside the lists isn't checked at all, so a decoy under a listed key still decides for the email your app saves under an unlisted one.
 
 ## The known-sender exemption
 
-When `exemption.enabled` is true and the submitted email matches `exemption.column` on `exemption.model`, soft scoring is skipped. The verdict is clean and its signal map is `['known_sender' => 0]`. The zero weight keeps it out of the report's precision table.
+When `exemption.enabled` is true and the submitted email matches `exemption.column` on `exemption.model`, soft scoring is skipped. Two different addresses under the `inputs.email` keys mean one is a decoy, and the exemption doesn't apply. The verdict is clean and its signal map is `['known_sender' => 0]`. The zero weight keeps it out of the report's precision table.
 
 By default the lookup runs through the model's global scopes.
 If a tenant or soft-delete scope hides the row from the form's request, set `exemption.without_global_scopes` to `true` and the lookup runs with `withoutGlobalScopes()`.

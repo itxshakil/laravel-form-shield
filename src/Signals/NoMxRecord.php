@@ -39,18 +39,22 @@ final class NoMxRecord implements DeferredSignal
             return false;
         }
 
-        $domain = EmailDomain::of($profile->email($submission));
+        $store = $profile->string('cache_store');
+        $cache = $this->cache->store($store === '' ? null : $store);
 
-        if ($domain === null) {
-            return false;
+        foreach ($profile->emails($submission) as $email) {
+            $domain = EmailDomain::of($email);
+
+            // Hashed: a domain can be 253 characters, past a database cache key column.
+            if ($domain !== null && ! $cache->remember(
+                'form-shield:mx:'.hash('xxh128', $domain),
+                self::CACHE_SECONDS,
+                fn (): bool => $this->resolver->hasMxRecord($domain),
+            )) {
+                return true;
+            }
         }
 
-        $store = $profile->string('cache_store');
-
-        return ! $this->cache->store($store === '' ? null : $store)->remember(
-            'form-shield:mx:'.$domain,
-            self::CACHE_SECONDS,
-            fn (): bool => $this->resolver->hasMxRecord($domain),
-        );
+        return false;
     }
 }

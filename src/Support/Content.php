@@ -18,10 +18,15 @@ final class Content
         return (int) preg_match_all('~(https?://|www\.)\S+~i', $text);
     }
 
-    /** Whether the text holds HTML anchors or forum link markup (`<a href`, `[url`, `[link`). */
+    /**
+     * Whether the text holds HTML anchors or forum link markup (`<a href`, `[url`, `[link`).
+     *
+     * The attribute run before `href` is bounded: unbounded, a message of
+     * repeated `<a ` takes seconds to match on a server without the PCRE JIT.
+     */
     public static function hasMarkup(string $text): bool
     {
-        return preg_match('~(<a\s[^>]*href|\[url[=\]]|\[link[=\]])~i', $text) === 1;
+        return preg_match('~(<a\s[^>]{0,512}href|\[url[=\]]|\[link[=\]])~i', $text) === 1;
     }
 
     /**

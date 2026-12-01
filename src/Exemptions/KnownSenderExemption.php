@@ -28,9 +28,17 @@ final class KnownSenderExemption implements SenderExemption
 
         $model = $profile->get('exemption.model');
         $column = $profile->string('exemption.column', 'email');
-        $email = $profile->email($submission);
+        $emails = $profile->emails($submission);
 
-        if ($email === '' || ! is_string($model) || ! is_subclass_of($model, Model::class)) {
+        // Two different addresses means one is a decoy, and we can't tell which
+        // the app stores. Exempting on either would let a bot borrow a customer.
+        if (count($emails) !== 1) {
+            return false;
+        }
+
+        $email = $emails[0];
+
+        if (! is_string($model) || ! is_subclass_of($model, Model::class)) {
             return false;
         }
 

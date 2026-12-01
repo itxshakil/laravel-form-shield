@@ -7,6 +7,8 @@ namespace Itxshakil\FormShield\Tests\Feature;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Livewire\WithFormShield;
+use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
+use Itxshakil\FormShield\Tests\Fixtures\User;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
@@ -17,6 +19,8 @@ use PHPUnit\Framework\Attributes\Test;
  */
 final class LivewireTraitTest extends TestCase
 {
+    use CreatesTables;
+
     private function makeComponent(): object
     {
         return new class
@@ -122,6 +126,43 @@ final class LivewireTraitTest extends TestCase
         Carbon::setTestNow(Carbon::now()->addSeconds(20));
 
         self::assertSame('honeypot', $component->save(data: ['form_reference' => ''])->reason);
+    }
+
+    #[Test]
+    public function client_state_cannot_replace_the_scored_form_values(): void
+    {
+        $component = $this->makeComponent();
+        $component->mountWithFormShield();
+        $component->arm();
+        $component->name = 'www.spam.test';
+
+        // formShield is client-writable through wire:model.
+        $component->formShield['name'] = 'Jane Doe';
+
+        Carbon::setTestNow(Carbon::now()->addSeconds(20));
+        $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0']));
+
+        self::assertArrayHasKey('url_in_name', $component->save()->signals);
+    }
+
+    #[Test]
+    public function client_state_cannot_borrow_a_customer_email(): void
+    {
+        $this->createTables();
+        config()->set('form-shield.exemption.enabled', true);
+        User::query()->create(['email' => 'customer@example.com']);
+
+        $component = $this->makeComponent();
+        $component->mountWithFormShield();
+        $component->arm();
+        $component->name = 'www.spam.test';
+        $component->email = 'bot@spam.test';
+        $component->formShield['email'] = 'customer@example.com';
+
+        Carbon::setTestNow(Carbon::now()->addSeconds(20));
+        $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0']));
+
+        self::assertArrayNotHasKey('known_sender', $component->save()->signals);
     }
 
     #[Test]

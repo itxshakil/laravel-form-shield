@@ -573,4 +573,101 @@ final class InspectorTest extends TestCase
 
         self::assertSame('no_token', $verdict->reason);
     }
+
+    #[Test]
+    public function a_clean_decoy_alias_does_not_hide_the_stored_message(): void
+    {
+        config()->set('form-shield.content.signals', true);
+
+        // The form stores `comments`; the bot adds a clean `message` beside it.
+        $verdict = $this->inspect($this->humanPayload([
+            'message' => 'Hello, I would like a quote for hosting.',
+            'comments' => 'We offer Quality Backlinks at a fair price.',
+        ]));
+
+        self::assertArrayHasKey('blocked_phrase', $verdict->signals);
+    }
+
+    #[Test]
+    public function links_split_across_aliases_still_add_up(): void
+    {
+        config()->set('form-shield.content.signals', true);
+
+        $verdict = $this->inspect($this->humanPayload([
+            'message' => 'See https://a.test and https://b.test please.',
+            'comments' => 'Also https://c.test and https://d.test today.',
+        ]));
+
+        self::assertArrayHasKey('excessive_links', $verdict->signals);
+    }
+
+    #[Test]
+    public function a_long_clean_alias_does_not_dilute_a_foreign_script_one(): void
+    {
+        $verdict = $this->inspect($this->humanPayload([
+            'message' => str_repeat('Hello, I would like a quote for hosting. ', 5),
+            'comments' => 'Привет, купите наши услуги продвижения сайта прямо сейчас',
+        ]));
+
+        self::assertArrayHasKey('foreign_script', $verdict->signals);
+    }
+
+    #[Test]
+    public function a_customer_email_in_a_decoy_alias_does_not_exempt(): void
+    {
+        User::query()->create(['email' => 'customer@example.com']);
+
+        // The form stores `email_address`; the bot adds a scraped customer `email`.
+        $verdict = $this->inspect($this->humanPayload([
+            'email' => 'customer@example.com',
+            'email_address' => 'bot@spam.test',
+            '_fs_js' => '',
+        ]), userAgent: null);
+
+        self::assertTrue($verdict->isSpam);
+        self::assertArrayNotHasKey('known_sender', $verdict->signals);
+    }
+
+    #[Test]
+    public function the_same_email_in_two_aliases_still_exempts(): void
+    {
+        User::query()->create(['email' => 'customer@example.com']);
+
+        $verdict = $this->inspect($this->humanPayload(['email' => 'customer@example.com', 'email_address' => 'Customer@Example.com']));
+
+        self::assertSame(['known_sender' => 0], $verdict->signals);
+    }
+
+    #[Test]
+    public function a_disposable_address_in_any_alias_fires(): void
+    {
+        $verdict = $this->inspect($this->humanPayload(['email' => 'jane@example.com', 'email_address' => 'x@mailinator.com']));
+
+        self::assertArrayHasKey('disposable_email', $verdict->signals);
+    }
+
+    #[Test]
+    public function a_nul_byte_in_the_email_domain_skips_the_dns_lookup(): void
+    {
+        $verdict = $this->inspect($this->humanPayload(['email' => "a@exa\0mple.com"]));
+
+        self::assertTrue($verdict->passes());
+        self::assertSame([], $this->mx->lookups);
+    }
+
+    #[Test]
+    public function an_overlong_email_domain_skips_the_dns_lookup(): void
+    {
+        $this->inspect($this->humanPayload(['email' => 'a@'.str_repeat('a', 300).'.test']));
+
+        self::assertSame([], $this->mx->lookups);
+    }
+
+    #[Test]
+    public function invalid_utf8_does_not_switch_off_the_foreign_script_check(): void
+    {
+        $verdict = $this->inspect($this->humanPayload(['message' => "Привет, купите наши услуги продвижения сайта \xff"]));
+
+        self::assertArrayHasKey('foreign_script', $verdict->signals);
+    }
 }

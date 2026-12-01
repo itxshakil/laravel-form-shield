@@ -64,6 +64,20 @@ final class Submission
         return '';
     }
 
+    /**
+     * Every non-empty string among the given keys, in order.
+     *
+     * @param  list<string>  $keys
+     * @return list<string>
+     */
+    public function values(array $keys): array
+    {
+        return array_values(array_filter(
+            array_map($this->string(...), $keys),
+            static fn (string $value): bool => $value !== '',
+        ));
+    }
+
     public function filled(string $key): bool
     {
         $value = $this->data[$key] ?? null;

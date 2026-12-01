@@ -51,6 +51,7 @@ Call `inspectFormShield()` **after** `validate()`. If the visitor fixes a mistak
 
 - `mountWithFormShield()` runs automatically on mount and fills the public `$formShield` array with fresh fields.
 - `<x-form-shield wire />` renders the inputs bound with `wire:model="formShield.<field>"`.
+- The browser can write any key into `formShield`, so `inspectFormShield()` reads only the three shield inputs from it. Your form values always come from `$data` or the component's own properties.
 - The shield script copies the token into the JS marker on first interaction, and fires an `input` event so `wire:model` syncs it.
 - `inspectFormShield()` scores the data you pass (or all public properties when you pass none), with the shield fields merged on top. Form data can't overwrite the shield fields.
 

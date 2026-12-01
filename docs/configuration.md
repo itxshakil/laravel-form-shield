@@ -17,7 +17,7 @@ Every key is documented inline in `config/form-shield.php`. The important ones:
 | `max_age_seconds` | `43200` | Older forms are `expired`. |
 | `threshold` | `4` | Score at which soft signals quarantine. |
 | `weights` | see file | Weight per soft signal. Keep each one below the threshold. |
-| `inputs` | `email`, `name`, `message` lists | Which request keys hold the email, name and free text. The first non-empty key wins. |
+| `inputs` | `email`, `name`, `message` lists | Which request keys hold the email, name and free text. Every key present is checked; see [Input aliases](signals.md#input-aliases). |
 | `allowed_fields` | `null` | Enables the `unexpected_fields` signal. |
 | `allowed_scripts` | `['Latin']` | Scripts your visitors write in. `null` turns off `foreign_script`. |
 | `email_dns_check` | `env('FORM_SHIELD_DNS_CHECK', true)` | Turns the MX lookup on or off. Turn it off in CI. |
