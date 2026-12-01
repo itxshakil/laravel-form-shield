@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield;
 
+use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SpamSource;
 use Itxshakil\FormShield\Enums\VerdictStatus;
@@ -12,66 +13,186 @@ use JsonSerializable;
 /**
  * What the inspector concluded about one submission.
  *
- * Four outcomes (`$status`): clean, spam, expired and rate limited. Expired
- * and rate limited aren't kinds of spam. The form sat open too long, or the
- * sender went over a cap, and how to tell the visitor is the caller's call,
- * because only the caller knows whether it serves HTML or JSON.
+ * The primary outcome is `$action`, backed by the `$findings` that led to it
+ * and the `$actor` who submitted. Expired and rate limited aren't kinds of
+ * spam: the form sat open too long, or the sender went over a cap, and how to
+ * tell the visitor is the caller's call, because only the caller knows
+ * whether it serves HTML or JSON.
  *
- * The signal map and score are kept even on a clean verdict. Store them
+ * The findings and score are kept even on an allowed verdict. Store them
  * either way: flagged rows alone give you no negatives to measure a signal's
  * precision against.
+ *
+ * The 1.x accessors (`$status`, `$reason`, `$signals`, `$isSpam`, `$isExpired`,
+ * `$isRateLimited` and the static constructors) remain as shims over the
+ * action and findings.
  */
 final class Verdict implements JsonSerializable
 {
-    public readonly bool $isSpam;
+    /** Sum of the enforced soft finding weights. */
+    public readonly int $score;
 
-    public readonly bool $isExpired;
-
-    public readonly bool $isRateLimited;
+    /** How sure the verdict is, from 0.0 to 1.0. */
+    public readonly float $confidence;
 
     /**
-     * @param  string|null  $reason  A Reason value, or the name of the custom hard signal that decided it.
+     * @deprecated 1.x accessor. Use `$action`.
+     */
+    public readonly VerdictStatus $status;
+
+    /**
+     * @deprecated 1.x accessor. Use `$action` and `$findings`.
+     */
+    public readonly ?string $reason;
+
+    /**
+     * Enforced soft findings, name => weight.
+     *
+     * @deprecated 1.x accessor. Use `$findings`.
+     *
+     * @var array<string, int>
+     */
+    public readonly array $signals;
+
+    /** @deprecated 1.x accessor. Use `$action`. */
+    public readonly bool $isSpam;
+
+    /** @deprecated 1.x accessor. Use `$action`. */
+    public readonly bool $isExpired;
+
+    /** @deprecated 1.x accessor. Use `$action`. */
+    public readonly bool $isRateLimited;
+
+    /** @param list<Finding> $findings */
+    private function __construct(
+        public readonly Action $action,
+        public readonly Actor $actor,
+        public readonly array $findings,
+        public readonly string $profile,
+        public readonly ?int $retryAfter,
+        public readonly ?string $campaign,
+        public readonly ?string $threat,
+        int $score,
+        int $threshold,
+    ) {
+        $signals = [];
+        $hard = null;
+
+        foreach ($findings as $finding) {
+            if (! $finding->enforced()) {
+                continue;
+            }
+
+            if ($finding->hard) {
+                $hard ??= $finding->signal;
+            } else {
+                $signals[$finding->signal] = $finding->weight;
+            }
+        }
+
+        $this->score = $score;
+        $this->signals = $signals;
+        $this->confidence = match (true) {
+            $hard !== null => 1.0,
+            $score <= 0 => 0.0,
+            default => min(1.0, $score / max(1, $threshold)),
+        };
+        $this->status = VerdictStatus::fromAction($action);
+        $this->reason = match (true) {
+            $action === Action::Expired => Reason::Expired->value,
+            $action === Action::RateLimited => Reason::RateLimited->value,
+            $hard !== null && $action !== Action::Allow => $hard,
+            $action === Action::Quarantine => Reason::Score->value,
+            default => null,
+        };
+        $this->isSpam = $action === Action::Quarantine || $action === Action::Ban;
+        $this->isExpired = $action === Action::Expired;
+        $this->isRateLimited = $action === Action::RateLimited;
+    }
+
+    /**
+     * @param  list<Finding>  $findings
+     * @param  int  $threshold  The profile's score threshold, which `confidence` is measured against.
+     */
+    public static function make(
+        Action $action,
+        Actor $actor,
+        array $findings,
+        string $profile,
+        ?int $retryAfter = null,
+        ?string $campaign = null,
+        ?string $threat = null,
+        int $threshold = 4,
+    ): self {
+        $score = 0;
+
+        foreach ($findings as $finding) {
+            if ($finding->enforced() && ! $finding->hard) {
+                $score += $finding->weight;
+            }
+        }
+
+        return new self($action, $actor, $findings, $profile, $retryAfter, $campaign, $threat, $score, $threshold);
+    }
+
+    /**
+     * @deprecated 1.x constructor. Use `make(Action::Allow, ...)`.
+     *
      * @param  array<string, int>  $signals
      */
-    private function __construct(
-        public readonly VerdictStatus $status,
-        public readonly ?string $reason,
-        public readonly int $score,
-        public readonly array $signals,
-        public readonly string $profile,
-        public readonly ?int $retryAfter = null,
-    ) {
-        $this->isSpam = $status === VerdictStatus::Spam;
-        $this->isExpired = $status === VerdictStatus::Expired;
-        $this->isRateLimited = $status === VerdictStatus::RateLimited;
-    }
-
-    /** @param array<string, int> $signals */
     public static function clean(array $signals = [], int $score = 0, string $profile = 'default'): self
     {
-        return new self(VerdictStatus::Clean, null, $score, $signals, $profile);
+        return new self(Action::Allow, Actor::unknown(), self::findingsFrom($signals), $profile, null, null, null, $score, 4);
     }
 
-    /** @param array<string, int> $signals */
+    /**
+     * @deprecated 1.x constructor. Use `make(Action::Quarantine, ...)`.
+     *
+     * @param  array<string, int>  $signals
+     */
     public static function flagged(Reason|string $reason, array $signals = [], int $score = 0, string $profile = 'default'): self
     {
-        return new self(VerdictStatus::Spam, $reason instanceof Reason ? $reason->value : $reason, $score, $signals, $profile);
+        $reason = $reason instanceof Reason ? $reason->value : $reason;
+        $findings = self::findingsFrom($signals);
+
+        if ($reason !== Reason::Score->value) {
+            array_unshift($findings, new Finding($reason, 0, true));
+        }
+
+        return new self(Action::Quarantine, Actor::unknown(), $findings, $profile, null, null, null, $score, 4);
     }
 
+    /** @deprecated 1.x constructor. Use `make(Action::Expired, ...)`. */
     public static function expired(string $profile = 'default'): self
     {
-        return new self(VerdictStatus::Expired, Reason::Expired->value, 0, [], $profile);
+        return self::make(Action::Expired, Actor::unknown(), [], $profile);
     }
 
+    /** @deprecated 1.x constructor. Use `make(Action::RateLimited, ...)`. */
     public static function rateLimited(int $retryAfter, string $profile = 'default'): self
     {
-        return new self(VerdictStatus::RateLimited, Reason::RateLimited->value, 0, [], $profile, $retryAfter);
+        return self::make(Action::RateLimited, Actor::unknown(), [], $profile, $retryAfter);
+    }
+
+    /**
+     * @param  array<string, int>  $signals
+     * @return list<Finding>
+     */
+    private static function findingsFrom(array $signals): array
+    {
+        $findings = [];
+
+        foreach ($signals as $name => $weight) {
+            $findings[] = new Finding((string) $name, $weight);
+        }
+
+        return $findings;
     }
 
     /** Safe to process normally: not spam, not expired, not over a cap. */
     public function passes(): bool
     {
-        return $this->status->passes();
+        return $this->action === Action::Allow;
     }
 
     public function hasReason(Reason|string $reason): bool
@@ -124,6 +245,12 @@ final class Verdict implements JsonSerializable
             'signals' => $this->signals,
             'profile' => $this->profile,
             'retry_after' => $this->retryAfter,
+            'action' => $this->action->value,
+            'actor' => (string) $this->actor,
+            'findings' => array_map(static fn (Finding $finding): array => $finding->toArray(), $this->findings),
+            'confidence' => $this->confidence,
+            'campaign' => $this->campaign,
+            'threat' => $this->threat,
         ];
     }
 
