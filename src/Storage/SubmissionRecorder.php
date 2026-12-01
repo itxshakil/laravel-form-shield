@@ -8,6 +8,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Model;
 use Itxshakil\FormShield\Contracts\Recorder;
 use Itxshakil\FormShield\Database\ColumnProbe;
+use Itxshakil\FormShield\HeldActions;
 use Itxshakil\FormShield\Models\ShieldSubmission;
 use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
@@ -59,6 +60,8 @@ class SubmissionRecorder implements Recorder
                 'email_hash' => $email !== '' ? Hasher::email($email) : null,
             ]);
         }
+
+        HeldActions::attach($record, $verdict);
 
         if ($subject !== null) {
             $record->subject()->associate($subject);

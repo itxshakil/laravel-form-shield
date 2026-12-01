@@ -11,9 +11,12 @@ use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SpamSource;
+use Itxshakil\FormShield\Events\SubmissionReleased;
 use Itxshakil\FormShield\Events\SubmissionReviewed;
+use Itxshakil\FormShield\HeldActions;
 use Itxshakil\FormShield\Jobs\RescoreSubmission;
 use Itxshakil\FormShield\Verdict;
+use Throwable;
 
 /**
  * For models that store form submissions. Add the columns with
@@ -111,6 +114,8 @@ trait HasSpamVerdict
             $this->forceFill($verdict->toV2Attributes());
         }
 
+        HeldActions::attach($this, $verdict);
+
         return $this;
     }
 
@@ -180,17 +185,64 @@ trait HasSpamVerdict
             default => (string) $by,
         };
 
-        $this->forceFill([
-            'is_spam' => $isSpam,
-            'spam_source' => SpamSource::Reviewer,
-            'reviewed_at' => Carbon::now(),
-            'reviewed_by' => $reviewer,
-        ])->save();
+        $released = 0;
+
+        $this->getConnection()->transaction(function () use ($isSpam, $reviewer, &$released): void {
+            $this->forceFill([
+                'is_spam' => $isSpam,
+                'spam_source' => SpamSource::Reviewer,
+                'reviewed_at' => Carbon::now(),
+                'reviewed_by' => $reviewer,
+            ]);
+
+            // Spam discards the held actions; ham runs them. A failed action
+            // stays held with the ones after it, and the error is reported.
+            if ($this->getAttribute('spam_held') !== null) {
+                $this->forceFill(['spam_held' => $isSpam ? null : $this->releaseHeld($released)]);
+            }
+
+            $this->save();
+        });
+
+        if ($released > 0 && config('form-shield.events', true)) {
+            event(new SubmissionReleased($this, $released));
+        }
 
         if (config('form-shield.events', true)) {
             event(new SubmissionReviewed($this, $isSpam, $wasSpam, $reviewer));
         }
 
         return $this;
+    }
+
+    /**
+     * Run the held actions in order, reading the column under a lock so two
+     * releases can't both run them.
+     *
+     * @return list<array<string, mixed>>|null What is still held after a failure, else null.
+     */
+    private function releaseHeld(int &$released): ?array
+    {
+        $fresh = $this->newQuery()->whereKey($this->getKey())->lockForUpdate()->first();
+        $held = $fresh === null ? [] : $fresh->getAttribute('spam_held');
+
+        if (! is_array($held)) {
+            return null;
+        }
+
+        foreach (array_values($held) as $index => $entry) {
+            try {
+                HeldActions::run(is_array($entry) ? $entry : []);
+            } catch (Throwable $e) {
+                report($e);
+
+                /** @var list<array<string, mixed>> */
+                return array_slice(array_values($held), $index);
+            }
+
+            $released++;
+        }
+
+        return null;
     }
 }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield;
 
+use Closure;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\Reason;
@@ -64,6 +66,9 @@ final class Verdict implements JsonSerializable
 
     /** @deprecated 1.x accessor. Use `$action`. */
     public readonly bool $isRateLimited;
+
+    /** @var list<Closure(): mixed|ShouldQueue> Actions waiting for a release, stored with the record. */
+    private array $heldActions = [];
 
     /**
      * @param  list<Finding>  $findings
@@ -201,6 +206,51 @@ final class Verdict implements JsonSerializable
     public function hasDeferredPending(): bool
     {
         return $this->deferredDomains !== null;
+    }
+
+    /**
+     * Do something only when the submission turns out not to be spam.
+     *
+     * Allowed: runs now. Quarantined or banned: held on the record and run
+     * when `markAsHam()` releases it (a closure is called, a job is
+     * dispatched); `markAsSpam()` discards it. Challenged, rate limited and
+     * expired: neither run nor kept. A verdict is immutable, so keep the
+     * return value:
+     *
+     *     $verdict = $verdict->unlessSpam(fn () => Mail::to($admin)->send(...));
+     *     $record = Inquiry::createWithVerdict($data, $verdict);
+     *
+     * The action is stored when the verdict is applied to a model
+     * (`createWithVerdict()`, `applyVerdict()`) or logged with
+     * `FormShield::record()`. Held actions need the `spam_held` column; with
+     * no record to keep them on, or without the column, a quarantined action
+     * is dropped, as in 1.x. Closures are serialised and signed with the app
+     * key, so keep what they capture small (ids rather than models).
+     *
+     * @param  Closure(): mixed|ShouldQueue  $action
+     */
+    public function unlessSpam(Closure|ShouldQueue $action): self
+    {
+        switch ($this->action) {
+            case Action::Allow:
+                $action instanceof Closure ? $action() : dispatch($action);
+
+                return $this;
+            case Action::Quarantine:
+            case Action::Ban:
+                $held = clone $this;
+                $held->heldActions[] = $action;
+
+                return $held;
+            default:
+                return $this;
+        }
+    }
+
+    /** @return list<Closure(): mixed|ShouldQueue> */
+    public function heldActions(): array
+    {
+        return $this->heldActions;
     }
 
     /** Safe to process normally: not spam, not expired, not over a cap. */

@@ -257,6 +257,15 @@ final class DoctorCommand extends Command
             return;
         }
 
+        if (! Schema::hasColumn($table, 'spam_held')) {
+            $this->reportWarning(
+                sprintf('Log table [%s]', $table),
+                'No spam_held column, so actions held with Verdict::unlessSpam() cannot be stored and are dropped. Run: php artisan vendor:publish --tag=form-shield-v2-migration && php artisan migrate',
+            );
+
+            return;
+        }
+
         $this->reportPass(sprintf('Log table [%s]', $table));
     }
 
