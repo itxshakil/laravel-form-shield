@@ -496,6 +496,17 @@
             return;
         }
 
+        // Only the proof-of-work challenge solves itself. A hosted provider's
+        // widget needs the app to render it, so say so instead of hanging.
+        if (detail.driver && detail.driver !== 'pow') {
+            announce('form-shield:challenge-failed', {
+                parkedId: detail.parkedId,
+                error: new Error('Form Shield: the [' + detail.driver + '] challenge needs its widget on the page; it can not be solved in the background')
+            });
+
+            return;
+        }
+
         solve(detail.payload).then(function (solution) {
             return fetch(detail.url, {
                 method: 'POST',

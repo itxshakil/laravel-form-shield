@@ -1,6 +1,6 @@
 {{--
     The page a challenged visitor sees: plain, self-contained (no external
-    assets) and readable without styles. The inline style and script carry
+    assets, except a hosted provider's own widget) and readable without styles. The inline style and script carry
     the CSP nonce, like @formShieldScripts.
 --}}
 @php($nonce = \Illuminate\Support\Facades\Vite::cspNonce())

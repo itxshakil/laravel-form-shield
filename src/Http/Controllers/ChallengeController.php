@@ -11,9 +11,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HtmlResponse;
 use Illuminate\Support\Facades\Facade;
+use Itxshakil\FormShield\Challenges\ChallengeManager;
 use Itxshakil\FormShield\Challenges\ParkedSubmission;
 use Itxshakil\FormShield\Challenges\SolvedChallenges;
-use Itxshakil\FormShield\Contracts\ChallengeDriver;
 use Itxshakil\FormShield\Http\Responder;
 use Itxshakil\FormShield\Support\Value;
 use Symfony\Component\HttpFoundation\Response;
@@ -36,7 +36,7 @@ use Symfony\Component\HttpFoundation\Response;
 final class ChallengeController
 {
     public function __construct(
-        private readonly ChallengeDriver $driver,
+        private readonly ChallengeManager $drivers,
         private readonly SolvedChallenges $solved,
         private readonly Container $container,
         private readonly ViewFactory $views,
@@ -47,8 +47,10 @@ final class ChallengeController
         $solution = $request->input('solution');
 
         // Verify before taking the submission out: a wrong guess leaves it parked.
-        if (! is_string($solution) || ! $this->driver->verify($parkedId, $solution)) {
-            return $this->notice($request, 'invalid', ParkedSubmission::find($parkedId), 422);
+        $found = ParkedSubmission::find($parkedId);
+
+        if (! is_string($solution) || ! $this->drivers->forPolicy($found->policy ?? 'default')->verify($parkedId, $solution)) {
+            return $this->notice($request, 'invalid', $found, 422);
         }
 
         $parked = ParkedSubmission::pull($parkedId);

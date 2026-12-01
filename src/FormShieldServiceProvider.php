@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
-use Itxshakil\FormShield\Challenges\ProofOfWork;
+use Itxshakil\FormShield\Challenges\ChallengeManager;
 use Itxshakil\FormShield\Console\ColumnsCommand;
 use Itxshakil\FormShield\Console\DigestCommand;
 use Itxshakil\FormShield\Console\DoctorCommand;
@@ -50,7 +50,8 @@ final class FormShieldServiceProvider extends ServiceProvider
         $this->app->bindIf(SenderExemption::class, KnownSenderExemption::class);
         $this->app->bindIf(InspectorContract::class, Inspector::class);
         $this->app->bindIf(Recorder::class, SubmissionRecorder::class);
-        $this->app->bindIf(ChallengeDriver::class, ProofOfWork::class);
+        $this->app->singleton(ChallengeManager::class);
+        $this->app->bindIf(ChallengeDriver::class, static fn (Application $app): ChallengeDriver => $app->make(ChallengeManager::class)->forPolicy());
 
         $this->app->singleton(SignalRegistry::class, function (Application $app): SignalRegistry {
             $registry = new SignalRegistry($app);

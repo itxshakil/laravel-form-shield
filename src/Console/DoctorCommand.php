@@ -9,6 +9,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
+use Itxshakil\FormShield\Challenges\ChallengeManager;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
@@ -37,13 +38,14 @@ final class DoctorCommand extends Command
 
     private int $failures = 0;
 
-    public function handle(Config $config, SubmissionRecorder $recorder): int
+    public function handle(Config $config, SubmissionRecorder $recorder, ChallengeManager $challenges): int
     {
         $this->checkAppKey($config);
         $this->checkHashKey($config);
         $this->checkHoneypotName($config);
         $this->checkCacheStores($config);
         $this->checkProfiles($config);
+        $this->checkChallengeDrivers($config, $challenges);
         $this->checkExemptionModel($config);
         $this->checkLogTable($config, $recorder);
         $this->checkPcreJit();
@@ -163,6 +165,41 @@ final class DoctorCommand extends Command
         }
 
         $this->reportPass(sprintf('Profiles [%s]', implode(', ', $names)));
+    }
+
+    private function checkChallengeDrivers(Config $config, ChallengeManager $challenges): void
+    {
+        if (! Value::bool($config->get('form-shield.challenge.enabled'), true)) {
+            $this->reportSkip('Challenge driver', 'challenge.enabled is off.');
+
+            return;
+        }
+
+        $names = array_values(array_unique(['default', ...array_map(strval(...), array_keys(Value::map($config->get('form-shield.profiles'))))]));
+        $used = [];
+
+        foreach ($names as $name) {
+            try {
+                $driver = $challenges->selected($name);
+            } catch (InvalidArgumentException) {
+                // checkProfiles already failed this profile.
+                continue;
+            }
+
+            $problem = $challenges->problem($driver);
+
+            if ($problem !== null) {
+                $this->reportFailure(sprintf('Challenge driver [%s] for profile [%s]', $driver, $name), $problem);
+
+                continue;
+            }
+
+            $used[$driver] = true;
+        }
+
+        if ($used !== []) {
+            $this->reportPass(sprintf('Challenge driver [%s]', implode(', ', array_keys($used))));
+        }
     }
 
     private function checkExemptionModel(Config $config): void

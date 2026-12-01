@@ -11,6 +11,7 @@ return [
     'blocked_phrase' => 'Your message looks like promotional content. Please rephrase it.',
     'challenge_title' => 'One moment',
     'challenge_checking' => 'Checking your browser…',
+    'challenge_widget' => 'Please complete the check below to continue.',
     'challenge_progress' => 'Checking progress',
     'challenge_noscript' => 'This check needs JavaScript. Please turn JavaScript on, then go back and submit the form again.',
     'challenge_failed' => 'The check could not finish. Please go back and submit the form again.',

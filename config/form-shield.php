@@ -420,7 +420,14 @@ return [
     | Challenge
     |--------------------------------------------------------------------------
     |
-    | The self-hosted proof-of-work challenge, ALTCHA compatible.
+    | `driver` picks the challenge: `pow` (self-hosted, no account), `turnstile`,
+    | `hcaptcha` or `friendly_captcha`. A profile can override it with
+    | `'challenge' => ['driver' => 'turnstile']`. A provider needs its
+    | `site_key` and `secret` below (for Friendly Captcha, the API key is the
+    | secret). Without them `form-shield:doctor` fails, and at runtime the
+    | app falls back to `pow` with one logged warning.
+    |
+    | The proof-of-work challenge is ALTCHA compatible.
     | The visitor's browser searches for a number between 0 and `max_number`.
     | A higher `max_number` costs a visitor more time; 100000 is about a second on a phone.
     | `expires_seconds` is how long an issued challenge stays solvable.
@@ -438,6 +445,8 @@ return [
     'challenge' => [
         'enabled' => true,
 
+        'driver' => env('FORM_SHIELD_CHALLENGE_DRIVER', 'pow'),
+
         'park_seconds' => 600,
 
         // The endpoint runs outside the `web` group on purpose: the replay
@@ -446,6 +455,21 @@ return [
 
         'pow' => [
             'max_number' => 100000,
+        ],
+
+        'turnstile' => [
+            'site_key' => env('FORM_SHIELD_TURNSTILE_SITE_KEY'),
+            'secret' => env('FORM_SHIELD_TURNSTILE_SECRET'),
+        ],
+
+        'hcaptcha' => [
+            'site_key' => env('FORM_SHIELD_HCAPTCHA_SITE_KEY'),
+            'secret' => env('FORM_SHIELD_HCAPTCHA_SECRET'),
+        ],
+
+        'friendly_captcha' => [
+            'site_key' => env('FORM_SHIELD_FRIENDLY_CAPTCHA_SITE_KEY'),
+            'secret' => env('FORM_SHIELD_FRIENDLY_CAPTCHA_API_KEY'),
         ],
 
         'expires_seconds' => 600,

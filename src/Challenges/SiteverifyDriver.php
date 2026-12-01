@@ -1,0 +1,90 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\Challenges;
+
+use Illuminate\Contracts\Config\Repository as Config;
+use Illuminate\Http\Client\HttpClientException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
+use Itxshakil\FormShield\Contracts\ChallengeDriver;
+use Itxshakil\FormShield\Support\Value;
+
+/**
+ * A hosted challenge: the provider's widget runs in the visitor's browser and
+ * hands back a token, which the provider's siteverify endpoint then checks.
+ *
+ * Verification fails closed. On a timeout or an error response the solution
+ * is refused, the submission stays parked, and the error is reported.
+ * The provider spends each token, so a solution can't be replayed.
+ */
+abstract class SiteverifyDriver implements ChallengeDriver
+{
+    private const TIMEOUT_SECONDS = 3;
+
+    public function __construct(protected readonly Config $config) {}
+
+    /** The `challenge.driver` value and the config block name. */
+    abstract public function name(): string;
+
+    abstract protected function endpoint(): string;
+
+    abstract protected function request(string $solution): Response;
+
+    public function issue(string $parkedId): Challenge
+    {
+        return new Challenge($this->name(), $parkedId, ['sitekey' => $this->siteKey()], Carbon::now()->getTimestamp() + max(1, Value::int($this->config->get('form-shield.challenge.expires_seconds'), 600)));
+    }
+
+    public function verify(string $parkedId, string $solution): bool
+    {
+        if ($solution === '') {
+            return false;
+        }
+
+        try {
+            $response = $this->request($solution)->throw();
+        } catch (HttpClientException $e) {
+            report($e);
+
+            return false;
+        }
+
+        return $response->json('success') === true;
+    }
+
+    public function siteKey(): string
+    {
+        return $this->setting('site_key');
+    }
+
+    public function configured(): bool
+    {
+        return $this->siteKey() !== '' && $this->secret() !== '';
+    }
+
+    protected function secret(): string
+    {
+        return $this->setting('secret');
+    }
+
+    protected function http(): PendingRequest
+    {
+        return Http::timeout(self::TIMEOUT_SECONDS);
+    }
+
+    protected function remoteIp(): ?string
+    {
+        $ip = request()->ip();
+
+        return $ip === null || $ip === '' ? null : $ip;
+    }
+
+    private function setting(string $key): string
+    {
+        return Value::string($this->config->get('form-shield.challenge.'.$this->name().'.'.$key));
+    }
+}

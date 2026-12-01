@@ -470,3 +470,18 @@ test('a rejected challenge announces the failure and does not resubmit', async (
     assert.equal(failed, 'P');
     assert.equal(resubmits(), 0);
 });
+
+test('a hosted provider challenge is not solved in the background', async () => {
+    const { window, requests, resubmits } = challengeEventPage(() => ({ ok: true, status: 200 }));
+    let failed = null;
+
+    window.addEventListener('form-shield:challenge-failed', (e) => { failed = e.detail.parkedId; });
+    window.dispatchEvent(new window.CustomEvent('form-shield:challenge', {
+        detail: [{ parkedId: 'P', driver: 'turnstile', payload: { sitekey: 'k' }, url: '/form-shield/challenge/P' }],
+    }));
+    await flush();
+
+    assert.equal(failed, 'P');
+    assert.equal(requests.length, 0);
+    assert.equal(resubmits(), 0);
+});

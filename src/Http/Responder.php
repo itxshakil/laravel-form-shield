@@ -13,8 +13,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HtmlResponse;
 use Itxshakil\FormShield\Challenges\Challenge;
+use Itxshakil\FormShield\Challenges\ChallengeManager;
 use Itxshakil\FormShield\Challenges\ParkedSubmission;
-use Itxshakil\FormShield\Contracts\ChallengeDriver;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Verdict;
@@ -33,7 +33,7 @@ final class Responder
 
     public function __construct(
         private readonly Config $config,
-        private readonly ChallengeDriver $driver,
+        private readonly ChallengeManager $drivers,
         private readonly ViewFactory $views,
         private readonly UrlGenerator $urls,
         private readonly ExceptionHandler $exceptions,
@@ -80,7 +80,7 @@ final class Responder
 
     private function issue(Request $request, string $policy): Challenge
     {
-        return $this->driver->issue(ParkedSubmission::park($request, $policy));
+        return $this->drivers->forPolicy($policy)->issue(ParkedSubmission::park($request, $policy));
     }
 
     /** @return array{parkedId: string, payload: array<string, mixed>, url: string, driver: string, expiresAt: int} */
@@ -109,7 +109,7 @@ final class Responder
             return new JsonResponse(['form_shield' => ['challenge' => $data]], 409, self::noStore());
         }
 
-        $view = $this->views->make($this->driver->view(), [
+        $view = $this->views->make($this->drivers->forPolicy($verdict->profile)->view(), [
             'challenge' => $challenge,
             'url' => $data['url'],
             'back' => $this->back($request),

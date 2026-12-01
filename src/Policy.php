@@ -324,7 +324,7 @@ class Policy
 
         $overrides = $profile;
 
-        foreach (['inputs', 'exemption', 'rate_limits'] as $mergeable) {
+        foreach (['inputs', 'exemption', 'rate_limits', 'challenge'] as $mergeable) {
             if (isset($overrides[$mergeable]) && is_array($overrides[$mergeable])) {
                 $overrides[$mergeable] = array_replace(
                     is_array($config[$mergeable] ?? null) ? $config[$mergeable] : [],
