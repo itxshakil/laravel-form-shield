@@ -60,23 +60,29 @@ return [
     |--------------------------------------------------------------------------
     |
     | Tokens are signed with a key derived from APP_KEY, and bound to the
-    | profile they were minted for. APP_PREVIOUS_KEYS are still accepted, so
-    | rotating APP_KEY does not turn forms that are already open into errors.
+    | profile they were minted for. APP_PREVIOUS_KEYS are still accepted:
+    | when you rotate APP_KEY, keep the old key there for at least
+    | max_age_seconds, or forms that are already open are quarantined.
     |
     | bind_session: also bind each token to the visitor's session id. Needs a
-    | session on both the page and the submission.
+    | session on both the page and the submission. Logging in or out gives
+    | the visitor a new session id, so a form rendered before that fails;
+    | render it again (resetFormShield() in Livewire) after either.
     |
-    | single_use: a token verifies once. A replayed post is flagged.
+    | single_use: a token verifies once. A replayed post is flagged. A form
+    | that stays on screen needs fresh fields after each submit
+    | (resetFormShield() in Livewire).
     |
     | legacy_until: a Unix timestamp until which 1.x tokens, still sitting in
-    | open forms after an upgrade, are accepted. Null refuses them.
+    | open forms after an upgrade, are accepted. Null refuses them. Set it at
+    | deploy to the deploy time plus max_age_seconds.
     |
     */
 
     'tokens' => [
         'bind_session' => false,
         'single_use' => false,
-        'legacy_until' => null,
+        'legacy_until' => env('FORM_SHIELD_LEGACY_UNTIL'),
     ],
 
     /*
@@ -171,10 +177,11 @@ return [
         ],
 
         // Runs checkdnsrr() on the email domain. It's the only check that
-        // touches the network, so it runs last and only while the verdict is
-        // still open. With `store.auto` on it runs in a queued re-score of the
-        // stored row, after the response; without a stored row it runs inline.
-        // Turn it off in CI.
+        // touches the network, so it never runs before the response: it runs
+        // in a queued re-score once the verdict is saved on a record, and only
+        // while the verdict is still open. Without a record it doesn't run,
+        // unless 'options' => ['inline' => true] runs it during inspection,
+        // as in 1.x. Turn it off in CI.
         'no_mx' => ['enabled' => (bool) env('FORM_SHIELD_DNS_CHECK', true), 'weight' => 2, 'mode' => 'enforce', 'options' => []],
 
         // Off until you name the scripts your visitors write in: a message
