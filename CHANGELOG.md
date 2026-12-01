@@ -78,7 +78,7 @@ All notable changes to this project are documented here. The format follows
 ### Upgrading
 - A published config has no weights for the new signals; add `'honeypot_with_js' => 3` and `'busy_network' => 2` to `weights` (`honeypot_with_js` falls back to 3 on its own).
 - Misconfigured trusted proxies now matter even with every cap off: every visitor would count against one network.
-- See the README's "Upgrading to 1.2" for the honeypot rename, published views and test changes.
+- See the README's [Upgrading](README.md#12) section for the honeypot rename, published views and test changes.
 
 ## [1.1.0] - 2026-11-03
 

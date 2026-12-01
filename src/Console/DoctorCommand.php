@@ -197,7 +197,7 @@ final class DoctorCommand extends Command
 
     private function checkPcreJit(): void
     {
-        if (! Value::bool(ini_get('pcre.jit'))) {
+        if (! filter_var(ini_get('pcre.jit'), FILTER_VALIDATE_BOOLEAN)) {
             $this->reportWarning('pcre.jit', 'Off in this CLI PHP; check your web PHP too. The text checks still work, but run slower on long messages.');
 
             return;

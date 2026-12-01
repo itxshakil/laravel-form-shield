@@ -85,36 +85,6 @@ php artisan form-shield:columns inquiries
 php artisan migrate
 ```
 
-**Upgrading to 1.3.**
-- A published config now picks up new keys from the package: a signal added in a later version gets its default weight instead of scoring 0.
-  If you deleted a line from `weights` to turn a signal off, set that weight to `0` instead; see [A published config and later versions](docs/configuration.md#a-published-config-and-later-versions).
-  The 1.1 and 1.2 steps of adding new weights by hand are no longer needed.
-- Each email address gets the known-sender exemption 3 times per profile per day (`exemption.max_per_day`), then it is scored like anyone else's.
-  Set it to `null` for the old behaviour.
-- If you use the built-in log, widen its payload column: `php artisan vendor:publish --tag=form-shield-payload-migration && php artisan migrate`.
-- Run `php artisan form-shield:doctor`.
-
-**Upgrading to 1.1.** `content.signals` adds three soft signals; see [Content signals](docs/signals.md#content-signals).
-
-**Upgrading to 1.2.** Two changes: autofill no longer quarantines people silently, and attempts are counted per network.
-
-*Honeypot autofill.* Browser and password-manager autofill could fill the honeypot and silently quarantine a real person.
-- A filled honeypot is now hard only when the shield script didn't run.
-  When it did, the fill scores as the soft signal `honeypot_with_js` (weight 3).
-  A test that posts a filled honeypot to prove quarantine should send `$this->formShieldFields(withJs: false)`, the shape a bot sends.
-- The honeypot carries password-manager opt-out attributes, and the default name is now `form_reference`.
-  A published config keeps `fax_number`; change `fields.honeypot` to `form_reference` (or any name autofill won't recognise) to get the fix.
-  If you published the views (`form-shield-views`), re-publish them or add the attributes by hand.
-- Tests or hand-built SPA markup that hard-code `fax_number` stop hitting the honeypot once the name changes.
-  Read the name from `FormShield::fieldNames()['honeypot']` instead.
-- Forms rendered before the rename keep posting the old name until they expire (`max_age_seconds`).
-  With `allowed_fields` set, each of those posts fires `unexpected_fields` (+2) in that window.
-- Move `<x-form-shield />` to the end of each form, just before the submit button.
-
-*Busy networks.* Every attempt also counts against the sender's network (/24 or /64), and the soft signal `busy_network` (weight 2) fires after `busy_network_after` (5) attempts a day from one network.
-- Check your [trusted proxies](docs/rate-limits.md#behind-a-proxy) first: if every visitor shares the proxy's IP, every visitor counts against one network.
-- A test that inspects more than five times from one network (127.0.0.1 in HTTP tests) will see the signal. Vary the IP, or leave `busy_network` out of that profile's `signals`.
-
 Add `--no-index` if you build the `is_spam` index yourself, for example concurrently.
 
 Then add the trait to the model:
@@ -317,6 +287,43 @@ Form Shield isn't a CAPTCHA replacement for high-value targets like login or sig
 ## Origin
 
 Form Shield is extracted from the contact and booking forms of a production hosting platform, where it replaced a CAPTCHA proposal. The design decisions are written up in [docs/how-it-works.md](docs/how-it-works.md).
+
+## Upgrading
+
+### 1.3
+
+- A published config now picks up new keys from the package: a signal added in a later version gets its default weight instead of scoring 0.
+  If you deleted a line from `weights` to turn a signal off, set that weight to `0` instead; see [A published config and later versions](docs/configuration.md#a-published-config-and-later-versions).
+  The 1.1 and 1.2 steps of adding new weights by hand are no longer needed.
+- Each email address gets the known-sender exemption 3 times per profile per day (`exemption.max_per_day`), then it is scored like anyone else's.
+  Set it to `null` for the old behaviour.
+- If you use the built-in log, widen its payload column: `php artisan vendor:publish --tag=form-shield-payload-migration && php artisan migrate`.
+- Run `php artisan form-shield:doctor`.
+
+### 1.2
+
+Two changes: autofill no longer quarantines people silently, and attempts are counted per network.
+
+*Honeypot autofill.* Browser and password-manager autofill could fill the honeypot and silently quarantine a real person.
+- A filled honeypot is now hard only when the shield script didn't run.
+  When it did, the fill scores as the soft signal `honeypot_with_js` (weight 3).
+  A test that posts a filled honeypot to prove quarantine should send `$this->formShieldFields(withJs: false)`, the shape a bot sends.
+- The honeypot carries password-manager opt-out attributes, and the default name is now `form_reference`.
+  A published config keeps `fax_number`; change `fields.honeypot` to `form_reference` (or any name autofill won't recognise) to get the fix.
+  If you published the views (`form-shield-views`), re-publish them or add the attributes by hand.
+- Tests or hand-built SPA markup that hard-code `fax_number` stop hitting the honeypot once the name changes.
+  Read the name from `FormShield::fieldNames()['honeypot']` instead.
+- Forms rendered before the rename keep posting the old name until they expire (`max_age_seconds`).
+  With `allowed_fields` set, each of those posts fires `unexpected_fields` (+2) in that window.
+- Move `<x-form-shield />` to the end of each form, just before the submit button.
+
+*Busy networks.* Every attempt also counts against the sender's network (/24 or /64), and the soft signal `busy_network` (weight 2) fires after `busy_network_after` (5) attempts a day from one network.
+- Check your [trusted proxies](docs/rate-limits.md#behind-a-proxy) first: if every visitor shares the proxy's IP, every visitor counts against one network.
+- A test that inspects more than five times from one network (127.0.0.1 in HTTP tests) will see the signal. Vary the IP, or leave `busy_network` out of that profile's `signals`.
+
+### 1.1
+
+`content.signals` adds three soft signals; see [Content signals](docs/signals.md#content-signals).
 
 ## Changelog
 

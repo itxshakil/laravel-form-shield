@@ -92,6 +92,22 @@ final class DoctorCommandTest extends TestCase
     }
 
     #[Test]
+    public function the_pcre_jit_check_reads_the_ini_value(): void
+    {
+        $jit = (string) ini_get('pcre.jit');
+
+        try {
+            ini_set('pcre.jit', '1');
+            self::assertMatchesRegularExpression('/pcre\.jit \.+ OK/', $this->doctor()[1]);
+
+            ini_set('pcre.jit', '0');
+            self::assertMatchesRegularExpression('/pcre\.jit \.+ WARN/', $this->doctor()[1]);
+        } finally {
+            ini_set('pcre.jit', $jit);
+        }
+    }
+
+    #[Test]
     public function about_lists_the_package(): void
     {
         Artisan::call('about', ['--only' => 'form shield']);

@@ -109,7 +109,9 @@ final class FormShieldServiceProvider extends ServiceProvider
             $on = static fn (mixed $value): string => Value::bool($value) ? '<fg=green;options=bold>ENABLED</>' : 'OFF';
 
             return [
-                'Version' => InstalledVersions::getPrettyVersion('itxshakil/laravel-form-shield') ?? 'unknown',
+                'Version' => InstalledVersions::isInstalled('itxshakil/laravel-form-shield')
+                    ? (InstalledVersions::getPrettyVersion('itxshakil/laravel-form-shield') ?? 'unknown')
+                    : 'unknown',
                 'Threshold' => (string) Value::int($config->get('form-shield.threshold'), 4),
                 'Profiles' => implode(', ', array_unique(['default', ...array_map(strval(...), array_keys(Value::map($config->get('form-shield.profiles'))))])),
                 'Known-sender exemption' => $on($config->get('form-shield.exemption.enabled')),
