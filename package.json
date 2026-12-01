@@ -15,11 +15,13 @@
       "types": "./resources/js/index.d.ts",
       "default": "./resources/js/client.js"
     },
-    "./form-shield.js": "./resources/js/form-shield.js"
+    "./form-shield.js": "./resources/js/form-shield.js",
+    "./challenge.js": "./resources/js/challenge.js"
   },
   "files": [
     "resources/js/client.js",
     "resources/js/form-shield.js",
+    "resources/js/challenge.js",
     "resources/js/index.d.ts"
   ],
   "sideEffects": [

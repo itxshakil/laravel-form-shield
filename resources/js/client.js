@@ -34,7 +34,8 @@ export async function fetchShield(url, init = {}) {
 }
 
 // Synchronous SHA-256. crypto.subtle is async and missing on plain-HTTP origins.
-var K = [
+// The function carries its own constants so challenge.js can ship its source to a Web Worker.
+var SHA256_K = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
     0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
@@ -45,7 +46,8 @@ var K = [
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
 ];
 
-function sha256(text) {
+export function sha256(text) {
+    var K = sha256.k || (sha256.k = SHA256_K);
     var bytes = unescape(encodeURIComponent(text));
     var length = bytes.length;
     var words = [];

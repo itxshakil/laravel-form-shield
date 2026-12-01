@@ -408,6 +408,27 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Challenge
+    |--------------------------------------------------------------------------
+    |
+    | The self-hosted proof-of-work challenge, ALTCHA compatible.
+    | The visitor's browser searches for a number between 0 and `max_number`.
+    | A higher `max_number` costs a visitor more time; 100000 is about a second on a phone.
+    | `expires_seconds` is how long an issued challenge stays solvable.
+    | Each challenge can be spent once.
+    |
+    */
+
+    'challenge' => [
+        'pow' => [
+            'max_number' => 100000,
+        ],
+
+        'expires_seconds' => 600,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Profiles
     |--------------------------------------------------------------------------
     |
