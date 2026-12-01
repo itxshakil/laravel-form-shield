@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield;
 
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Foundation\CachesConfiguration;
 use Illuminate\Contracts\View\Factory as ViewFactory;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
@@ -32,6 +33,7 @@ final class FormShieldServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../config/form-shield.php', 'form-shield');
+        $this->mergeNestedDefaults();
 
         // Token needs StringEncrypter, which the container resolves to the app's encrypter.
         $this->app->singleton(Token::class);
@@ -86,6 +88,32 @@ final class FormShieldServiceProvider extends ServiceProvider
             $this->publishesMigrations([
                 __DIR__.'/../database/migrations/create_form_shield_submissions_table.php.stub' => database_path('migrations/2026_01_01_000000_create_form_shield_submissions_table.php'),
             ], 'form-shield-migrations');
+        }
+    }
+
+    /**
+     * mergeConfigFrom() is shallow: a published `weights` map replaces the
+     * package's whole map, so a signal added in a later version would score 0
+     * until its weight was copied in by hand. The package's maps go under the
+     * published ones, one level deep. Lists and `profiles` are left alone.
+     */
+    private function mergeNestedDefaults(): void
+    {
+        if ($this->app instanceof CachesConfiguration && $this->app->configurationIsCached()) {
+            return;
+        }
+
+        $config = $this->app->make('config');
+        $defaults = Value::map(require __DIR__.'/../config/form-shield.php');
+
+        foreach ($defaults as $key => $default) {
+            $published = $config->get('form-shield.'.$key);
+
+            if ($key === 'profiles' || ! is_array($default) || array_is_list($default) || ! is_array($published) || array_is_list($published)) {
+                continue;
+            }
+
+            $config->set('form-shield.'.$key, array_replace($default, $published));
         }
     }
 

@@ -32,6 +32,15 @@ Every key is documented inline in `config/form-shield.php`. The important ones:
 | `store` | manual, encrypted, 90 days | The built-in submissions log. See [storing and reviewing](storing-and-reviewing.md#option-2-the-built-in-log). |
 | `profiles` | `default` | Per-form overrides. See [profiles](profiles.md). |
 
+## A published config and later versions
+
+A published config is a snapshot of the version it came from.
+Its maps (`weights`, `exemption`, `content`, `rate_limits`, `store` and the rest) are merged over the package's own one level deep, so a key added in a later version, such as a new signal's weight, takes the package default until you set it.
+Lists such as `disposable_domains`, `allowed_scripts` and `rate_limits.allowlist`, and the `profiles` map, are used exactly as published.
+
+To turn a signal off, set its weight to `0` or leave it out of a profile's `signals` list.
+Deleting its line from `weights` no longer works, because the package default fills it back in.
+
 ## Environment variables
 
 ```dotenv
