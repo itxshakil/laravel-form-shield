@@ -88,7 +88,7 @@ php artisan migrate
 
 See [Content signals](docs/signals.md#content-signals).
 
-**Upgrading to 1.1.1.** Browser and password-manager autofill could fill the honeypot and silently quarantine a real person.
+**Upgrading to 1.2.** Browser and password-manager autofill could fill the honeypot and silently quarantine a real person.
 - A filled honeypot is now hard only when the shield script didn't run.
   When it did, the fill scores as the soft signal `honeypot_with_js` (weight 3, also used when your published `weights` lack the key).
   A test that posts a filled honeypot to prove quarantine should send `$this->formShieldFields(withJs: false)`, the shape a bot sends.
