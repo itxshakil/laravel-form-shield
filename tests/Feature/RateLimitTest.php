@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use Illuminate\Cache\RateLimiter;
 use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Facades\FormShield;
 use Itxshakil\FormShield\Submission;
@@ -52,6 +53,51 @@ final class RateLimitTest extends TestCase
 
         Carbon::setTestNow(Carbon::now()->addDay()->addSecond());
         self::assertTrue($this->submit()->passes(), 'The window resets.');
+    }
+
+    #[Test]
+    public function a_concurrent_request_cannot_slip_past_the_last_slot(): void
+    {
+        config()->set('form-shield.rate_limits.per_ip_per_day', 1);
+
+        // Another request for the same IP increments the counter between this
+        // request reading it and writing it, the race two workers can hit.
+        $this->app->instance(RateLimiter::class, new class($this->app->make('cache')->driver()) extends RateLimiter
+        {
+            private bool $raced = false;
+
+            public function increment($key, $decaySeconds = 60, $amount = 1)
+            {
+                if (! $this->raced && $amount > 0 && str_starts_with($key, 'form-shield:day:')) {
+                    $this->raced = true;
+                    parent::increment($key, $decaySeconds);
+                }
+
+                return parent::increment($key, $decaySeconds, $amount);
+            }
+        });
+        $this->app->forgetInstance(\Itxshakil\FormShield\FormShield::class);
+        FormShield::clearResolvedInstances();
+
+        self::assertTrue($this->submit()->isRateLimited);
+    }
+
+    #[Test]
+    public function a_rejected_request_is_not_counted(): void
+    {
+        config()->set('form-shield.rate_limits.per_ip_per_day', 2);
+        config()->set('form-shield.rate_limits.global_per_ip_per_hour', 5);
+
+        $this->submit();
+        $this->submit();
+
+        for ($i = 0; $i < 5; $i++) {
+            self::assertTrue($this->submit()->isRateLimited);
+        }
+
+        // The rejected five didn't use up the hourly cap on another profile.
+        config()->set('form-shield.profiles.newsletter', []);
+        self::assertTrue($this->submit(profile: 'newsletter')->passes());
     }
 
     #[Test]

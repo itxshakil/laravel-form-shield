@@ -43,15 +43,26 @@ final class SubmissionLimiter
             [$this->networkKey($ip, $profile), $this->cap($profile, 'per_network_per_day'), self::DAY, true],
         ];
 
-        foreach ($counters as [$key, $cap]) {
-            if ($cap !== null && $this->limiter->tooManyAttempts($key, $cap)) {
-                return max(1, $this->limiter->availableIn($key));
-            }
-        }
+        // Count first, then compare: hit() increments and returns the new count
+        // in one step, so two concurrent requests can't both take the last
+        // slot, as they could by reading the count and writing it separately.
+        $counted = [];
 
         foreach ($counters as [$key, $cap, $decay, $always]) {
-            if ($cap !== null || $always) {
-                $this->limiter->hit($key, $decay);
+            if ($cap === null && ! $always) {
+                continue;
+            }
+
+            $count = $this->limiter->hit($key, $decay);
+            $counted[] = [$key, $decay];
+
+            if ($cap !== null && $count > $cap) {
+                // A rejected request isn't an attempt: take back its counts.
+                foreach ($counted as [$countedKey, $countedDecay]) {
+                    $this->limiter->decrement($countedKey, $countedDecay);
+                }
+
+                return max(1, $this->limiter->availableIn($key));
             }
         }
 
