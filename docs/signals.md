@@ -23,15 +23,15 @@ Each one adds its weight when it fires. Default threshold: **4**. The names are 
 | `duplicate` | 3 | The same email + message pair (or the same 20+ character message with no email) was seen within `duplicate_window_seconds`. | Double submit after a slow response. |
 | `disposable_email` | 2 | The email domain, or a parent domain, is on the disposable list. | Privacy-minded people. |
 | `no_mx` | 2 | The email domain has neither an MX nor an A record. *Deferred.* | Typo in the domain. |
-| `foreign_script` | 2 | Under half the message's letters (10+ letters) are in `allowed_scripts`. | A real customer writing in their own language. |
+| `foreign_script` | 2 | Under half the message's letters (10+ letters) are in `signals.foreign_script.options.scripts`. | A real customer writing in their own language. |
 | `no_user_agent` | 2 | The request has no User-Agent header. | Rare: some API clients. |
 | `url_in_name` | 3 | The name field contains `http(s)://` or `www.`. | Almost none. |
 | `gibberish` | 2 | A word of 8+ ASCII letters in the name or message has a 6+ consonant cluster, or flips case 4+ times (`xKqLmPzRw`). | Some non-English names; product codes. |
 | `unexpected_fields` | 2 | The submission has keys outside `allowed_fields`. Off unless that list is set. | Browser extensions that inject fields. |
-| `excessive_links` | 2 | The message holds more than `content.max_links` links. Off unless `content.signals` is true. | Someone pasting their own pages. |
-| `link_markup` | 3 | The message holds `<a href`, `[url` or `[link`. Off unless `content.signals` is true. | Someone pasting HTML from their own site. |
-| `busy_network` | 2 | The sender's network (`rate_limits.network_prefix`, /24 or /64 by default) made more than `busy_network_after` (default 5) attempts on this profile today, hard-flagged ones included. See [rate limits](rate-limits.md#per-network). | An office, campus or mobile carrier behind one network; trusted proxies not configured, so every visitor shares one IP. |
-| `blocked_phrase` | 3 | The message holds a phrase from `content.phrases`, case-insensitive. Off unless `content.signals` is true. | A phrase that is too general; keep the list to multi-word phrases. |
+| `excessive_links` | 2 | The message holds more than `signals.excessive_links.options.max_links` links. Off unless the signal is enabled. | Someone pasting their own pages. |
+| `link_markup` | 3 | The message holds `<a href`, `[url` or `[link`. Off unless the signal is enabled. | Someone pasting HTML from their own site. |
+| `busy_network` | 2 | The sender's network (`rate_limits.network_prefix`, /24 or /64 by default) made more than `signals.busy_network.options.after` (default 5) attempts on this profile today, hard-flagged ones included. See [rate limits](rate-limits.md#per-network). | An office, campus or mobile carrier behind one network; trusted proxies not configured, so every visitor shares one IP. |
+| `blocked_phrase` | 3 | The message holds a phrase from `signals.blocked_phrase.options.phrases`, case-insensitive. Off unless the signal is enabled. | A phrase that is too general; keep the list to multi-word phrases. |
 
 `no_js` never fires on a profile with `requires_token` off, because such a form has no script to run.
 
@@ -74,9 +74,9 @@ Bind your own `Itxshakil\FormShield\Contracts\SenderExemption` to change the rul
 
 `Itxshakil\FormShield\Rules\NoSpamContent` is a validation rule, not a signal. It fails visibly, so a real person can fix the message:
 
-- more than `content.max_links` links (links are counted, because real customers paste their own website),
+- more than `max_links` (option of `excessive_links`) links (links are counted, because real customers paste their own website),
 - HTML `<a href>` or BBCode `[url]` markup,
-- any phrase in `content.phrases`, case-insensitive.
+- any phrase in `phrases` (option of `blocked_phrase`), case-insensitive.
 
 ```php
 'message' => ['required', new NoSpamContent],
@@ -88,14 +88,14 @@ Grow the phrase list from what you actually receive, not from imagination. Every
 ## Content signals
 
 A form that cannot show a validation error, such as a lead form posted from another site, cannot use the rule above.
-Set `content.signals` to `true` and the same three checks run as soft signals instead: `excessive_links`, `link_markup` and `blocked_phrase`.
-They are registered like any other soft signal, so a profile's `signals` list and `weights` apply to them.
+Set `enabled` to `true` on `excessive_links`, `link_markup` and `blocked_phrase` (or `content.signals` in a 1.x config) and the same three checks run as soft signals instead: `excessive_links`, `link_markup` and `blocked_phrase`.
+They are registered like any other soft signal, so a profile's `signals` block applies to them.
 They are off by default, which is the behaviour of v1.
 
 Their weights are 2, 3 and 3.
 From 1.3, a config published before these signals existed picks up those weights from the package; see [A published config and later versions](configuration.md#a-published-config-and-later-versions).
 
 The rule and the signals share one implementation (`Itxshakil\FormShield\Support\Content`), so they agree about what counts as a link, as markup or as a blocked phrase.
-The rule reads the top-level `content` config, while the signals read the profile's merged `content`.
+The rule reads the default profile's options, while the signals read the options of the profile they run under.
 A profile override of `max_links` or `phrases` therefore affects the signals only.
 Reading `content` from a profile merges it with the top-level values, so a profile can turn the signals on without repeating the phrase list.

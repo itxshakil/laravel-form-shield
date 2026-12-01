@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Signals;
 
-use Itxshakil\FormShield\Contracts\Signal;
+use Itxshakil\FormShield\Contracts\Evaluates;
+use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Submission;
 
@@ -17,7 +18,7 @@ use Itxshakil\FormShield\Submission;
  * names rarely do either: "strengths" has a 5-consonant cluster, "McDonald"
  * flips twice.
  */
-final class Gibberish implements Signal
+final class Gibberish implements Evaluates
 {
     private const MIN_LENGTH = 8;
 
@@ -30,7 +31,12 @@ final class Gibberish implements Signal
         return 'gibberish';
     }
 
-    public function fires(Submission $submission, Profile $profile): bool
+    public function evaluate(Submission $submission, Profile $profile): ?Finding
+    {
+        return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
+    }
+
+    private function fires(Submission $submission, Profile $profile): bool
     {
         $text = $profile->name($submission).' '.$profile->message($submission);
 

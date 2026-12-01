@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Enums;
 
-use Itxshakil\FormShield\Contracts\Signal;
+use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Signals\BlockedPhrase;
 use Itxshakil\FormShield\Signals\BusyNetwork;
 use Itxshakil\FormShield\Signals\DisposableEmail;
@@ -21,9 +21,9 @@ use Itxshakil\FormShield\Signals\UrlInName;
 
 /**
  * The soft signals that ship with the package. Their values are the keys used
- * in `weights`, in a profile's `signals` list, and in stored signal maps:
+ * in the `signals` config block and in stored signal maps:
  *
- *     'signals' => [BuiltInSignal::NoJavaScript->value, BuiltInSignal::DisposableEmail->value],
+ *     'signals' => [BuiltInSignal::NoJavaScript->value => ['weight' => 1]],
  */
 enum BuiltInSignal: string
 {
@@ -41,7 +41,12 @@ enum BuiltInSignal: string
     case BlockedPhrase = 'blocked_phrase';
     case BusyNetwork = 'busy_network';
 
-    /** @return class-string<Signal> */
+    public function kind(): SignalKind
+    {
+        return $this === self::NoMxRecord ? SignalKind::Deferred : SignalKind::Soft;
+    }
+
+    /** @return class-string<Evaluates> */
     public function signalClass(): string
     {
         return match ($this) {

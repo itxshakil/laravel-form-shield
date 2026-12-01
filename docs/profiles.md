@@ -20,13 +20,17 @@ Define profiles in `config/form-shield.php`:
     'booking' => [
         'inputs' => ['message' => ['remarks']],
         'max_age_seconds' => 259200,
-        'weights' => ['no_js' => 1],
+        'signals' => ['no_js' => ['weight' => 1]],
     ],
 
     // A newsletter box: no message field, so judge the email hard.
     'newsletter' => [
         'threshold' => 3,
-        'signals' => ['no_js', 'disposable_email', 'no_mx', 'duplicate'],
+        'signals' => [
+            'url_in_name' => ['enabled' => false],
+            'gibberish' => ['enabled' => false],
+            'foreign_script' => ['enabled' => false],
+        ],
         'rate_limits' => ['per_ip_per_day' => 5],
     ],
 ],
@@ -37,16 +41,17 @@ Built-in soft signal names are available as an enum, if you prefer them to strin
 ```php
 use Itxshakil\FormShield\Enums\BuiltInSignal;
 
-'signals' => [BuiltInSignal::NoJavaScript->value, BuiltInSignal::DisposableEmail->value],
+'signals' => [BuiltInSignal::NoJavaScript->value => ['weight' => 1]],
 ```
 
 ## What a profile can override
 
-Any top-level key that shapes a verdict: `threshold`, `weights`, `inputs`, `min_seconds`, `max_age_seconds`, `requires_token`, `allowed_fields`, `allowed_scripts`, `disposable_domains`, `email_dns_check`, `duplicate_window_seconds`, `exemption`, `content`, `rate_limits`, plus `signals`.
+Any top-level key that shapes a verdict: `threshold`, `signals`, `inputs`, `min_seconds`, `max_age_seconds`, `requires_token`, `allowed_fields`, `duplicate_window_seconds`, `exemption` and `rate_limits`.
 
-`weights`, `inputs`, `exemption`, `content` and `rate_limits` are **merged** with the top-level values, so you only list what changes. Everything else is replaced.
+`signals`, `inputs`, `exemption` and `rate_limits` are **merged** with the top-level values, so you only list what changes; in `signals`, name a signal and list just the fields of its block you want to change. Everything else is replaced.
 
-`signals` is a list of the soft signals that run for this profile. Leave it out to run all of them. Hard signals always run.
+A disabled signal does not run for the profile, hard signals included.
+The 1.x keys (`weights`, `allowed_scripts`, `busy_network_after`, `email_dns_check`, `disposable_domains`, `content`) still work in a profile, and a 1.x `signals` list still means "run only these soft signals".
 
 ## Forms without a token
 

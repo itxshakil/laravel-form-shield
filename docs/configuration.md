@@ -16,15 +16,10 @@ Every key is documented inline in `config/form-shield.php`. The important ones:
 | `min_seconds` | `3` | Submissions faster than this are `too_fast`. |
 | `max_age_seconds` | `43200` | Older forms are `expired`. |
 | `threshold` | `4` | Score at which soft signals quarantine. |
-| `weights` | see file | Weight per soft signal. Keep each one below the threshold. |
+| `signals` | see file | One block per signal: `enabled`, `weight`, `mode` (`enforce` or `report`) and `options`. Keep each weight below the threshold. |
 | `inputs` | `email`, `name`, `message` lists | Which request keys hold the email, name and free text. Every key present is checked; see [Input aliases](signals.md#input-aliases). |
 | `allowed_fields` | `null` | Enables the `unexpected_fields` signal. |
-| `allowed_scripts` | `['Latin']` | Scripts your visitors write in. `null` turns off `foreign_script`. |
-| `email_dns_check` | `env('FORM_SHIELD_DNS_CHECK', true)` | Turns the MX lookup on or off. Turn it off in CI. |
-| `disposable_domains` / `disposable_domains_file` | small built-in list | Domains that fire `disposable_email`. |
 | `exemption` | `App\Models\User`, `email`, 3 a day | The known-sender exemption, and how many times a day one address may use it. |
-| `content` | 2 links, a few phrases | Settings for the `NoSpamContent` rule. |
-| `busy_network_after` | `5` | Attempts per network per day after which `busy_network` fires. |
 | `rate_limits` | off | Per-IP and per-network caps, network prefixes and an allowlist. See [rate limits](rate-limits.md). |
 | `middleware` | reject 429, pass expired | What the middleware rejects. |
 | `events` | `true` | Whether the package dispatches its events. |
@@ -55,11 +50,14 @@ See [Behind a proxy](rate-limits.md#behind-a-proxy).
 ## A published config and later versions
 
 A published config is a snapshot of the version it came from.
-Its maps (`weights`, `exemption`, `content`, `rate_limits`, `store` and the rest) are merged over the package's own one level deep, so a key added in a later version, such as a new signal's weight, takes the package default until you set it.
-Lists such as `disposable_domains`, `allowed_scripts` and `rate_limits.allowlist`, and the `profiles` map, are used exactly as published.
+Its maps (`exemption`, `rate_limits`, `store` and the rest) are merged over the package's own one level deep, and `signals` two levels deep, so a signal or field added in a later version takes the package default until you set it.
+Lists such as `rate_limits.allowlist`, and the `profiles` map, are used exactly as published.
 
-To turn a signal off, set its weight to `0` or leave it out of a profile's `signals` list.
-Deleting its line from `weights` no longer works, because the package default fills it back in.
+The per-signal settings of 1.x still work in a published config: `weights`, `allowed_scripts`, `busy_network_after`, `email_dns_check`, `disposable_domains`, `disposable_domains_file` and `content`.
+They map onto the `signals` block, and a value in the block wins over its 1.x key.
+The 1.x keys are no longer in the package's own config.
+
+To turn a signal off, set its `enabled` to `false` in its block, or give a profile its own block.
 
 ## Environment variables
 

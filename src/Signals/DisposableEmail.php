@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Signals;
 
-use Itxshakil\FormShield\Contracts\Signal;
+use Itxshakil\FormShield\Contracts\Evaluates;
+use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\EmailDomain;
+use Itxshakil\FormShield\Support\Value;
 
 /** The email's domain, or a parent of it, is on the disposable list. */
-final class DisposableEmail implements Signal
+final class DisposableEmail implements Evaluates
 {
     /** @var array<string, array<string, true>> */
     private array $fileCache = [];
@@ -20,7 +22,12 @@ final class DisposableEmail implements Signal
         return 'disposable_email';
     }
 
-    public function fires(Submission $submission, Profile $profile): bool
+    public function evaluate(Submission $submission, Profile $profile): ?Finding
+    {
+        return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
+    }
+
+    private function fires(Submission $submission, Profile $profile): bool
     {
         $listed = null;
 
@@ -57,10 +64,10 @@ final class DisposableEmail implements Signal
     {
         $domains = array_fill_keys(array_map(
             static fn (string $domain): string => mb_strtolower(trim($domain)),
-            $profile->strings('disposable_domains'),
+            Value::strings($profile->option('disposable_email', 'domains')),
         ), true);
 
-        $file = $profile->string('disposable_domains_file');
+        $file = Value::string($profile->option('disposable_email', 'file'));
 
         if ($file !== '') {
             $domains += $this->fileCache[$file] ??= $this->readFile($file);

@@ -16,7 +16,7 @@ It's a solid honeypot plus timing check that rejects the request. Form Shield do
 Mark the row as ham. Then run the report: a false positive usually points at one signal with an innocent explanation you hadn't considered. See [tuning](tuning.md).
 
 **Our customers write in Arabic / Hindi / Russian.**
-Add those scripts to `allowed_scripts`, or set it to `null` to turn `foreign_script` off.
+Add those scripts to `signals.foreign_script.options.scripts`, or set `signals.foreign_script.enabled` to `false` to turn it off.
 
 **Why does a test get quarantined with no error?**
 It posted without the shield fields. Use `InteractsWithFormShield::formShieldFields()`. See [testing](testing.md).

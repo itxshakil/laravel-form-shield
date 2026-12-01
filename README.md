@@ -338,13 +338,13 @@ Two changes: autofill no longer quarantines people silently, and attempts are co
   With `allowed_fields` set, each of those posts fires `unexpected_fields` (+2) in that window.
 - Move `<x-form-shield />` to the end of each form, just before the submit button.
 
-*Busy networks.* Every attempt also counts against the sender's network (/24 or /64), and the soft signal `busy_network` (weight 2) fires after `busy_network_after` (5) attempts a day from one network.
+*Busy networks.* Every attempt also counts against the sender's network (/24 or /64), and the soft signal `busy_network` (weight 2) fires after `signals.busy_network.options.after` (5) attempts a day from one network.
 - Check your [trusted proxies](docs/rate-limits.md#behind-a-proxy) first: if every visitor shares the proxy's IP, every visitor counts against one network.
 - A test that inspects more than five times from one network (127.0.0.1 in HTTP tests) will see the signal. Vary the IP, or leave `busy_network` out of that profile's `signals`.
 
 ### 1.1
 
-`content.signals` adds three soft signals; see [Content signals](docs/signals.md#content-signals).
+Enabling `excessive_links`, `link_markup` and `blocked_phrase` adds three content signals; see [Content signals](docs/signals.md#content-signals).
 
 ## Changelog
 

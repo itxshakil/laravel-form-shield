@@ -10,6 +10,7 @@ use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\Signal;
 use Itxshakil\FormShield\Models\ShieldSubmission;
@@ -205,32 +206,28 @@ final class FormShield
     }
 
     /**
-     * Register a soft signal. Its weight comes from `weights.<name>` in the
-     * config (or a profile), unless you pass one here.
+     * Register a soft signal. Its weight comes from `signals.<name>.weight` in
+     * the config (or a profile), and falls back to the one you pass here.
      *
-     * @param  class-string<Signal>|Signal|Closure(Submission, Profile): bool  $signal
+     * @param  class-string<Evaluates|Signal>|Evaluates|Signal|Closure(Submission, Profile): (bool|Finding|null)  $signal
      */
-    public function extend(string $name, string|Signal|Closure $signal, ?int $weight = null): void
+    public function extend(string $name, string|Evaluates|Signal|Closure $signal, ?int $weight = null): void
     {
-        $this->signals->extend($name, $signal);
-
-        if ($weight !== null) {
-            $this->config->set('form-shield.weights.'.$name, $weight);
-        }
+        $this->signals->extend($name, $signal, weight: $weight);
     }
 
     /**
      * Register a hard signal: it quarantines on its own and runs before the
      * known-sender exemption.
      *
-     * @param  class-string<Signal>|Signal|Closure(Submission, Profile): bool  $signal
+     * @param  class-string<Evaluates|Signal>|Evaluates|Signal|Closure(Submission, Profile): (bool|Finding|null)  $signal
      */
-    public function extendHard(string $name, string|Signal|Closure $signal): void
+    public function extendHard(string $name, string|Evaluates|Signal|Closure $signal): void
     {
         $this->signals->extend($name, $signal, hard: true);
     }
 
-    /** Stop running a signal everywhere. To drop it for one form, use the profile's `signals` list. */
+    /** Stop running a signal everywhere. To drop it for one form, disable it in the profile's `signals` block. */
     public function forget(string $name): void
     {
         $this->signals->forget($name);

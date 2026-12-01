@@ -4,25 +4,31 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Signals;
 
-use Itxshakil\FormShield\Contracts\Signal;
+use Itxshakil\FormShield\Contracts\Evaluates;
+use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\Content;
+use Itxshakil\FormShield\Support\Value;
 
 /**
- * Any phrase from `content.phrases` in the message. Off unless
- * `content.signals` is true. Keep the list to multi-word phrases.
+ * Any phrase from the `phrases` option in the message. Off unless the signal
+ * is enabled. Keep the list to multi-word phrases.
  */
-final class BlockedPhrase implements Signal
+final class BlockedPhrase implements Evaluates
 {
     public function name(): string
     {
         return 'blocked_phrase';
     }
 
-    public function fires(Submission $submission, Profile $profile): bool
+    public function evaluate(Submission $submission, Profile $profile): ?Finding
     {
-        return $profile->bool('content.signals')
-            && Content::blockedPhrase($profile->message($submission), $profile->strings('content.phrases')) !== null;
+        return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
+    }
+
+    private function fires(Submission $submission, Profile $profile): bool
+    {
+        return Content::blockedPhrase($profile->message($submission), Value::strings($profile->option('blocked_phrase', 'phrases'))) !== null;
     }
 }

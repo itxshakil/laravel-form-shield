@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield;
 
 use InvalidArgumentException;
+use Itxshakil\FormShield\Config\LegacyConfig;
+use Itxshakil\FormShield\Enums\SignalMode;
 use Itxshakil\FormShield\Support\Value;
 
 /**
@@ -15,10 +17,14 @@ final class Profile
 {
     /**
      * @param  array<string, mixed>  $config
+     * @param  array<string, array<string, mixed>>  $signals  The resolved per-signal blocks.
+     * @param  list<string>|null  $only  A 1.x `signals` list: the only soft signals this profile runs.
      */
     private function __construct(
         public readonly string $name,
         private readonly array $config,
+        private readonly array $signals = [],
+        private readonly ?array $only = null,
     ) {}
 
     /**
@@ -39,7 +45,7 @@ final class Profile
 
         $overrides = Value::map($profiles[$name] ?? []);
 
-        foreach (['weights', 'inputs', 'exemption', 'content', 'rate_limits'] as $mergeable) {
+        foreach (['inputs', 'exemption', 'rate_limits'] as $mergeable) {
             if (isset($overrides[$mergeable]) && is_array($overrides[$mergeable])) {
                 $overrides[$mergeable] = array_replace(
                     is_array($config[$mergeable] ?? null) ? $config[$mergeable] : [],
@@ -48,9 +54,11 @@ final class Profile
             }
         }
 
-        unset($config['profiles']);
+        $resolved = LegacyConfig::resolve($config, Value::map($profiles[$name] ?? []));
 
-        return new self($name, array_replace($config, $overrides));
+        unset($config['profiles'], $config['signals'], $overrides['signals']);
+
+        return new self($name, array_replace($config, $overrides), $resolved['signals'], $resolved['only']);
     }
 
     public function get(string $key, mixed $default = null): mixed
@@ -84,23 +92,60 @@ final class Profile
         return $this->int('threshold', 4);
     }
 
+    /** The configured weight of a signal, or 0 when it has none. */
     public function weight(string $signal): int
     {
-        return $this->int('weights.'.$signal);
+        return $this->configuredWeight($signal) ?? 0;
+    }
+
+    /** The weight set in the config (the signal's block, or a 1.x `weights` entry), if any. */
+    public function configuredWeight(string $signal): ?int
+    {
+        return Value::nullableInt($this->signals[$signal]['weight'] ?? null);
     }
 
     /** @return array<string, int> */
     public function weights(): array
     {
-        return array_map(static fn (mixed $weight): int => Value::int($weight), Value::map($this->get('weights')));
+        $weights = [];
+
+        foreach ($this->signals as $signal => $block) {
+            $weight = Value::nullableInt($block['weight'] ?? null);
+
+            if ($weight !== null) {
+                $weights[$signal] = $weight;
+            }
+        }
+
+        return $weights;
     }
 
-    /** Null = every registered soft signal runs. */
+    /** Whether the signal's block has it enabled. A signal with no block is enabled. */
+    public function enabled(string $signal): bool
+    {
+        return Value::bool($this->signals[$signal]['enabled'] ?? true, true);
+    }
+
+    /** Whether a soft signal runs: enabled, and named by this profile's 1.x `signals` list when it has one. */
     public function runsSignal(string $signal): bool
     {
-        $enabled = $this->get('signals');
+        return $this->enabled($signal) && ($this->only === null || in_array($signal, $this->only, true));
+    }
 
-        return ! is_array($enabled) || in_array($signal, $enabled, true);
+    public function mode(string $signal): SignalMode
+    {
+        return SignalMode::tryFrom(Value::string($this->signals[$signal]['mode'] ?? null, 'enforce')) ?? SignalMode::Enforce;
+    }
+
+    /** @return array<string, mixed> */
+    public function options(string $signal): array
+    {
+        return Value::map($this->signals[$signal]['options'] ?? null);
+    }
+
+    public function option(string $signal, string $key, mixed $default = null): mixed
+    {
+        return $this->options($signal)[$key] ?? $default;
     }
 
     /** @return list<string> */
@@ -199,6 +244,6 @@ final class Profile
     /** @return array<string, mixed> */
     public function toArray(): array
     {
-        return $this->config;
+        return [...$this->config, 'signals' => $this->signals];
     }
 }

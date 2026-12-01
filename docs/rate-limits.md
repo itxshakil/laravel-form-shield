@@ -32,7 +32,7 @@ One seen in production posted a contact form about 80 times a day from six addre
 So every attempt is also counted against the sender's network, per profile and per day, whether or not a cap is set:
 
 - `network_prefix` sets the network size: /24 for IPv4 and /64 for IPv6 by default. An IPv4-mapped IPv6 address counts as IPv4.
-- The [`busy_network`](signals.md#soft-signals) soft signal fires once a network passes `busy_network_after` attempts (default 5). Hard-flagged attempts (honeypot, `too_fast`) count too, which is what makes a flood visible.
+- The [`busy_network`](signals.md#soft-signals) soft signal fires once a network passes `signals.busy_network.options.after` attempts (default 5). Hard-flagged attempts (honeypot, `too_fast`) count too, which is what makes a flood visible.
 - `per_network_per_day` caps the network outright. It is off by default.
   Offices, campuses and mobile carriers (carrier-grade NAT) put many real people behind one network, so measure with the signal and the report before setting a cap.
 

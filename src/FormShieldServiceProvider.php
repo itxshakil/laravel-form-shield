@@ -49,7 +49,7 @@ final class FormShieldServiceProvider extends ServiceProvider
             $registry = new SignalRegistry($app);
 
             foreach (BuiltInSignal::cases() as $signal) {
-                $registry->register($signal->value, $signal->signalClass());
+                $registry->register($signal->value, $signal->signalClass(), $signal->kind());
             }
 
             return $registry;
@@ -107,6 +107,7 @@ final class FormShieldServiceProvider extends ServiceProvider
     {
         AboutCommand::add('Form Shield', static function (): array {
             $config = app('config');
+            $profile = app(FormShield::class)->profile();
             $on = static fn (mixed $value): string => Value::bool($value) ? '<fg=green;options=bold>ENABLED</>' : 'OFF';
 
             return [
@@ -116,8 +117,8 @@ final class FormShieldServiceProvider extends ServiceProvider
                 'Threshold' => (string) Value::int($config->get('form-shield.threshold'), 4),
                 'Profiles' => implode(', ', array_unique(['default', ...array_map(strval(...), array_keys(Value::map($config->get('form-shield.profiles'))))])),
                 'Known-sender exemption' => $on($config->get('form-shield.exemption.enabled')),
-                'Email DNS check' => $on($config->get('form-shield.email_dns_check')),
-                'Content signals' => $on($config->get('form-shield.content.signals')),
+                'Email DNS check' => $on($profile->enabled('no_mx')),
+                'Content signals' => $on($profile->enabled('excessive_links') || $profile->enabled('link_markup') || $profile->enabled('blocked_phrase')),
                 'Auto-store' => $on($config->get('form-shield.store.auto')),
                 'Fields endpoint' => $on($config->get('form-shield.route.enabled')),
             ];
@@ -125,10 +126,16 @@ final class FormShieldServiceProvider extends ServiceProvider
     }
 
     /**
-     * mergeConfigFrom() is shallow: a published `weights` map replaces the
-     * package's whole map, so a signal added in a later version would score 0
-     * until its weight was copied in by hand. The package's maps go under the
+     * mergeConfigFrom() is shallow: a published `rate_limits` map replaces the
+     * package's whole map, so a key added in a later version would be missing
+     * until it was copied in by hand. The package's maps go under the
      * published ones, one level deep. Lists and `profiles` are left alone.
+     *
+     * `signals` goes two levels deep, so a signal added in a later version
+     * gets its block, and a published block missing a field gets the default.
+     * A published 1.x config has no `signals`: it gets the package's block,
+     * and its 1.x keys (`weights` and the rest) still apply over it. See
+     * LegacyConfig.
      */
     private function mergeNestedDefaults(): void
     {
@@ -142,12 +149,44 @@ final class FormShieldServiceProvider extends ServiceProvider
         foreach ($defaults as $key => $default) {
             $published = $config->get('form-shield.'.$key);
 
+            if ($key === 'signals' && is_array($default) && is_array($published) && ! array_is_list($published)) {
+                $config->set('form-shield.signals', $this->mergeSignals($default, $published));
+
+                continue;
+            }
+
             if ($key === 'profiles' || ! is_array($default) || array_is_list($default) || ! is_array($published) || array_is_list($published)) {
                 continue;
             }
 
             $config->set('form-shield.'.$key, array_replace($default, $published));
         }
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $defaults
+     * @param  array<array-key, mixed>  $published
+     * @return array<array-key, mixed>
+     */
+    private function mergeSignals(array $defaults, array $published): array
+    {
+        $merged = $published;
+
+        foreach ($defaults as $name => $default) {
+            $block = $published[$name] ?? [];
+
+            if (! is_array($default) || ! is_array($block)) {
+                continue;
+            }
+
+            $merged[$name] = array_replace($default, $block);
+
+            if (is_array($default['options'] ?? null) && is_array($block['options'] ?? null)) {
+                $merged[$name]['options'] = array_replace($default['options'], $block['options']);
+            }
+        }
+
+        return $merged;
     }
 
     /** The inline shield script, carrying Vite's CSP nonce when one is set. */

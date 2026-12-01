@@ -6,6 +6,7 @@ namespace Itxshakil\FormShield\Rules;
 
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
+use Itxshakil\FormShield\FormShield;
 use Itxshakil\FormShield\Support\Content;
 use Itxshakil\FormShield\Support\Value;
 
@@ -50,7 +51,7 @@ final class NoSpamContent implements ValidationRule
             return;
         }
 
-        $maxLinks = $this->maxLinks ?? Value::int(config('form-shield.content.max_links'), 2);
+        $maxLinks = $this->maxLinks ?? Value::int(app(FormShield::class)->profile()->option('excessive_links', 'max_links'), 2);
 
         if (Content::links($value) > $maxLinks) {
             $fail('form-shield::messages.too_many_links')->translate(['max' => $maxLinks]);
@@ -64,7 +65,7 @@ final class NoSpamContent implements ValidationRule
             return;
         }
 
-        $phrases = $this->phrases ?? Value::strings(config('form-shield.content.phrases'));
+        $phrases = $this->phrases ?? Value::strings(app(FormShield::class)->profile()->option('blocked_phrase', 'phrases'));
 
         if (Content::blockedPhrase($value, $phrases) !== null) {
             $fail('form-shield::messages.blocked_phrase')->translate();

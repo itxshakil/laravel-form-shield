@@ -37,7 +37,7 @@ Only reviewed rows count as ground truth. Measuring the detector against its own
 - **A soft signal at ~100% over a meaningful sample** (say 50+ reviewed): raise its weight, or make it a hard signal.
 - **One below ~90%:** lower its weight, restrict it to the profiles where it works, or remove it.
 - **Many misses:** look at their `spam_signals`. If they share a pattern, that's your next custom signal.
-- **`busy_network` firing on real people:** a shared office or carrier network sends you a lot of genuine posts. Raise `busy_network_after` on that profile, or narrow `rate_limits.network_prefix`.
+- **`busy_network` firing on real people:** a shared office or carrier network sends you a lot of genuine posts. Raise `signals.busy_network.options.after` on that profile, or narrow `rate_limits.network_prefix`.
 - **False positives clustering on one signal:** that signal has an innocent explanation you hadn't considered. Find it before changing numbers.
 
 Change one thing at a time, and note the date in the config file. You'll want to compare windows before and after.

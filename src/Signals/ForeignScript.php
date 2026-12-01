@@ -4,16 +4,18 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Signals;
 
-use Itxshakil\FormShield\Contracts\Signal;
+use Itxshakil\FormShield\Contracts\Evaluates;
+use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Submission;
+use Itxshakil\FormShield\Support\Value;
 
 /**
  * Most of the message's letters are in scripts your visitors don't write in.
  * Only meaningful when your audience writes in a known set of scripts; set
- * `allowed_scripts` to null to turn it off.
+ * the `scripts` option to an empty list, or disable the signal, to turn it off.
  */
-final class ForeignScript implements Signal
+final class ForeignScript implements Evaluates
 {
     private const MIN_LETTERS = 10;
 
@@ -24,9 +26,14 @@ final class ForeignScript implements Signal
         return 'foreign_script';
     }
 
-    public function fires(Submission $submission, Profile $profile): bool
+    public function evaluate(Submission $submission, Profile $profile): ?Finding
     {
-        $scripts = $profile->strings('allowed_scripts');
+        return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
+    }
+
+    private function fires(Submission $submission, Profile $profile): bool
+    {
+        $scripts = Value::strings($profile->option('foreign_script', 'scripts'));
 
         if ($scripts === []) {
             return false;

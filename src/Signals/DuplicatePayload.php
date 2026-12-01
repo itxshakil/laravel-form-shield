@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Signals;
 
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
-use Itxshakil\FormShield\Contracts\Signal;
+use Itxshakil\FormShield\Contracts\Evaluates;
+use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Submission;
 
@@ -16,7 +17,7 @@ use Itxshakil\FormShield\Submission;
  * Cache::add() writes only when the key is missing and reports whether it
  * did, so the check is one atomic round trip, not a has()/put() race.
  */
-final class DuplicatePayload implements Signal
+final class DuplicatePayload implements Evaluates
 {
     /** Without an email, only messages at least this long are fingerprinted. */
     private const MIN_ANONYMOUS_LENGTH = 20;
@@ -28,7 +29,12 @@ final class DuplicatePayload implements Signal
         return 'duplicate';
     }
 
-    public function fires(Submission $submission, Profile $profile): bool
+    public function evaluate(Submission $submission, Profile $profile): ?Finding
+    {
+        return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
+    }
+
+    private function fires(Submission $submission, Profile $profile): bool
     {
         $message = $profile->message($submission);
 

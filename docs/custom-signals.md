@@ -13,7 +13,10 @@ FormShield::extend('mentions_crypto', function (Submission $submission, Profile 
 }, weight: 2);
 ```
 
-The weight is written to `form-shield.weights.mentions_crypto`. You can also set it in the config file, or per profile.
+The weight is kept in the signal registry, not written to the config.
+Set `signals.mentions_crypto.weight` in the config file, or in a profile, and that wins over the one passed here.
+The same block takes `enabled` and `mode`: `'mode' => 'report'` records the signal's findings without letting them count, so you can watch a new signal on real traffic first.
+A signal that throws is skipped: the verdict gets a `signal_failed` finding, the error is reported, and a `SignalFailed` event is dispatched.
 
 ## A class
 
@@ -39,6 +42,9 @@ FormShield::extend('all_caps_subject', SubjectInAllCaps::class, weight: 1);
 ```
 
 Classes are resolved from the container, so constructor injection works.
+
+A class can instead implement `Itxshakil\FormShield\Contracts\Evaluates`, whose `evaluate(Submission, Profile): ?Finding` returns a `Finding` (with evidence if you like) or `null`.
+Take the weight from `$profile->weight($this->name())`.
 
 ## Hard signals
 

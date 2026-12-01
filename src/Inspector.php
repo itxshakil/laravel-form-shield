@@ -7,15 +7,19 @@ namespace Itxshakil\FormShield;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Carbon;
+use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\SenderExemption;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\Reason;
+use Itxshakil\FormShield\Enums\SignalMode;
+use Itxshakil\FormShield\Events\SignalFailed;
 use Itxshakil\FormShield\Events\SubmissionInspected;
 use Itxshakil\FormShield\Events\SubmissionQuarantined;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Tokens\TokenFailure;
+use Throwable;
 
 /**
  * Decides whether a form submission came from a bot, without a CAPTCHA.
@@ -40,6 +44,11 @@ use Itxshakil\FormShield\Tokens\TokenFailure;
  *      after that, its submissions are scored like anyone else's.
  *   4. Soft signals add their weights. Deferred (networked) signals run only
  *      while the score is still under the threshold.
+ *
+ * A signal that is disabled for the profile doesn't run. One in `report` mode
+ * is recorded but never counts toward the score or the action. One that throws
+ * fails open: it adds nothing, the verdict records a `signal_failed` finding,
+ * and the error is reported and announced with a SignalFailed event.
  *
  * The verdict always carries every finding and the actor. Store it whether the
  * submission is spam or not, so the report can measure each signal against
@@ -122,13 +131,13 @@ final class Inspector implements InspectorContract
 
         $actor = $tokenValid && $scriptRan ? Actor::human() : Actor::unknown();
 
-        foreach ($this->signals->hard() as $signal) {
-            if ($signal->fires($submission, $profile)) {
-                $findings[] = new Finding($signal->name(), 0, true);
+        foreach ($this->signals->hard() as $name => $signal) {
+            if ($profile->enabled($name)) {
+                $this->evaluate($name, $signal, $submission, $profile, $findings, hard: true);
             }
         }
 
-        $hard = $findings !== [];
+        $hard = $this->hasEnforcedHard($findings);
 
         if (! $hard && $this->exemption->exempts($submission, $profile) && $this->limiter->spendExemption($submission, $profile)) {
             // Weight zero: a bypass marker, kept out of the report's precision table.
@@ -140,19 +149,27 @@ final class Inspector implements InspectorContract
         // The fallback covers a published config whose `weights` predate this
         // signal: the published array replaces the package's, key and all.
         if ($honeypotFilled && $scriptRan) {
-            $findings[] = new Finding(self::HONEYPOT_WITH_JS, $profile->int('weights.'.self::HONEYPOT_WITH_JS, 3));
+            $findings[] = new Finding(
+                self::HONEYPOT_WITH_JS,
+                $profile->configuredWeight(self::HONEYPOT_WITH_JS) ?? 3,
+                mode: $profile->mode(self::HONEYPOT_WITH_JS)->value,
+            );
         }
 
-        foreach ($this->signals->soft() as $signal) {
-            $this->evaluate($signal, $submission, $profile, $findings);
+        foreach ($this->signals->soft() as $name => $signal) {
+            if ($profile->runsSignal($name)) {
+                $this->evaluate($name, $signal, $submission, $profile, $findings);
+            }
         }
 
-        foreach ($this->signals->deferred() as $signal) {
+        foreach ($this->signals->deferred() as $name => $signal) {
             if ($hard || $this->score($findings) >= $threshold) {
                 break;
             }
 
-            $this->evaluate($signal, $submission, $profile, $findings);
+            if ($profile->runsSignal($name)) {
+                $this->evaluate($name, $signal, $submission, $profile, $findings);
+            }
         }
 
         $action = $hard || $this->score($findings) >= $threshold ? Action::Quarantine : Action::Allow;
@@ -174,17 +191,52 @@ final class Inspector implements InspectorContract
         return $score;
     }
 
+    /** @param list<Finding> $findings */
+    private function hasEnforcedHard(array $findings): bool
+    {
+        foreach ($findings as $finding) {
+            if ($finding->hard && $finding->enforced()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
+     * Run one signal and record what it found. The signal's own settings
+     * decide the mode; a hard finding never carries weight.
+     *
      * @param  list<Finding>  $findings
      */
-    private function evaluate(Contracts\Signal $signal, Submission $submission, Profile $profile, array &$findings): void
+    private function evaluate(string $name, Evaluates $signal, Submission $submission, Profile $profile, array &$findings, bool $hard = false): void
     {
-        $name = $signal->name();
+        try {
+            $finding = $signal->evaluate($submission, $profile);
+        } catch (Throwable $e) {
+            $this->failed($name, $e, $profile, $findings);
 
-        if (! $profile->runsSignal($name) || ! $signal->fires($submission, $profile)) {
             return;
         }
 
-        $findings[] = new Finding($name, $profile->weight($name));
+        if ($finding === null) {
+            return;
+        }
+
+        $mode = $profile->mode($name) === SignalMode::Report || ! $finding->enforced() ? Finding::REPORT : Finding::ENFORCE;
+
+        $findings[] = new Finding($name, $hard ? 0 : $finding->weight, $hard, $finding->evidence, $mode);
+    }
+
+    /** @param list<Finding> $findings */
+    private function failed(string $name, Throwable $error, Profile $profile, array &$findings): void
+    {
+        report($error);
+
+        $findings[] = new Finding('signal_failed', 0, false, ['signal' => $name, 'error' => $error::class], Finding::REPORT);
+
+        if ($this->config->get('form-shield.events', true)) {
+            $this->events->dispatch(new SignalFailed($name, $error, $profile->name));
+        }
     }
 }

@@ -96,24 +96,102 @@ return [
 
     'threshold' => 4,
 
-    'weights' => [
+    /*
+    |--------------------------------------------------------------------------
+    | Signals
+    |--------------------------------------------------------------------------
+    |
+    | One block per signal:
+    |
+    |   enabled  false stops it from running.
+    |   weight   what it adds to the score when it fires.
+    |   mode     'enforce', or 'report' to record its findings without letting
+    |            them count. Try a new signal in report mode first.
+    |   options  settings of that one signal.
+    |
+    | A profile can override any of this for one form, under its own `signals`
+    | key. The 1.x keys (`weights`, `allowed_scripts`, `busy_network_after`,
+    | `email_dns_check`, `disposable_domains`, `disposable_domains_file` and
+    | `content`) still work in a published config.
+    |
+    */
+
+    'signals' => [
         // A filled honeypot is hard (quarantined on its own) when the shield
         // script didn't run. When it did, autofill is the likelier cause, so
         // it scores this weight instead.
-        'honeypot_with_js' => 3,
-        'no_js' => 2,
-        'duplicate' => 3,
-        'disposable_email' => 2,
-        'no_mx' => 2,
-        'foreign_script' => 2,
-        'no_user_agent' => 2,
-        'url_in_name' => 3,
-        'gibberish' => 2,
-        'unexpected_fields' => 2,
-        'excessive_links' => 2,
-        'link_markup' => 3,
-        'blocked_phrase' => 3,
-        'busy_network' => 2,
+        'honeypot_with_js' => ['enabled' => true, 'weight' => 3, 'mode' => 'enforce', 'options' => []],
+
+        'no_js' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => []],
+
+        // The same email+message pair within `duplicate_window_seconds`.
+        'duplicate' => ['enabled' => true, 'weight' => 3, 'mode' => 'enforce', 'options' => []],
+
+        'disposable_email' => [
+            'enabled' => true,
+            'weight' => 2,
+            'mode' => 'enforce',
+            'options' => [
+                'domains' => [
+                    '10minutemail.com',
+                    'guerrillamail.com',
+                    'mailinator.com',
+                    'sharklasers.com',
+                    'temp-mail.org',
+                    'tempmail.com',
+                    'throwawaymail.com',
+                    'trashmail.com',
+                    'yopmail.com',
+                ],
+
+                // Optional newline-separated list of extra disposable domains,
+                // e.g. one you keep in sync with a community-maintained list.
+                'file' => null,
+            ],
+        ],
+
+        // Runs checkdnsrr() on the email domain. It's the only check that
+        // touches the network, so it runs last and only while the verdict is
+        // still open. Turn it off in CI.
+        'no_mx' => ['enabled' => (bool) env('FORM_SHIELD_DNS_CHECK', true), 'weight' => 2, 'mode' => 'enforce', 'options' => []],
+
+        // Scripts real visitors write in. A message whose letters are mostly
+        // in other scripts fires. Use PCRE script names (Latin, Cyrillic,
+        // Arabic, Han, Devanagari...). Disable the signal to turn it off.
+        'foreign_script' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => ['scripts' => ['Latin']]],
+
+        'no_user_agent' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => []],
+        'url_in_name' => ['enabled' => true, 'weight' => 3, 'mode' => 'enforce', 'options' => []],
+        'gibberish' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => []],
+        'unexpected_fields' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => []],
+
+        // The three content signals are off by default: the NoSpamContent
+        // validation rule rejects with a visible error instead. For a form
+        // that cannot show an error, enable them and they score like any
+        // other soft signal. Their options also feed the rule.
+        'excessive_links' => ['enabled' => false, 'weight' => 2, 'mode' => 'enforce', 'options' => ['max_links' => 2]],
+        'link_markup' => ['enabled' => false, 'weight' => 3, 'mode' => 'enforce', 'options' => []],
+        'blocked_phrase' => [
+            'enabled' => false,
+            'weight' => 3,
+            'mode' => 'enforce',
+            'options' => [
+                // Multi-word phrases only: every entry is a chance to turn
+                // away a paying customer.
+                'phrases' => [
+                    'quality backlinks',
+                    'guest post opportunity',
+                    'first page of google',
+                    'rank your website',
+                    'increase your traffic',
+                ],
+            ],
+        ],
+
+        // `busy_network` fires once the sender's network (see
+        // rate_limits.network_prefix) has made more than `after` attempts on
+        // the profile today, hard-flagged ones included.
+        'busy_network' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => ['after' => 5]],
     ],
 
     /*
@@ -149,41 +227,11 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    // Scripts real visitors write in. A message whose letters are mostly in
-    // other scripts fires `foreign_script`. Use PCRE script names (Latin,
-    // Cyrillic, Arabic, Han, Devanagari...). Null turns the signal off.
-    'allowed_scripts' => ['Latin'],
-
     // How long a repeated email+message pair counts as a duplicate.
     'duplicate_window_seconds' => 3600,
 
-    // `busy_network` fires once the sender's network (see
-    // rate_limits.network_prefix) has made more than this many attempts on
-    // the profile today, hard-flagged ones included.
-    'busy_network_after' => 5,
-
     // Cache store for duplicate tracking and MX results. Null = default store.
     'cache_store' => null,
-
-    // Runs checkdnsrr() on the email domain. It's the only check that touches
-    // the network, so it runs last and only while the verdict is still open.
-    'email_dns_check' => (bool) env('FORM_SHIELD_DNS_CHECK', true),
-
-    'disposable_domains' => [
-        '10minutemail.com',
-        'guerrillamail.com',
-        'mailinator.com',
-        'sharklasers.com',
-        'temp-mail.org',
-        'tempmail.com',
-        'throwawaymail.com',
-        'trashmail.com',
-        'yopmail.com',
-    ],
-
-    // Optional newline-separated list of extra disposable domains, e.g. one
-    // you keep in sync with a community-maintained list.
-    'disposable_domains_file' => null,
 
     /*
     |--------------------------------------------------------------------------
@@ -209,33 +257,6 @@ return [
         // are cheap to scrape; past this, the address is scored like any
         // other. Null for no limit.
         'max_per_day' => 3,
-    ],
-
-    /*
-    |--------------------------------------------------------------------------
-    | Content Rules (NoSpamContent validation rule)
-    |--------------------------------------------------------------------------
-    |
-    | Unlike the bot signals, these reject with a visible error, so a real
-    | person can reword and resend. Use multi-word phrases only: every entry
-    | is a chance to turn away a paying customer.
-    |
-    | For a form that cannot show an error, set `signals` to true. The same
-    | checks then score as the soft signals `excessive_links`, `link_markup`
-    | and `blocked_phrase`, weighted under `weights`.
-    |
-    */
-
-    'content' => [
-        'signals' => false,
-        'max_links' => 2,
-        'phrases' => [
-            'quality backlinks',
-            'guest post opportunity',
-            'first page of google',
-            'rank your website',
-            'increase your traffic',
-        ],
     ],
 
     /*
@@ -378,11 +399,10 @@ return [
     |--------------------------------------------------------------------------
     |
     | Per-form overrides. Any top-level key above that shapes a verdict can be
-    | overridden: threshold, weights (merged), inputs (merged), min_seconds,
-    | max_age_seconds, requires_token, allowed_fields, allowed_scripts,
-    | busy_network_after, exemption (merged), content (merged), rate_limits
-    | (merged) and `signals` (a list of the soft signals to run; omit to run
-    | all of them).
+    | overridden: threshold, inputs (merged), min_seconds, max_age_seconds,
+    | requires_token, allowed_fields, exemption (merged), rate_limits (merged)
+    | and `signals`, a map of signal blocks that overrides only the fields you
+    | list, e.g. ['no_js' => ['weight' => 1], 'no_mx' => ['enabled' => false]].
     |
     */
 
@@ -391,7 +411,7 @@ return [
 
         // 'newsletter' => [
         //     'threshold' => 3,
-        //     'signals' => ['no_js', 'disposable_email', 'no_mx'],
+        //     'signals' => ['no_mx' => ['enabled' => false], 'no_js' => ['weight' => 1]],
         //     'rate_limits' => ['per_ip_per_day' => 5],
         // ],
     ],
