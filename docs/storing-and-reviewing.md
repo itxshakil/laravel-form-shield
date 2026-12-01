@@ -161,6 +161,36 @@ Any admin UI works: Filament, Nova, or a plain Blade table. You need a list of `
 
 Review a sample of **clean** rows now and then too. Misses only show up in the report if someone marks them.
 
+## The quarantine digest
+
+A quarantined sender sees a normal success message, so a real person caught by mistake never knows to try again.
+Someone has to look, and `form-shield:digest` mails them a reason to:
+
+```dotenv
+FORM_SHIELD_DIGEST_TO=team@your-company.com,owner@your-company.com
+FORM_SHIELD_REVIEW_URL=https://your-app.test/admin/quarantine   # optional: the digest's button
+```
+
+```php
+// routes/console.php
+Schedule::command('form-shield:digest')->dailyAt('08:00');
+Schedule::command('form-shield:digest', ['App\Models\Inquiry'])->dailyAt('08:00');  // a table of your own
+```
+
+It counts the quarantined rows from the last 24 hours that nobody has reviewed, by reason, with the soft signals behind any score, and how many are waiting in total.
+Nothing is sent when nothing was quarantined.
+
+| Option | What it does |
+|---|---|
+| `{model?}` | A model using `HasSpamVerdict`. Defaults to the built-in log. |
+| `--hours=24` | How far back to look. Match it to the schedule. |
+| `--to=*` | Recipients, instead of `digest.to`. |
+| `--without-global-scopes` | Read rows a global scope on the model hides. |
+| `--dry-run` | Print the summary instead of sending it. |
+
+It sends `Itxshakil\FormShield\Notifications\QuarantineDigest` through the `mail` channel.
+For Slack or another channel, extend it and send it from your own command; its public properties carry the counts.
+
 ## Pruning
 
 Nothing is pruned automatically. With Laravel's `Prunable`:

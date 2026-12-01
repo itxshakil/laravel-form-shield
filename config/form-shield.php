@@ -323,15 +323,41 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Quarantine Digest
+    |--------------------------------------------------------------------------
+    |
+    | `php artisan form-shield:digest` mails a summary of what was quarantined.
+    | A quarantined sender sees a normal success message, so a real person
+    | caught by mistake never knows to try again; the digest is how someone
+    | finds out. Schedule it, e.g. daily:
+    |
+    |     Schedule::command('form-shield:digest')->dailyAt('08:00');
+    |
+    */
+
+    'digest' => [
+        // Who gets it: a comma-separated list in the env, or a list here.
+        'to' => array_values(array_filter(array_map(
+            trim(...),
+            explode(',', (string) env('FORM_SHIELD_DIGEST_TO', '')),
+        ))),
+
+        // Where people review quarantined submissions (your admin screen),
+        // shown as the digest's button. Null leaves the button out.
+        'review_url' => env('FORM_SHIELD_REVIEW_URL'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Profiles
     |--------------------------------------------------------------------------
     |
     | Per-form overrides. Any top-level key above that shapes a verdict can be
     | overridden: threshold, weights (merged), inputs (merged), min_seconds,
     | max_age_seconds, requires_token, allowed_fields, allowed_scripts,
-    | busy_network_after,
-    | exemption (merged), content (merged), rate_limits (merged) and `signals` (a list of the soft signals to run;
-    | omit to run all of them).
+    | busy_network_after, exemption (merged), content (merged), rate_limits
+    | (merged) and `signals` (a list of the soft signals to run; omit to run
+    | all of them).
     |
     */
 

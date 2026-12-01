@@ -167,6 +167,14 @@ php artisan form-shield:report "App\Models\Inquiry" --days=60
 php artisan form-shield:report                                # the built-in log
 ```
 
+To make sure someone looks, schedule a daily email of what was quarantined (set `FORM_SHIELD_DIGEST_TO` first):
+
+```php
+Schedule::command('form-shield:digest')->dailyAt('08:00');
+```
+
+See [the quarantine digest](docs/storing-and-reviewing.md#the-quarantine-digest).
+
 ## Optional: reject obvious spam content
 
 The scoring above never shows an error, because the point is that bots can't tell what was caught. A few patterns are different: a real person can fix them, so it's kinder to say so. `NoSpamContent` is a normal validation rule for those:

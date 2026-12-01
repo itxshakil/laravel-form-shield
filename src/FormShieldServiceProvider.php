@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
 use Itxshakil\FormShield\Console\ColumnsCommand;
+use Itxshakil\FormShield\Console\DigestCommand;
 use Itxshakil\FormShield\Console\DoctorCommand;
 use Itxshakil\FormShield\Console\InstallCommand;
 use Itxshakil\FormShield\Console\ReportCommand;
@@ -81,7 +82,7 @@ final class FormShieldServiceProvider extends ServiceProvider
         }
 
         if ($this->app->runningInConsole()) {
-            $this->commands([ReportCommand::class, InstallCommand::class, ColumnsCommand::class, DoctorCommand::class]);
+            $this->commands([ReportCommand::class, InstallCommand::class, ColumnsCommand::class, DoctorCommand::class, DigestCommand::class]);
 
             $this->registerAboutSection();
 
