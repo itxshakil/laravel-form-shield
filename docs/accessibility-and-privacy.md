@@ -6,10 +6,23 @@ The honeypot is the one part of the shield a real person could stumble into, and
 
 - the wrapper is `aria-hidden="true"`, so screen readers skip it,
 - the input is `tabindex="-1"`, so keyboard users never land on it,
-- `autocomplete="off"`, so browser autofill leaves it alone,
+- it carries `autocomplete="off"` plus the password-manager opt-outs `data-1p-ignore`, `data-lpignore="true"`, `data-bwignore` and `data-form-type="other"`,
 - it's moved off-screen rather than hidden with `display:none` (which bots know to skip). Its label says "Leave this field empty", in case something exposes it anyway.
 
-Don't name the honeypot after a field browsers autofill (`email`, `phone`, `address`, `website`). The default, `fax_number`, is chosen for that. When you build your own markup (SPA forms), keep all four properties.
+Browsers and password managers often ignore `autocomplete="off"`.
+Three more things keep autofill out of the honeypot:
+
+- **Its name means nothing to autofill.**
+  Don't name it after anything a browser fills (`email`, `name`, `phone`, `fax`, `address`, `company`, `website`).
+  The default is `form_reference`.
+- **The component goes last**, just before the submit button.
+  Password managers treat the first text input in a form as the username, so a honeypot rendered before the email field gets the email.
+- **A filled honeypot on a submission whose script ran isn't dropped.**
+  Bots that fill honeypots almost never run the shield script.
+  So when the script did run, the fill scores as the soft signal `honeypot_with_js` (weight 3), and it takes one more signal to quarantine.
+  A known sender is exempt, as with any soft signal.
+
+When you build your own markup (SPA forms), keep all of these properties.
 
 No CAPTCHA means no puzzle, no audio challenge, and no time pressure for anyone.
 

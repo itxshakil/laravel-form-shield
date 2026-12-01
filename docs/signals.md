@@ -6,7 +6,7 @@ A hard signal decides the verdict on its own (`$verdict->reason` holds its name)
 
 | Name | Fires when |
 |---|---|
-| `honeypot` | The honeypot field is filled with anything, an array included. |
+| `honeypot` | The honeypot field is filled with anything, an array included, and the shield script didn't run. With the script, it scores as the soft `honeypot_with_js` instead. |
 | `no_token` | The timestamp token is missing, isn't a string, or doesn't decrypt with your app key. |
 | `too_fast` | Less than `min_seconds` passed between rendering and submitting. |
 
@@ -18,6 +18,7 @@ Each one adds its weight when it fires. Default threshold: **4**. The names are 
 
 | Name | Default weight | Fires when | Innocent explanation |
 |---|---|---|---|
+| `honeypot_with_js` | 3 | The honeypot is filled, but the shield script ran. Not a case of `BuiltInSignal`, and a profile's `signals` list can't drop it. | Browser or password-manager autofill, which ignores `autocomplete="off"`. |
 | `no_js` | 2 | The JS marker doesn't match the token: the shield script never ran, or the visitor never focused or typed. | Scripts blocked; strict privacy extensions. |
 | `duplicate` | 3 | The same email + message pair (or the same 20+ character message with no email) was seen within `duplicate_window_seconds`. | Double submit after a slow response. |
 | `disposable_email` | 2 | The email domain, or a parent domain, is on the disposable list. | Privacy-minded people. |

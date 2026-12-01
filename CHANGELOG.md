@@ -6,10 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Browser and password-manager autofill could fill the honeypot, so a real person was quarantined silently.
+  A filled honeypot is now hard only when the shield script didn't run.
+  When it did, the fill scores as the new soft signal `honeypot_with_js` (weight 3, below the threshold), so it takes one more signal to quarantine, and a known sender is exempt.
+- The honeypot input carries the password-manager opt-outs `data-1p-ignore`, `data-lpignore="true"`, `data-bwignore` and `data-form-type="other"`.
+
+### Changed
+- The default honeypot name is `form_reference` instead of `fax_number`, which autofill can recognise. A published config keeps its own name.
+  Tests or SPA markup that hard-code `fax_number` should read `FormShield::fieldNames()['honeypot']`, and published views need re-publishing to get the opt-out attributes.
+  Forms rendered before the rename post the old name until they expire, which fires `unexpected_fields` where `allowed_fields` is set.
+- Docs place `<x-form-shield />` last in the form, just before the submit button, so the honeypot is never the first text input that password managers fill.
+- A test that posts a filled honeypot to prove quarantine must now send no script marker: `$this->formShieldFields(withJs: false)`.
+
+## [1.1.0] - 2026-11-03
+
+### Added
+- `requires_token` profile option, for forms the app cannot render (a form on another site, a webhook). The token, `expired` and `too_fast` checks are skipped and `no_js` never fires; the honeypot still applies.
+- `exemption.without_global_scopes`, so a tenant or soft-delete scope cannot hide an existing customer from the known-sender exemption.
+- Content signals: with `content.signals` on, the `NoSpamContent` checks also score as the soft signals `excessive_links`, `link_markup` and `blocked_phrase`, for forms that cannot show an error.
+- `form-shield:columns --no-index`, for tables whose `is_spam` index is built concurrently in its own migration.
+- `form-shield:report --without-global-scopes`, for models whose global scopes hide quarantined rows.
+
 ### Changed
 - Dev tooling: jsdom 25 → 30 for the JS tests.
 - CI: a single `CI passed` check that summarises every job, for branch protection.
 - Dependabot PRs for CI actions and dev-only npm tooling merge themselves once CI passes.
+
+### Upgrading
+- A published config has no weights for the content signals; add them before turning on `content.signals`, or they score 0.
 
 ## [1.0.1] - 2026-10-03
 
@@ -55,6 +80,7 @@ First release. It ships what was planned as 1.0, 1.1 and 1.2 in a single version
 - Per-profile daily and global hourly caps per IP, with an IPv4/IPv6 CIDR allowlist and a `rate_limited` verdict (a 429 from the middleware).
 - Events: `SubmissionInspected`, `SubmissionQuarantined`, `SubmissionReviewed`.
 
-[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/itxshakil/laravel-form-shield/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/itxshakil/laravel-form-shield/releases/tag/v1.0.0

@@ -29,10 +29,10 @@ final class FieldsEndpointTest extends TestCase
         $response = $this->getJson(route('form-shield.fields'))
             ->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')
-            ->assertJsonPath('names.honeypot', 'fax_number')
+            ->assertJsonPath('names.honeypot', 'form_reference')
             ->assertJsonPath('names.timestamp', '_fs_started')
             ->assertJsonPath('names.js', '_fs_js')
-            ->assertJsonPath('fields.fax_number', '')
+            ->assertJsonPath('fields.form_reference', '')
             ->assertJsonPath('fields._fs_js', '');
 
         self::assertSame(now()->getTimestamp(), app(Token::class)->read((string) $response->json('fields._fs_started')));
@@ -41,6 +41,6 @@ final class FieldsEndpointTest extends TestCase
     #[Test]
     public function fields_keep_honeypot_timestamp_js_order(): void
     {
-        self::assertSame(['fax_number', '_fs_started', '_fs_js'], array_keys(FormShield::fields()));
+        self::assertSame(['form_reference', '_fs_started', '_fs_js'], array_keys(FormShield::fields()));
     }
 }

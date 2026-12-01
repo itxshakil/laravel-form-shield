@@ -25,6 +25,11 @@ use Itxshakil\FormShield\Support\Value;
  *      any custom hard signals. Each one decides on its own. A profile with
  *      `requires_token` off skips the token, expiry and too-fast checks, for
  *      forms the app cannot render; the honeypot still applies.
+ *
+ *      The honeypot is hard only when the shield script didn't run. Password
+ *      managers and browser autofill ignore autocomplete="off" and can fill
+ *      it for a real person whose browser ran the script; that case scores
+ *      as the soft signal `honeypot_with_js` instead of being dropped silently.
  *   3. The known-sender exemption. It comes after the hard signals because
  *      customer email addresses are cheap to scrape. If it came first, any
  *      bot with a scraped address would skip every check.
@@ -37,6 +42,13 @@ use Itxshakil\FormShield\Support\Value;
  */
 final class Inspector implements InspectorContract
 {
+    /**
+     * The soft signal for a filled honeypot on a submission whose shield
+     * script ran. Named apart from the hard `honeypot` reason so the report
+     * measures its precision separately.
+     */
+    public const HONEYPOT_WITH_JS = 'honeypot_with_js';
+
     public function __construct(
         private readonly Config $config,
         private readonly SignalRegistry $signals,
@@ -71,7 +83,9 @@ final class Inspector implements InspectorContract
             return Verdict::rateLimited($retryAfter, $profile->name);
         }
 
-        if ($submission->filled($profile->field('honeypot'))) {
+        $honeypotFilled = $submission->filled($profile->field('honeypot'));
+
+        if ($honeypotFilled && ! $profile->scriptRan($submission)) {
             return Verdict::flagged(Reason::Honeypot, profile: $profile->name);
         }
 
@@ -105,7 +119,10 @@ final class Inspector implements InspectorContract
         }
 
         $threshold = $profile->threshold();
-        $signals = [];
+
+        // The fallback covers a published config whose `weights` predate this
+        // signal: the published array replaces the package's, key and all.
+        $signals = $honeypotFilled ? [self::HONEYPOT_WITH_JS => $profile->int('weights.'.self::HONEYPOT_WITH_JS, 3)] : [];
 
         foreach ($this->signals->soft() as $signal) {
             $this->evaluate($signal, $submission, $profile, $signals);

@@ -51,7 +51,8 @@ public function test_spam_is_stored_but_not_mailed(): void
 {
     Mail::fake();
 
-    $this->post('/contact', [...$valid, ...$this->formShieldFields(), 'fax_number' => 'bot'])
+    // A bot: no script ran, honeypot filled.
+    $this->post('/contact', [...$valid, ...$this->formShieldFields(withJs: false), 'form_reference' => 'bot'])
         ->assertRedirect('/thanks');   // same response as a real message
 
     $this->assertTrue(Inquiry::sole()->is_spam);

@@ -58,7 +58,7 @@ final class LivewireTraitTest extends TestCase
         $component = $this->makeComponent();
         $component->mountWithFormShield();
 
-        self::assertSame(['fax_number', '_fs_started', '_fs_js'], array_keys($component->formShield));
+        self::assertSame(['form_reference', '_fs_started', '_fs_js'], array_keys($component->formShield));
         self::assertNotSame('', $component->formShield['_fs_started']);
     }
 
@@ -81,7 +81,7 @@ final class LivewireTraitTest extends TestCase
     {
         $component = $this->makeComponent();
         $component->mountWithFormShield();
-        $component->formShield['fax_number'] = 'bot';
+        $component->formShield['form_reference'] = 'bot';
 
         Carbon::setTestNow(Carbon::now()->addSeconds(20));
 
@@ -117,11 +117,11 @@ final class LivewireTraitTest extends TestCase
     {
         $component = $this->makeComponent();
         $component->mountWithFormShield();
-        $component->formShield['fax_number'] = 'bot';
+        $component->formShield['form_reference'] = 'bot';
 
         Carbon::setTestNow(Carbon::now()->addSeconds(20));
 
-        self::assertSame('honeypot', $component->save(data: ['fax_number' => ''])->reason);
+        self::assertSame('honeypot', $component->save(data: ['form_reference' => ''])->reason);
     }
 
     #[Test]

@@ -58,7 +58,7 @@ final class MiddlewareTest extends TestCase
     #[Test]
     public function spam_passes_through_so_the_controller_can_quarantine_it(): void
     {
-        $this->postJson('/contact', $this->humanPayload(['fax_number' => 'bot']))
+        $this->postJson('/contact', $this->humanPayload(['form_reference' => 'bot', '_fs_js' => '']))
             ->assertOk()
             ->assertJsonPath('verdict.is_spam', true)
             ->assertJsonPath('verdict.reason', 'honeypot');

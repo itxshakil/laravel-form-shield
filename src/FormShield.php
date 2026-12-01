@@ -192,7 +192,7 @@ final class FormShield
     public function fieldNames(): array
     {
         return [
-            'honeypot' => Value::string($this->config->get('form-shield.fields.honeypot'), 'fax_number'),
+            'honeypot' => Value::string($this->config->get('form-shield.fields.honeypot'), 'form_reference'),
             'timestamp' => Value::string($this->config->get('form-shield.fields.timestamp'), '_fs_started'),
             'js' => Value::string($this->config->get('form-shield.fields.js'), '_fs_js'),
         ];

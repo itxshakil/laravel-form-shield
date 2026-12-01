@@ -57,9 +57,10 @@ For scripts and CI: `php artisan form-shield:install --table=inquiries --migrate
 ```blade
 <form method="POST" action="{{ route('contact.store') }}">
     @csrf
-    <x-form-shield />
-
     <input name="name"> <input name="email"> <textarea name="message"></textarea>
+
+    {{-- last, so password managers don't take the honeypot for the username --}}
+    <x-form-shield />
     <button>Send</button>
 </form>
 
@@ -86,6 +87,19 @@ php artisan migrate
 ```
 
 See [Content signals](docs/signals.md#content-signals).
+
+**Upgrading to 1.2.** Browser and password-manager autofill could fill the honeypot and silently quarantine a real person.
+- A filled honeypot is now hard only when the shield script didn't run.
+  When it did, the fill scores as the soft signal `honeypot_with_js` (weight 3, also used when your published `weights` lack the key).
+  A test that posts a filled honeypot to prove quarantine should send `$this->formShieldFields(withJs: false)`, the shape a bot sends.
+- The honeypot carries password-manager opt-out attributes, and the default name is now `form_reference`.
+  A published config keeps `fax_number`; change `fields.honeypot` to `form_reference` (or any name autofill won't recognise) to get the fix.
+  If you published the views (`form-shield-views`), re-publish them or add the attributes by hand.
+- Tests or hand-built SPA markup that hard-code `fax_number` stop hitting the honeypot once the name changes.
+  Read the name from `FormShield::fieldNames()['honeypot']` instead.
+- Forms rendered before the rename keep posting the old name until they expire (`max_age_seconds`).
+  With `allowed_fields` set, each of those posts fires `unexpected_fields` (+2) in that window.
+- Move `<x-form-shield />` to the end of each form, just before the submit button.
 
 Add `--no-index` if you build the `is_spam` index yourself, for example concurrently.
 
@@ -211,8 +225,9 @@ class ContactForm extends Component
 
 ```blade
 <form wire:submit="save">
-    <x-form-shield wire />
     ...
+    <x-form-shield wire />
+    <button>Send</button>
 </form>
 ```
 
