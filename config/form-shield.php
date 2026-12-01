@@ -283,7 +283,9 @@ return [
     |--------------------------------------------------------------------------
     |
     | per_ip_per_day and per_network_per_day apply per profile.
-    | global_per_ip_per_hour counts across every profile. A request over any
+    | global_per_ip_per_hour counts across every profile. per_form_per_minute
+    | counts every submission to the profile, whoever sends it, to blunt a
+    | flood spread over many addresses. A request over any
     | cap gets a `rate_limited` verdict. The middleware answers it with a 429
     | when reject_rate_limited is true. Allowlisted IPs and CIDR ranges skip
     | every cap.
@@ -298,11 +300,39 @@ return [
         'per_ip_per_day' => null,
         'global_per_ip_per_hour' => null,
         'per_network_per_day' => null,
+        'per_form_per_minute' => null,
         'network_prefix' => ['ipv4' => 24, 'ipv6' => 64],
         'allowlist' => array_values(array_filter(array_map(
             trim(...),
             explode(',', (string) env('FORM_SHIELD_IP_ALLOWLIST', '')),
         ))),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Bans
+    |--------------------------------------------------------------------------
+    |
+    | Each quarantine is a strike against the sender's IP. `after` strikes
+    | within `window_seconds` ban it: the sender gets your normal success
+    | response, and nothing is inspected or stored. The first ban lasts
+    | `base_seconds`, and each repeat within `memory_seconds` doubles it, up to
+    | `max_seconds`. `after` null turns bans off; a policy's `banAfter()` sets
+    | the rule for one form instead. Allowlisted IPs are never struck or banned.
+    |
+    | `network` also strikes and bans the sender's whole network
+    | (`rate_limits.network_prefix`). Off by default: offices and mobile
+    | carriers share a network, and one bot there would lock out real people.
+    |
+    */
+
+    'bans' => [
+        'after' => null,
+        'window_seconds' => 3600,
+        'network' => false,
+        'base_seconds' => 3600,
+        'max_seconds' => 604800,
+        'memory_seconds' => 2592000,
     ],
 
     /*

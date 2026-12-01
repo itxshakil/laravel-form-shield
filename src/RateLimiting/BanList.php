@@ -1,0 +1,107 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\RateLimiting;
+
+use Illuminate\Cache\RateLimiter;
+use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Support\Carbon;
+use Itxshakil\FormShield\Policy;
+use Itxshakil\FormShield\Support\CacheKey;
+use Itxshakil\FormShield\Support\Value;
+
+/**
+ * Escalating bans for senders that keep getting quarantined.
+ *
+ * Each quarantine is a strike against the sender's IP hash and, separately,
+ * against its network hash. A count that reaches the rule's quarantines within
+ * its window bans that key. The first ban lasts `bans.base_seconds`; each
+ * repeat for the same key doubles it, up to `bans.max_seconds`, and the repeat
+ * count is remembered for `bans.memory_seconds`.
+ *
+ * Network bans apply only when `bans.network` is on: offices and carriers
+ * share a network, so one bot there would lock out real people.
+ *
+ * Keys hold only keyed hashes, never an address.
+ */
+final class BanList
+{
+    public function __construct(
+        private readonly RateLimiter $limiter,
+        private readonly Cache $cache,
+    ) {}
+
+    /** Record a quarantine. Bans a key whose strikes reach the rule. */
+    public function strike(string $ipHash, string $networkHash, Policy $policy): void
+    {
+        $rule = $this->rule($policy);
+
+        if ($rule === null) {
+            return;
+        }
+
+        $this->strikeKey('ip', $ipHash, $rule, $policy);
+
+        if (Value::bool($policy->get('bans.network'))) {
+            $this->strikeKey('net', $networkHash, $rule, $policy);
+        }
+    }
+
+    /** Seconds left on the longest ban covering this sender, or null when none applies. */
+    public function banned(string $ipHash, string $networkHash): ?int
+    {
+        $left = [];
+
+        foreach ([['ip', $ipHash], ['net', $networkHash]] as [$scope, $hash]) {
+            $until = $this->cache->get(CacheKey::make('ban', $scope, $hash));
+
+            if (is_int($until) && $until > Carbon::now()->getTimestamp()) {
+                $left[] = $until - Carbon::now()->getTimestamp();
+            }
+        }
+
+        return $left === [] ? null : max($left);
+    }
+
+    /** @return array{quarantines: int, window: int}|null */
+    private function rule(Policy $policy): ?array
+    {
+        $rule = $policy->banRule();
+
+        if ($rule === null) {
+            $after = Value::nullableInt($policy->get('bans.after'));
+            $rule = $after === null ? null : ['quarantines' => $after, 'window' => Value::int($policy->get('bans.window_seconds'), 3600)];
+        }
+
+        return $rule !== null && $rule['quarantines'] > 0 && $rule['window'] > 0 ? $rule : null;
+    }
+
+    /** @param array{quarantines: int, window: int} $rule */
+    private function strikeKey(string $scope, string $hash, array $rule, Policy $policy): void
+    {
+        $key = CacheKey::make('strikes', $scope, $hash);
+
+        // Count first, then compare, as the submission caps do, so two
+        // concurrent quarantines can't both miss the last strike.
+        if ($this->limiter->hit($key, $rule['window']) < $rule['quarantines']) {
+            return;
+        }
+
+        $this->limiter->clear($key);
+        $this->ban($scope, $hash, $policy);
+    }
+
+    private function ban(string $scope, string $hash, Policy $policy): void
+    {
+        $repeats = CacheKey::make('ban-count', $scope, $hash);
+        $this->cache->add($repeats, 0, max(1, $policy->int('bans.memory_seconds', 2592000)));
+        $count = Value::int($this->cache->increment($repeats), 1);
+
+        $base = max(1, $policy->int('bans.base_seconds', 3600));
+        $max = max($base, $policy->int('bans.max_seconds', 604800));
+        $length = min($max, $base * (2 ** min(30, $count - 1)));
+
+        $this->cache->put(CacheKey::make('ban', $scope, $hash), Carbon::now()->getTimestamp() + $length, $length);
+    }
+}

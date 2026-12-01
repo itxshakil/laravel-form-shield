@@ -13,8 +13,9 @@ use Itxshakil\FormShield\Support\Value;
 use Symfony\Component\HttpFoundation\IpUtils;
 
 /**
- * Per-profile daily and site-wide hourly caps per IP, and a per-profile daily
- * count per network (/24 and /64 by default).
+ * Per-profile daily and site-wide hourly caps per IP, a per-profile daily
+ * count per network (/24 and /64 by default), and a per-profile per-minute cap
+ * on the form as a whole, whoever sends.
  *
  * Every inspection counts as an attempt, clean or not: a flood is a flood
  * whether or not its messages look like spam. The network is always counted,
@@ -32,17 +33,25 @@ final class SubmissionLimiter
     public function hit(Submission $submission, Policy $profile): ?int
     {
         $ip = $submission->ip();
+        $known = $ip !== null && $ip !== '';
 
-        if ($ip === null || $ip === '' || $this->isAllowlisted($ip, $profile)) {
+        if ($known && $this->isAllowlisted($ip, $profile)) {
             return null;
         }
 
         // [key, cap or null, decay seconds, counted even without a cap]
-        $counters = [
-            [CacheKey::make('day', $profile->name, $ip), $this->cap($profile, 'per_ip_per_day'), self::DAY, false],
-            [CacheKey::make('hour', $ip), $this->cap($profile, 'global_per_ip_per_hour'), 3600, false],
-            [$this->networkKey($ip, $profile), $this->cap($profile, 'per_network_per_day'), self::DAY, true],
-        ];
+        $counters = [];
+
+        if ($known) {
+            $counters = [
+                [CacheKey::make('day', $profile->name, $ip), $this->cap($profile, 'per_ip_per_day'), self::DAY, false],
+                [CacheKey::make('hour', $ip), $this->cap($profile, 'global_per_ip_per_hour'), 3600, false],
+                [$this->networkKey($ip, $profile), $this->cap($profile, 'per_network_per_day'), self::DAY, true],
+            ];
+        }
+
+        // Every sender counts toward the form's own cap, even one with no address.
+        $counters[] = [CacheKey::make('form', $profile->name), $this->cap($profile, 'per_form_per_minute'), 60, false];
 
         // Count first, then compare: hit() increments and returns the new count
         // in one step, so two concurrent requests can't both take the last

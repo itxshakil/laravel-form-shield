@@ -15,6 +15,7 @@ use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SignalMode;
 use Itxshakil\FormShield\Events\SignalFailed;
 use Itxshakil\FormShield\Events\SubmissionThrottled;
+use Itxshakil\FormShield\RateLimiting\BanList;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Support\EmailDomain;
 use Itxshakil\FormShield\Support\Hasher;
@@ -27,6 +28,8 @@ use Throwable;
  *
  * The order is deliberate:
  *
+ *   0. Bans. A banned sender is answered with `Action::Ban` before anything
+ *      else, so a ban stays cheap: no caps are counted and no signal runs.
  *   1. Rate caps. A flood is answered before any work is spent on it.
  *   2. Hard signals: honeypot, missing or forged token, expiry, too fast, then
  *      any custom hard signals. Each one decides on its own, but none stops
@@ -82,13 +85,24 @@ final class Inspector implements InspectorContract
         private readonly SenderExemption $exemption,
         private readonly Dispatcher $events,
         private readonly PolicyRegistry $policies,
+        private readonly BanList $bans,
     ) {}
 
     public function inspect(Submission $submission, string $profile = 'default'): Verdict
     {
         $resolved = $this->policies->resolve($profile, Value::map($this->config->get('form-shield')));
 
-        return $this->decide($submission, $resolved);
+        $banned = $this->banned($submission, $resolved);
+
+        if ($banned !== null) {
+            return $banned;
+        }
+
+        $verdict = $this->decide($submission, $resolved);
+
+        $this->strike($submission, $resolved, $verdict);
+
+        return $verdict;
     }
 
     private function decide(Submission $submission, Policy $profile): Verdict
@@ -206,7 +220,7 @@ final class Inspector implements InspectorContract
         $this->runDeferred($submission, $profile, $findings, $this->hasEnforcedHard($findings));
         $threshold = $profile->quarantineThreshold();
 
-        return Verdict::make(
+        $verdict = Verdict::make(
             $profile->actionFor($this->score($findings), $this->hasEnforcedHard($findings)),
             $before->actor,
             $findings,
@@ -215,6 +229,49 @@ final class Inspector implements InspectorContract
             threat: $before->threat,
             threshold: $threshold,
         );
+
+        // The first pass let it through, so this is the quarantine's first strike.
+        if ($before->action !== Action::Quarantine) {
+            $this->strike($submission, $profile, $verdict);
+        }
+
+        return $verdict;
+    }
+
+    /** The Ban verdict for a banned sender, or null. An allowlisted address is never banned. */
+    private function banned(Submission $submission, Policy $profile): ?Verdict
+    {
+        $ip = $submission->ip();
+
+        if ($ip === null || $ip === '' || $this->limiter->isAllowlisted($ip, $profile)) {
+            return null;
+        }
+
+        $left = $this->bans->banned(Hasher::ip($ip), Hasher::network($ip, $profile));
+
+        if ($left === null) {
+            return null;
+        }
+
+        return Verdict::make(
+            Action::Ban,
+            Actor::unknown(),
+            [new Finding('banned', 0, true, ['seconds_left' => $left])],
+            $profile->name,
+            threshold: $profile->quarantineThreshold(),
+        );
+    }
+
+    /** A quarantine is a strike against the sender. Challenges, allows and other outcomes are not. */
+    private function strike(Submission $submission, Policy $profile, Verdict $verdict): void
+    {
+        $ip = $submission->ip();
+
+        if ($verdict->action !== Action::Quarantine || $ip === null || $ip === '' || $this->limiter->isAllowlisted($ip, $profile)) {
+            return;
+        }
+
+        $this->bans->strike(Hasher::ip($ip), Hasher::network($ip, $profile), $profile);
     }
 
     /**

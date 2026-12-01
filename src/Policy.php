@@ -163,7 +163,7 @@ class Policy
         return $this->put(['quarantine_above' => $score]);
     }
 
-    /** Stored only for now: bans arrive in a later release task. Read it with banRule(). */
+    /** Ban a sender for repeat quarantines: that many within the window. Read it with banRule(). */
     public function banAfter(int $quarantines, int $windowSeconds): static
     {
         return $this->put(['ban_after' => ['quarantines' => $quarantines, 'window' => $windowSeconds]]);

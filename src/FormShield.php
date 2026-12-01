@@ -22,6 +22,7 @@ use Itxshakil\FormShield\Events\SubmissionThrottled;
 use Itxshakil\FormShield\Http\Responder;
 use Itxshakil\FormShield\Jobs\RescoreSubmission;
 use Itxshakil\FormShield\Models\ShieldSubmission;
+use Itxshakil\FormShield\RateLimiting\BanList;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
@@ -52,6 +53,7 @@ final class FormShield
         private readonly SubmissionLimiter $limiter,
         private readonly Recorder $recorder,
         private readonly PolicyRegistry $policies,
+        private readonly BanList $bans,
     ) {}
 
     /**
@@ -253,7 +255,16 @@ final class FormShield
     public function throttle(Request $request, string $profile = 'default'): ?int
     {
         $profile = $this->policies->nameFor($request, $profile);
-        $retryAfter = $this->limiter->hit(Submission::fromRequest($request), $this->profile($profile));
+        $policy = $this->profile($profile);
+        $ip = $request->ip();
+
+        // A banned sender must see the normal response, never a 429, so the
+        // caps leave it to the inspector and count nothing.
+        if ($ip !== null && $ip !== '' && ! $this->limiter->isAllowlisted($ip, $policy) && $this->bans->banned(Hasher::ip($ip), Hasher::network($ip, $policy)) !== null) {
+            return null;
+        }
+
+        $retryAfter = $this->limiter->hit(Submission::fromRequest($request), $policy);
 
         $request->attributes->set(self::COUNTED_ATTRIBUTE, true);
 
