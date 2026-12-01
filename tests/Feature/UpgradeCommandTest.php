@@ -50,6 +50,8 @@ PHP);
     protected function tearDown(): void
     {
         (new Filesystem)->deleteDirectory($this->root);
+        (new Filesystem)->deleteDirectory(storage_path('app/form-shield'));
+        unset($_SERVER['FORM_SHIELD_LEGACY_UNTIL'], $_ENV['FORM_SHIELD_LEGACY_UNTIL']);
 
         parent::tearDown();
     }
@@ -84,8 +86,10 @@ PHP);
 
         $this->upgrade();
 
-        self::assertSame($before, file_get_contents($this->root.'/config/form-shield.v1.php'));
-        self::assertFileExists($this->root.'/config/form-shield.v1-overrides.php');
+        // Nothing but the config itself stays in config/: every file there is loaded as config.
+        self::assertSame(['form-shield.php'], array_map(basename(...), glob($this->root.'/config/*') ?: []));
+        self::assertSame($before, file_get_contents(storage_path('app/form-shield/form-shield.v1.php')));
+        self::assertFileExists($this->root.'/form-shield.v1-overrides.php');
 
         $config = $this->loadV2();
 
@@ -110,25 +114,97 @@ PHP);
     {
         $this->upgrade();
 
-        self::assertStringContainsString("env('FORM_SHIELD_MIN_SECONDS', 5)", (string) file_get_contents($this->root.'/config/form-shield.v1-overrides.php'));
+        self::assertStringContainsString("env('FORM_SHIELD_MIN_SECONDS', 5)", (string) file_get_contents($this->root.'/form-shield.v1-overrides.php'));
         self::assertSame(5, $this->loadV2()['min_seconds']);
+    }
+
+    #[Test]
+    public function an_env_call_stays_on_its_own_key_path(): void
+    {
+        file_put_contents($this->root.'/config/form-shield.php', <<<'PHP'
+<?php
+
+return [
+    'threshold' => env('FORM_SHIELD_THRESHOLD', 6),
+    'profiles' => [
+        'newsletter' => ['threshold' => 3],
+    ],
+];
+PHP);
+
+        $this->upgrade();
+        $config = $this->loadV2();
+
+        self::assertSame(6, $config['threshold']);
+        self::assertSame(3, $config['profiles']['newsletter']['threshold']);
+    }
+
+    #[Test]
+    public function a_list_from_1x_replaces_the_default_list_whole(): void
+    {
+        file_put_contents($this->root.'/config/form-shield.php', <<<'PHP'
+<?php
+
+return [
+    'inputs' => ['message' => ['enquiry']],
+    'rate_limits' => ['allowlist' => []],
+];
+PHP);
+
+        $this->upgrade();
+
+        self::assertSame(['enquiry'], $this->loadV2()['inputs']['message']);
+    }
+
+    #[Test]
+    public function the_grace_window_is_read_from_the_environment_at_deploy(): void
+    {
+        $this->upgrade();
+
+        self::assertStringContainsString("env('FORM_SHIELD_LEGACY_UNTIL', ", (string) file_get_contents($this->root.'/form-shield.v1-overrides.php'));
+
+        $_SERVER['FORM_SHIELD_LEGACY_UNTIL'] = '1900000000';
+
+        self::assertSame('1900000000', (string) $this->loadV2()['tokens']['legacy_until']);
+    }
+
+    #[Test]
+    public function the_config_still_loads_once_the_overrides_file_is_folded_in_and_deleted(): void
+    {
+        $this->upgrade();
+        unlink($this->root.'/form-shield.v1-overrides.php');
+
+        self::assertSame(4, $this->loadV2()['threshold']);
+    }
+
+    #[Test]
+    public function it_tells_you_to_clear_the_config_cache(): void
+    {
+        self::assertStringContainsString('php artisan config:clear', $this->upgrade());
+    }
+
+    #[Test]
+    public function it_does_not_ask_you_to_migrate_when_there_is_nothing_to_migrate(): void
+    {
+        self::assertStringNotContainsString('php artisan migrate`', $this->upgrade());
     }
 
     #[Test]
     public function an_existing_backup_is_not_overwritten_without_force(): void
     {
-        file_put_contents($this->root.'/config/form-shield.v1.php', 'KEEP');
+        @mkdir(storage_path('app/form-shield'), 0777, true);
+        file_put_contents(storage_path('app/form-shield/form-shield.v1.php'), 'KEEP');
         $config = (string) file_get_contents($this->root.'/config/form-shield.php');
 
         $output = $this->upgrade();
 
         self::assertStringContainsString('form-shield.v1.php already exists', $output);
-        self::assertSame('KEEP', file_get_contents($this->root.'/config/form-shield.v1.php'));
+        self::assertSame('KEEP', file_get_contents(storage_path('app/form-shield/form-shield.v1.php')));
         self::assertSame($config, file_get_contents($this->root.'/config/form-shield.php'));
 
         $this->upgrade(['--force' => true]);
 
-        self::assertSame($config, file_get_contents($this->root.'/config/form-shield.v1.php'));
+        self::assertSame($config, file_get_contents(storage_path('app/form-shield/form-shield.v1.php')));
     }
 
     #[Test]
@@ -147,8 +223,8 @@ PHP);
         $output = $this->upgrade(['--dry-run' => true]);
 
         self::assertSame($config, file_get_contents($this->root.'/config/form-shield.php'));
-        self::assertFileDoesNotExist($this->root.'/config/form-shield.v1.php');
-        self::assertFileDoesNotExist($this->root.'/config/form-shield.v1-overrides.php');
+        self::assertFileDoesNotExist(storage_path('app/form-shield/form-shield.v1.php'));
+        self::assertFileDoesNotExist($this->root.'/form-shield.v1-overrides.php');
         self::assertFileDoesNotExist($this->root.'/.env');
         self::assertSame([], $this->migrations());
         self::assertStringContainsString('routes/web.php:2', $output);
@@ -235,14 +311,57 @@ PHP);
     }
 
     #[Test]
-    public function it_stops_when_there_is_no_config_to_upgrade(): void
+    public function an_app_profile_model_is_not_reported(): void
     {
-        unlink($this->root.'/config/form-shield.php');
+        file_put_contents($this->root.'/app/ProfileController.php', <<<'PHP'
+<?php
+
+use App\Models\Profile;
+
+class ProfileController
+{
+    public function show(Profile $profile): void {}
+}
+PHP);
+
+        self::assertStringNotContainsString('ProfileController.php', $this->upgrade());
+    }
+
+    #[Test]
+    public function a_livewire_component_naming_a_policy_is_reported(): void
+    {
+        file_put_contents($this->root.'/app/ContactForm.php', <<<'PHP'
+<?php
+
+class ContactForm
+{
+    public function save(): void
+    {
+        $verdict = $this->inspectFormShield('contact');
+    }
+}
+PHP);
 
         $output = $this->upgrade();
 
-        self::assertStringContainsString('config/form-shield.php', $output);
-        self::assertFileDoesNotExist($this->root.'/config/form-shield.v1.php');
+        self::assertStringContainsString('app/ContactForm.php:7', $output);
+        self::assertStringContainsString('formShieldProfile()', $output);
+    }
+
+    #[Test]
+    public function an_app_that_never_published_the_config_still_upgrades(): void
+    {
+        unlink($this->root.'/config/form-shield.php');
+        file_put_contents($this->root.'/.env', 'APP_KEY=base64:'.base64_encode(str_repeat('k', 32))."\n");
+        config()->set('form-shield.hash_key', null);
+
+        $code = Artisan::call('form-shield:upgrade', ['--no-interaction' => true]);
+        $output = Artisan::output();
+
+        self::assertSame(0, $code, $output);
+        self::assertStringContainsString('No published config/form-shield.php', $output);
+        self::assertFileDoesNotExist($this->root.'/config/form-shield.php');
+        self::assertStringContainsString('FORM_SHIELD_HASH_KEY=', (string) file_get_contents($this->root.'/.env'));
     }
 
     private function writeModel(string $name, ?string $table = null): void

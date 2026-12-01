@@ -12,16 +12,23 @@ use RuntimeException;
  * Turns an app's 1.x config into the 2.0 files.
  *
  * The v2 config is the package's own file, comments and all, with one change
- * at the bottom: it merges `form-shield.v1-overrides.php` over itself. That
- * overrides file holds only what the app's 1.x config set differently from the
- * 2.0 defaults, with the 1.x per-signal keys translated into the `signals`
- * block, and `env()` calls kept where the 1.x file used one.
+ * at the bottom: it lays `form-shield.v1-overrides.php` over itself with
+ * ConfigOverlay, when that file exists. The overrides file sits in the app's
+ * base path, beside `composer.json`, because every file under `config/` is
+ * loaded as config of its own. It holds only what the app's 1.x config set
+ * differently from the 2.0 defaults, with the 1.x per-signal keys translated
+ * into the `signals` block, and `env()` calls kept where the 1.x file used one
+ * on the same key.
  *
  * @internal
  */
 final class ConfigUpgrader
 {
+    /** In the app's base path. */
     public const OVERRIDES = 'form-shield.v1-overrides.php';
+
+    /** Read at deploy, so the 1.x token window starts when 2.0 does. */
+    public const LEGACY_ENV = 'FORM_SHIELD_LEGACY_UNTIL';
 
     /** Top-level 1.x keys that now live in the `signals` block. */
     private const LEGACY_KEYS = ['weights', 'allowed_scripts', 'busy_network_after', 'email_dns_check', 'disposable_domains', 'disposable_domains_file', 'content'];
@@ -79,7 +86,16 @@ final class ConfigUpgrader
     /** @param  array<array-key, mixed>  $overrides */
     public function renderOverrides(array $overrides, string $v1Source): string
     {
-        $body = $this->export($overrides, 1, $this->envCalls($v1Source));
+        $env = $this->envCalls($v1Source);
+        $until = Value::nullableInt(Value::map($overrides['tokens'] ?? null)['legacy_until'] ?? null);
+
+        if ($until !== null) {
+            $env['tokens.legacy_until'] = sprintf("env('%s', %d)", self::LEGACY_ENV, $until);
+        }
+
+        $body = $this->export($overrides, 1, $env, '');
+        $name = self::OVERRIDES;
+        $variable = self::LEGACY_ENV;
 
         return <<<PHP
 <?php
@@ -88,12 +104,15 @@ declare(strict_types=1);
 
 /*
 | Your 1.x settings, carried over by `php artisan form-shield:upgrade`.
-| config/form-shield.php merges this file over the 2.0 defaults. Once you have
-| checked it, fold the values you keep into config/form-shield.php and delete
-| this file. Your original 1.x file is config/form-shield.v1.php.
+| config/form-shield.php lays this file over the 2.0 defaults while it exists.
+| Once you have checked it, fold the values you keep into
+| config/form-shield.php and delete this file ({$name}).
+| Your original 1.x file is storage/app/form-shield/form-shield.v1.php.
 |
 | tokens.legacy_until lets forms rendered before the upgrade still submit.
-| Remove it once that window has passed.
+| Set {$variable} when you deploy, to the deploy time plus
+| max_age_seconds, and remove it once that window has passed.
+| The value written here is only a fallback, counted from the upgrade run.
 */
 
 return {$body};
@@ -101,7 +120,7 @@ return {$body};
 PHP;
     }
 
-    /** The package's config file, set to merge the overrides file at the bottom. */
+    /** The package's config file, set to lay the overrides file over itself while it exists. */
     public function renderConfig(string $packageSource): string
     {
         $count = 0;
@@ -112,7 +131,10 @@ PHP;
             throw new RuntimeException('The package config file has an unexpected shape.');
         }
 
-        return $source."\n\n".'return array_replace_recursive($config, require __DIR__.\'/'.self::OVERRIDES."');\n";
+        return $source."\n\n"
+            ."// Your 1.x settings, until you fold them in above and delete the file.\n"
+            .'$overrides = __DIR__.\'/../'.self::OVERRIDES."';\n\n"
+            ."return is_file(\$overrides) ? \\Itxshakil\\FormShield\\Support\\ConfigOverlay::apply(\$config, require \$overrides) : \$config;\n";
     }
 
     /**
@@ -142,11 +164,7 @@ PHP;
                 continue;
             }
 
-            if (is_array($item) && is_array($base) && array_is_list($item) && array_is_list($base) && count($item) < count($base)) {
-                $this->warnings[] = sprintf("'%s' is shorter than the 2.0 default list, so the default's extra entries stay. Remove them in config/form-shield.php.", $here);
-            }
-
-            if ($item !== $base || (! is_array($item) && is_string($key) && isset($env[$key]))) {
+            if ($item !== $base || (! is_array($item) && isset($env[$here]))) {
                 $changed[$key] = $item;
             }
         }
@@ -156,9 +174,9 @@ PHP;
 
     /**
      * @param  array<array-key, mixed>  $value
-     * @param  array<string, string>  $env
+     * @param  array<string, string>  $env  By dotted key path.
      */
-    private function export(array $value, int $depth, array $env): string
+    private function export(array $value, int $depth, array $env, string $path): string
     {
         if ($value === []) {
             return '[]';
@@ -170,11 +188,12 @@ PHP;
 
         foreach ($value as $key => $item) {
             $label = $list ? '' : var_export($key, true).' => ';
+            $here = $path === '' ? (string) $key : $path.'.'.$key;
 
             if (is_array($item)) {
-                $literal = $this->export($item, $depth + 1, $env);
-            } elseif (is_string($key) && isset($env[$key])) {
-                $literal = $env[$key];
+                $literal = $this->export($item, $depth + 1, $env, $here);
+            } elseif (! $list && isset($env[$here])) {
+                $literal = $env[$here];
             } else {
                 $literal = var_export($item, true);
             }
@@ -186,26 +205,82 @@ PHP;
     }
 
     /**
-     * `'key' => env(...)` in the 1.x source, by key. A key that appears with
-     * two different calls is left out rather than guessed.
+     * `'key' => env(...)` in the 1.x source, by the dotted path of its key,
+     * read from PHP tokens so a key nested under another keeps its own call.
+     * Only a call that is the whole value counts; under a list item, which
+     * has no key to follow, none does.
      *
      * @return array<string, string>
      */
     private function envCalls(string $source): array
     {
-        preg_match_all('/[\'"]([A-Za-z_]+)[\'"]\s*=>\s*(env\((?:[^()]|\([^()]*\))*\))/', $source, $matches, PREG_SET_ORDER);
+        $tokens = array_values(array_filter(
+            token_get_all($source),
+            static fn (array|string $token): bool => ! is_array($token) || ! in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true),
+        ));
 
         $calls = [];
-        $ambiguous = [];
+        // The key of each open array, null for the root and for list items.
+        $stack = [];
+        $key = null;
+        $count = count($tokens);
 
-        foreach ($matches as $match) {
-            if (isset($calls[$match[1]]) && $calls[$match[1]] !== $match[2]) {
-                $ambiguous[$match[1]] = true;
+        for ($i = 0; $i < $count; $i++) {
+            $token = $tokens[$i];
+            $next = $tokens[$i + 1] ?? null;
+
+            if ($token === '[') {
+                $stack[] = $key;
+                $key = null;
+            } elseif ($token === ']') {
+                array_pop($stack);
+                $key = null;
+            } elseif ($token === ',') {
+                $key = null;
+            } elseif (is_array($token) && in_array($token[0], [T_CONSTANT_ENCAPSED_STRING, T_LNUMBER], true) && is_array($next) && $next[0] === T_DOUBLE_ARROW) {
+                $key = $token[0] === T_LNUMBER ? $token[1] : stripcslashes(substr($token[1], 1, -1));
+                $i++;
+            } elseif ($key !== null && is_array($token) && $token[0] === T_STRING && strtolower($token[1]) === 'env' && $next === '(') {
+                [$call, $i] = $this->call($tokens, $i);
+                $parents = array_slice($stack, 1);
+
+                if (! in_array(null, $parents, true)) {
+                    $calls[implode('.', [...$parents, $key])] = $call;
+                }
+
+                $key = null;
             }
-
-            $calls[$match[1]] = $match[2];
         }
 
-        return array_diff_key($calls, $ambiguous);
+        return $calls;
+    }
+
+    /**
+     * The source of the call starting at `$start`, through its closing
+     * parenthesis, and the index of that parenthesis.
+     *
+     * @param  list<array{int, string, int}|string>  $tokens
+     * @return array{string, int}
+     */
+    private function call(array $tokens, int $start): array
+    {
+        $text = '';
+        $depth = 0;
+        $count = count($tokens);
+
+        for ($i = $start; $i < $count; $i++) {
+            $token = $tokens[$i];
+            $text .= is_array($token) ? $token[1] : $token;
+
+            if ($token === '(') {
+                $depth++;
+            } elseif ($token === ')' && --$depth === 0) {
+                break;
+            } elseif ($token === ',' && $depth === 1) {
+                $text .= ' ';
+            }
+        }
+
+        return [$text, $i];
     }
 }

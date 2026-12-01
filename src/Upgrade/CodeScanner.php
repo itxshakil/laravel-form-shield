@@ -15,6 +15,8 @@ final class CodeScanner
 {
     private const EVENT_FILE = '/\b(SubmissionInspected|SubmissionQuarantined)\b/';
 
+    private const PROFILE_HINT = 'a signal closure now receives a Policy: type it as Itxshakil\FormShield\Policy';
+
     /** @var list<array{pattern: string, hint: string}> */
     private const RULES = [
         ['pattern' => '/->isSpam\b/', 'hint' => 'use $verdict->passes(), or $verdict->action->isQuarantinedOrBanned()'],
@@ -22,8 +24,14 @@ final class CodeScanner
         ['pattern' => '/->isRateLimited\b/', 'hint' => 'compare $verdict->action with Action::RateLimited'],
         ['pattern' => '/\bVerdictStatus::/', 'hint' => 'match on $verdict->action (the Action enum) instead of VerdictStatus'],
         ['pattern' => '/FormShield::extend\(/', 'hint' => 'the closure gets (Submission, Policy) and may return a Finding; a weight can also be set at signals.<name>.weight'],
-        ['pattern' => '/Itxshakil\\\\FormShield\\\\Profile\b|\bProfile\s+\$/', 'hint' => 'a signal closure now receives a Policy: type it as Itxshakil\FormShield\Policy'],
+        ['pattern' => '/Itxshakil\\\\FormShield\\\\Profile\b/', 'hint' => self::PROFILE_HINT],
+        ['pattern' => '/->inspectFormShield\(\s*[\'"]/', 'hint' => 'tokens are bound to a policy at mount: name it in a formShieldProfile() method on the component, then call inspectFormShield() without it'],
     ];
+
+    /** A `Profile $x` parameter, reported only in a file that imports the package's Profile. */
+    private const PROFILE_PARAMETER = '/\bProfile\s+\$/';
+
+    private const PROFILE_IMPORT = '/^use\s+Itxshakil\\\\FormShield\\\\Profile\s*;/m';
 
     /**
      * @param  list<string>  $directories  Absolute paths to scan.
@@ -37,12 +45,17 @@ final class CodeScanner
             $source = (string) file_get_contents($path);
             $file = ltrim(substr($path, strlen($base)), '/');
             $listensToEvents = preg_match(self::EVENT_FILE, $source) === 1;
+            $importsProfile = preg_match(self::PROFILE_IMPORT, $source) === 1;
 
             foreach (explode("\n", $source) as $index => $text) {
                 foreach (self::RULES as $rule) {
                     if (preg_match($rule['pattern'], $text) === 1) {
                         $found[] = ['file' => $file, 'line' => $index + 1, 'hint' => $rule['hint']];
                     }
+                }
+
+                if ($importsProfile && preg_match(self::PROFILE_PARAMETER, $text) === 1 && ! str_contains($text, 'Itxshakil\\FormShield\\Profile')) {
+                    $found[] = ['file' => $file, 'line' => $index + 1, 'hint' => self::PROFILE_HINT];
                 }
 
                 if ($listensToEvents && preg_match('/->submission\b(?!_)/', $text) === 1) {

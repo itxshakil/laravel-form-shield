@@ -28,7 +28,7 @@ final class UpgradeCommand extends Command
     protected $signature = 'form-shield:upgrade
         {--dry-run : Print everything this would do, and write nothing}
         {--migrate : Run migrations at the end}
-        {--force : Overwrite an existing config/form-shield.v1.php backup}';
+        {--force : Overwrite an existing storage/app/form-shield/form-shield.v1.php backup}';
 
     protected $description = 'Upgrade a Form Shield 1.x app: config, migrations, hash key, and a list of code to change';
 
@@ -46,15 +46,28 @@ final class UpgradeCommand extends Command
 
         $this->ensureHashKey($dry);
         $wrote = $this->writeMigrations($writer, $scanner, $dry);
+        $migrated = false;
 
-        if (! $dry && $this->maybeMigrate($wrote) !== self::SUCCESS) {
-            return self::FAILURE;
+        if (! $dry && $wrote && ((bool) $this->option('migrate') || ($this->input->isInteractive() && $this->confirm('Run migrations now?', true)))) {
+            if ($this->call('migrate') !== self::SUCCESS) {
+                return self::FAILURE;
+            }
+
+            $migrated = true;
         }
 
         $this->reportCode($scanner);
 
         $this->newLine();
-        $this->components->info($dry ? 'Dry run finished.' : 'Upgrade finished. Run `php artisan migrate`, then `php artisan form-shield:doctor`.');
+
+        if ($dry) {
+            $this->components->info('Dry run finished.');
+
+            return self::SUCCESS;
+        }
+
+        $steps = ['`php artisan config:clear`', ...($wrote && ! $migrated ? ['`php artisan migrate`'] : []), '`php artisan form-shield:doctor`'];
+        $this->components->info('Upgrade finished. Run '.implode(', then ', $steps).'.');
 
         return self::SUCCESS;
     }
@@ -62,13 +75,14 @@ final class UpgradeCommand extends Command
     private function upgradeConfig(ConfigUpgrader $upgrader, bool $dry): bool
     {
         $path = config_path('form-shield.php');
-        $backup = config_path('form-shield.v1.php');
-        $overridesPath = config_path(ConfigUpgrader::OVERRIDES);
+        // Outside config/: every file there is loaded as config of its own.
+        $backup = storage_path('app/form-shield/form-shield.v1.php');
+        $overridesPath = base_path(ConfigUpgrader::OVERRIDES);
 
         if (! is_file($path)) {
-            $this->components->error('There is no config/form-shield.php to upgrade. Publish it first with `php artisan form-shield:install`.');
+            $this->components->info('No published config/form-shield.php: the package defaults apply, so there is no config to upgrade.');
 
-            return false;
+            return true;
         }
 
         $source = (string) file_get_contents($path);
@@ -80,7 +94,7 @@ final class UpgradeCommand extends Command
         }
 
         if (is_file($backup) && ! $this->option('force')) {
-            $this->components->error('config/form-shield.v1.php already exists. Use --force to overwrite that backup.');
+            $this->components->error('storage/app/form-shield/form-shield.v1.php already exists. Use --force to overwrite that backup.');
 
             return false;
         }
@@ -102,24 +116,26 @@ final class UpgradeCommand extends Command
         }
 
         if ($dry) {
-            $this->components->info('Would back up config/form-shield.php to config/form-shield.v1.php.');
-            $this->components->info('Would write the 2.0 config/form-shield.php and config/'.ConfigUpgrader::OVERRIDES.':');
+            $this->components->info('Would back up config/form-shield.php to storage/app/form-shield/form-shield.v1.php.');
+            $this->components->info('Would write the 2.0 config/form-shield.php and '.ConfigUpgrader::OVERRIDES.':');
             $this->line($overridesSource);
 
             return true;
         }
 
-        if (file_put_contents($backup, $source) === false
+        if ((! is_dir(dirname($backup)) && ! mkdir(dirname($backup), 0755, true))
+            || file_put_contents($backup, $source) === false
             || file_put_contents($overridesPath, $overridesSource) === false
             || file_put_contents($path, $configSource) === false) {
-            $this->components->error('Could not write the config files. Check the permissions on config/.');
+            $this->components->error('Could not write the config files. Check the permissions on config/, storage/app/ and the project root.');
 
             return false;
         }
 
-        $this->components->info('Backed up the 1.x config to [config/form-shield.v1.php].');
-        $this->components->info('Wrote the 2.0 config with your 1.x settings in [config/'.ConfigUpgrader::OVERRIDES.'].');
+        $this->components->info('Backed up the 1.x config to [storage/app/form-shield/form-shield.v1.php].');
+        $this->components->info('Wrote the 2.0 config with your 1.x settings in ['.ConfigUpgrader::OVERRIDES.'], beside composer.json.');
         $this->line('  Profiles keep their 1.x keys, which still work.');
+        $this->line(sprintf('  Set %s when you deploy, to the deploy time plus max_age_seconds: forms rendered by 1.x keep submitting until then.', ConfigUpgrader::LEGACY_ENV));
 
         return true;
     }

@@ -54,7 +54,8 @@
         "rector/rector": "^2.9"
     },
     "suggest": {
-        "livewire/livewire": "Use the WithFormShield trait to protect Livewire forms (^3.0)."
+        "livewire/livewire": "Use the WithFormShield trait to protect Livewire forms (^3.0).",
+        "rector/rector": "Run FormShieldSetList::V2 to rewrite 1.x calls when upgrading (^2.0)."
     },
     "autoload": {
         "psr-4": {
