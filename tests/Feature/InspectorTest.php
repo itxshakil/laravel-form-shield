@@ -189,6 +189,23 @@ final class InspectorTest extends TestCase
     }
 
     #[Test]
+    public function a_raw_non_v2_value_in_the_js_field_counts_only_during_the_legacy_window(): void
+    {
+        $policy = FormShield::profile();
+        $copied = Submission::fromArray(['_fs_started' => 'not-a-v2-token', '_fs_js' => 'not-a-v2-token']);
+
+        config(['form-shield.tokens.legacy_until' => null]);
+        self::assertFalse(FormShield::profile()->scriptRan($copied));
+
+        config(['form-shield.tokens.legacy_until' => now()->subSecond()->getTimestamp()]);
+        self::assertFalse(FormShield::profile()->scriptRan($copied));
+
+        config(['form-shield.tokens.legacy_until' => now()->addHour()->getTimestamp()]);
+        self::assertTrue(FormShield::profile()->scriptRan($copied));
+        self::assertInstanceOf(Profile::class, $policy);
+    }
+
+    #[Test]
     public function a_legacy_token_copied_into_the_js_field_counts_as_the_script_running(): void
     {
         config(['form-shield.tokens.legacy_until' => now()->addHour()->getTimestamp()]);
