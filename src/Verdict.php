@@ -65,7 +65,10 @@ final class Verdict implements JsonSerializable
     /** @deprecated 1.x accessor. Use `$action`. */
     public readonly bool $isRateLimited;
 
-    /** @param list<Finding> $findings */
+    /**
+     * @param  list<Finding>  $findings
+     * @param  list<string>|null  $deferredDomains  Null when nothing is waiting for a re-score; otherwise the email domains the deferred signals will check.
+     */
     private function __construct(
         public readonly Action $action,
         public readonly Actor $actor,
@@ -76,6 +79,7 @@ final class Verdict implements JsonSerializable
         public readonly ?string $threat,
         int $score,
         int $threshold,
+        public readonly ?array $deferredDomains = null,
     ) {
         $signals = [];
         $hard = null;
@@ -115,6 +119,7 @@ final class Verdict implements JsonSerializable
     /**
      * @param  list<Finding>  $findings
      * @param  int  $threshold  The profile's score threshold, which `confidence` is measured against.
+     * @param  list<string>|null  $deferredDomains  Set by the inspector when deferred signals were left for a queued re-score.
      */
     public static function make(
         Action $action,
@@ -125,6 +130,7 @@ final class Verdict implements JsonSerializable
         ?string $campaign = null,
         ?string $threat = null,
         int $threshold = 4,
+        ?array $deferredDomains = null,
     ): self {
         $score = 0;
 
@@ -134,7 +140,7 @@ final class Verdict implements JsonSerializable
             }
         }
 
-        return new self($action, $actor, $findings, $profile, $retryAfter, $campaign, $threat, $score, $threshold);
+        return new self($action, $actor, $findings, $profile, $retryAfter, $campaign, $threat, $score, $threshold, $deferredDomains);
     }
 
     /**
@@ -189,6 +195,12 @@ final class Verdict implements JsonSerializable
         }
 
         return $findings;
+    }
+
+    /** Whether deferred signals are still waiting for a queued re-score. */
+    public function hasDeferredPending(): bool
+    {
+        return $this->deferredDomains !== null;
     }
 
     /** Safe to process normally: not spam, not expired, not over a cap. */

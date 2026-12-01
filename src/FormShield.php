@@ -18,6 +18,7 @@ use Itxshakil\FormShield\Contracts\Signal;
 use Itxshakil\FormShield\Events\SubmissionInspected;
 use Itxshakil\FormShield\Events\SubmissionQuarantined;
 use Itxshakil\FormShield\Events\SubmissionThrottled;
+use Itxshakil\FormShield\Jobs\RescoreSubmission;
 use Itxshakil\FormShield\Models\ShieldSubmission;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Support\Hasher;
@@ -73,6 +74,12 @@ final class FormShield
             }
         }
 
+        // With auto-store on, a row will exist: the networked checks run in a
+        // queued re-score on it, not inline. Otherwise they run now, as in 1.x.
+        if (Value::bool($this->config->get('form-shield.store.auto'))) {
+            $submission = $submission->withDeferredQueued();
+        }
+
         $inspector = $this->container->make(InspectorContract::class);
         $verdict = $inspector->inspect($submission, $profile);
 
@@ -88,6 +95,8 @@ final class FormShield
             if (isset($request) && $record !== null) {
                 $request->attributes->set(self::RECORD_ATTRIBUTE, $record);
             }
+
+            $this->queueRescore($record, $verdict);
         }
 
         if (! $inspector instanceof FormShieldFake && Value::bool($this->config->get('form-shield.events', true))) {
@@ -137,7 +146,17 @@ final class FormShield
             $request->attributes->set(self::RECORD_ATTRIBUTE, $record);
         }
 
+        $this->queueRescore($record, $verdict);
+
         return $record;
+    }
+
+    /** Queue the deferred signals for a stored record, when the verdict left them pending. */
+    private function queueRescore(?Model $record, Verdict $verdict): void
+    {
+        if ($record !== null && $verdict->deferredDomains !== null) {
+            RescoreSubmission::dispatch($record, $verdict->profile, $verdict->deferredDomains);
+        }
     }
 
     /** The log row written for this request, if any. */

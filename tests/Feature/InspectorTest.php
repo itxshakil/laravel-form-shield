@@ -265,9 +265,15 @@ final class InspectorTest extends TestCase
         self::assertSame([], $this->mx->lookups);
     }
 
+    private function latinOnly(): void
+    {
+        config()->set('form-shield.signals.foreign_script', ['enabled' => true, 'options' => ['scripts' => ['Latin']]]);
+    }
+
     #[Test]
     public function mostly_foreign_script_messages_fire(): void
     {
+        config()->set('form-shield.allowed_scripts', ['Latin']);
         $verdict = $this->inspect($this->humanPayload(['message' => 'Привет, купите наши услуги продвижения сайта прямо сейчас']));
         self::assertArrayHasKey('foreign_script', $verdict->signals);
 
@@ -642,6 +648,7 @@ final class InspectorTest extends TestCase
     #[Test]
     public function a_long_clean_alias_does_not_dilute_a_foreign_script_one(): void
     {
+        $this->latinOnly();
         $verdict = $this->inspect($this->humanPayload([
             'message' => str_repeat('Hello, I would like a quote for hosting. ', 5),
             'comments' => 'Привет, купите наши услуги продвижения сайта прямо сейчас',
@@ -704,6 +711,7 @@ final class InspectorTest extends TestCase
     #[Test]
     public function invalid_utf8_does_not_switch_off_the_foreign_script_check(): void
     {
+        $this->latinOnly();
         $verdict = $this->inspect($this->humanPayload(['message' => "Привет, купите наши услуги продвижения сайта \xff"]));
 
         self::assertArrayHasKey('foreign_script', $verdict->signals);

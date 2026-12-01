@@ -16,6 +16,7 @@ use Itxshakil\FormShield\Enums\SignalMode;
 use Itxshakil\FormShield\Events\SignalFailed;
 use Itxshakil\FormShield\Events\SubmissionThrottled;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
+use Itxshakil\FormShield\Support\EmailDomain;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Tokens\TokenFailure;
@@ -43,7 +44,9 @@ use Throwable;
  *      reason each address gets `exemption.max_per_day` exemptions a day;
  *      after that, its submissions are scored like anyone else's.
  *   4. Soft signals add their weights. Deferred (networked) signals run only
- *      while the score is still under the threshold.
+ *      while the score is still under the threshold. When the submission is
+ *      marked `withDeferredQueued()`, they are left out and the verdict
+ *      carries the email domains for the queued re-score (see rescore()).
  *
  * A signal that is disabled for the profile doesn't run. One in `report` mode
  * is recorded but never counts toward the score or the action. One that throws
@@ -161,6 +164,56 @@ final class Inspector implements InspectorContract
             }
         }
 
+        $deferredDomains = null;
+
+        if ($submission->deferredQueued()) {
+            if (! $hard && $this->score($findings) < $threshold && $this->pendingDeferred($profile) !== []) {
+                $deferredDomains = $this->domains($submission, $profile);
+            }
+        } else {
+            $this->runDeferred($submission, $profile, $findings, $hard);
+        }
+
+        $action = $hard || $this->score($findings) >= $threshold ? Action::Quarantine : Action::Allow;
+
+        return Verdict::make($action, $actor, $findings, $profile->name, threshold: $threshold, deferredDomains: $deferredDomains);
+    }
+
+    /**
+     * Run the deferred signals a first pass left out, and fold their findings
+     * into the verdict. Used by the queued re-score.
+     *
+     * @param  Verdict  $before  The stored verdict, from `Verdict::fromRecord()`.
+     */
+    public function rescore(Submission $submission, Verdict $before): Verdict
+    {
+        $profile = $this->policies->resolve($before->profile, Value::map($this->config->get('form-shield')));
+        $findings = $before->findings;
+        $this->runDeferred($submission, $profile, $findings, $this->hasEnforcedHard($findings));
+        $threshold = $profile->threshold();
+        $quarantine = $this->hasEnforcedHard($findings) || $this->score($findings) >= $threshold;
+
+        return Verdict::make(
+            $quarantine ? Action::Quarantine : Action::Allow,
+            $before->actor,
+            $findings,
+            $before->profile,
+            campaign: $before->campaign,
+            threat: $before->threat,
+            threshold: $threshold,
+        );
+    }
+
+    /**
+     * Deferred signals run after the soft ones, and only while the score is
+     * still under the threshold.
+     *
+     * @param  list<Finding>  $findings
+     */
+    private function runDeferred(Submission $submission, Policy $profile, array &$findings, bool $hard): void
+    {
+        $threshold = $profile->threshold();
+
         foreach ($this->signals->deferred() as $name => $signal) {
             if ($hard || $this->score($findings) >= $threshold) {
                 break;
@@ -170,10 +223,36 @@ final class Inspector implements InspectorContract
                 $this->evaluate($name, $signal, $submission, $profile, $findings);
             }
         }
+    }
 
-        $action = $hard || $this->score($findings) >= $threshold ? Action::Quarantine : Action::Allow;
+    /** @return list<string> The deferred signals that would run for this policy. */
+    private function pendingDeferred(Policy $profile): array
+    {
+        return array_values(array_filter(
+            array_keys($this->signals->deferred()),
+            static fn (string $name): bool => $profile->runsSignal($name),
+        ));
+    }
 
-        return Verdict::make($action, $actor, $findings, $profile->name, threshold: $threshold);
+    /**
+     * The distinct email domains in the submission: all a queued re-score needs
+     * to remember, so the job never holds the raw input.
+     *
+     * @return list<string>
+     */
+    private function domains(Submission $submission, Policy $profile): array
+    {
+        $domains = [];
+
+        foreach ($profile->emails($submission) as $email) {
+            $domain = EmailDomain::of($email);
+
+            if ($domain !== null) {
+                $domains[$domain] = true;
+            }
+        }
+
+        return array_map(strval(...), array_keys($domains));
     }
 
     /** @param list<Finding> $findings */

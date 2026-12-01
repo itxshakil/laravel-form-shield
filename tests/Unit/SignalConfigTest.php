@@ -29,7 +29,7 @@ final class SignalConfigTest extends TestCase
             ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => []],
             $config['signals']['no_js'],
         );
-        self::assertSame(['Latin'], $config['signals']['foreign_script']['options']['scripts']);
+        self::assertSame([], $config['signals']['foreign_script']['options']['scripts']);
         self::assertSame(5, $config['signals']['busy_network']['options']['after']);
         self::assertFalse($config['signals']['excessive_links']['enabled']);
     }

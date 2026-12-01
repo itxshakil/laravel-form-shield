@@ -152,13 +152,16 @@ return [
 
         // Runs checkdnsrr() on the email domain. It's the only check that
         // touches the network, so it runs last and only while the verdict is
-        // still open. Turn it off in CI.
+        // still open. With `store.auto` on it runs in a queued re-score of the
+        // stored row, after the response; without a stored row it runs inline.
+        // Turn it off in CI.
         'no_mx' => ['enabled' => (bool) env('FORM_SHIELD_DNS_CHECK', true), 'weight' => 2, 'mode' => 'enforce', 'options' => []],
 
-        // Scripts real visitors write in. A message whose letters are mostly
-        // in other scripts fires. Use PCRE script names (Latin, Cyrillic,
-        // Arabic, Han, Devanagari...). Disable the signal to turn it off.
-        'foreign_script' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => ['scripts' => ['Latin']]],
+        // Off until you name the scripts your visitors write in: a message
+        // whose letters are mostly in other scripts then fires. Use PCRE script
+        // names (Latin, Cyrillic, Arabic, Han, Devanagari...) and set `enabled`
+        // to true. A published 1.x `allowed_scripts` still turns it on.
+        'foreign_script' => ['enabled' => false, 'weight' => 2, 'mode' => 'enforce', 'options' => ['scripts' => []]],
 
         'no_user_agent' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => []],
         'url_in_name' => ['enabled' => true, 'weight' => 3, 'mode' => 'enforce', 'options' => []],

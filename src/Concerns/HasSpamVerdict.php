@@ -12,6 +12,7 @@ use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SpamSource;
 use Itxshakil\FormShield\Events\SubmissionReviewed;
+use Itxshakil\FormShield\Jobs\RescoreSubmission;
 use Itxshakil\FormShield\Verdict;
 
 /**
@@ -46,6 +47,21 @@ use Itxshakil\FormShield\Verdict;
  */
 trait HasSpamVerdict
 {
+    /** @var array{policy: string, domains: list<string>}|null A re-score to queue once the model is saved. */
+    private ?array $pendingRescore = null;
+
+    public static function bootHasSpamVerdict(): void
+    {
+        static::saved(static function (self $model): void {
+            $pending = $model->pendingRescore;
+            $model->pendingRescore = null;
+
+            if ($pending !== null) {
+                RescoreSubmission::dispatch($model, $pending['policy'], $pending['domains']);
+            }
+        });
+    }
+
     public function initializeHasSpamVerdict(): void
     {
         $this->mergeCasts([
@@ -82,6 +98,12 @@ trait HasSpamVerdict
     public function applyVerdict(Verdict $verdict): static
     {
         $this->forceFill($verdict->toAttributes());
+
+        // The deferred (networked) signals still wait for a queued re-score;
+        // it is dispatched when the model is saved.
+        $this->pendingRescore = $verdict->deferredDomains === null
+            ? null
+            : ['policy' => $verdict->profile, 'domains' => $verdict->deferredDomains];
 
         // Apps that haven't run the 2.0 upgrade migration keep saving: the new
         // columns are only written once the table has them.

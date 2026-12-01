@@ -23,7 +23,7 @@ Each one adds its weight when it fires. Default threshold: **4**. The names are 
 | `duplicate` | 3 | The same email + message pair (or the same 20+ character message with no email) was seen within `duplicate_window_seconds`. | Double submit after a slow response. |
 | `disposable_email` | 2 | The email domain, or a parent domain, is on the disposable list. | Privacy-minded people. |
 | `no_mx` | 2 | The email domain has neither an MX nor an A record. *Deferred.* | Typo in the domain. |
-| `foreign_script` | 2 | Under half the message's letters (10+ letters) are in `signals.foreign_script.options.scripts`. | A real customer writing in their own language. |
+| `foreign_script` | 2 | Off by default. Under half the message's letters (10+ letters) are in `signals.foreign_script.options.scripts`. | A real customer writing in their own language. |
 | `no_user_agent` | 2 | The request has no User-Agent header. | Rare: some API clients. |
 | `url_in_name` | 3 | The name field contains `http(s)://` or `www.`. | Almost none. |
 | `gibberish` | 2 | A word of 8+ ASCII letters in the name or message has a 6+ consonant cluster, or flips case 4+ times (`xKqLmPzRw`). | Some non-English names; product codes. |
@@ -39,6 +39,8 @@ Each one adds its weight when it fires. Default threshold: **4**. The names are 
 
 `no_mx` makes a DNS query, and PHP's resolver has no timeout, so it runs after every other soft signal, and only while the score is still under the threshold. Results are cached per domain for a day.
 A domain that isn't a valid hostname, including an internationalised one, is never looked up, and neither `no_mx` nor `disposable_email` fires on it. Make your own slow signals deferred by implementing `DeferredSignal`.
+
+With `store.auto` on, deferred signals do not run during the request. The inspector returns the verdict without them, stores the row, and queues a `RescoreSubmission` job that runs them on the stored record, saves the result, and fires `SubmissionRescored($record, $before, $after)`. A re-score can move a clean record into quarantine. The job keeps only the record, the policy name and the email domains, never the raw input. Without a stored record they run inline during inspection, as in 1.x. The same job is queued when a verdict with pending deferred signals reaches `FormShield::record()`, `createWithVerdict()`, or `applyVerdict()` followed by `save()`.
 
 ## Input aliases
 

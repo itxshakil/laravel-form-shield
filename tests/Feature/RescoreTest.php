@@ -1,0 +1,194 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\Tests\Feature;
+
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
+use Itxshakil\FormShield\Enums\Action;
+use Itxshakil\FormShield\Events\SubmissionRescored;
+use Itxshakil\FormShield\Facades\FormShield;
+use Itxshakil\FormShield\Jobs\RescoreSubmission;
+use Itxshakil\FormShield\Models\ShieldSubmission;
+use Itxshakil\FormShield\Submission;
+use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
+use Itxshakil\FormShield\Tests\Fixtures\Inquiry;
+use Itxshakil\FormShield\Tests\TestCase;
+use PHPUnit\Framework\Attributes\Test;
+
+final class RescoreTest extends TestCase
+{
+    use CreatesTables;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->createTables();
+        (require __DIR__.'/../../database/migrations/create_form_shield_submissions_table.php.stub')->up();
+    }
+
+    private function submit(array $overrides = []): Submission
+    {
+        return Submission::fromArray($this->humanPayload($overrides), '198.51.100.7', 'Mozilla/5.0');
+    }
+
+    #[Test]
+    public function no_mx_runs_after_the_response(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        $this->mx->deadDomains = ['nowhere.test'];
+
+        $verdict = FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+
+        self::assertSame([], $this->mx->lookups);
+        self::assertTrue($verdict->passes());
+        Queue::assertPushed(RescoreSubmission::class, static fn (RescoreSubmission $job): bool => $job->record instanceof ShieldSubmission
+            && $job->policy === 'default'
+            && $job->domains === ['nowhere.test']);
+    }
+
+    #[Test]
+    public function without_a_record_deferred_signals_run_inline(): void
+    {
+        Queue::fake();
+        $this->mx->deadDomains = ['nowhere.test'];
+
+        $verdict = FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+
+        self::assertSame(['no_mx' => 2], $verdict->signals);
+        Queue::assertNothingPushed();
+    }
+
+    #[Test]
+    public function the_job_does_not_keep_the_raw_input(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+
+        FormShield::inspect($this->submit(['email' => 'secret.person@nowhere.test', 'message' => 'a private message body here']));
+
+        Queue::assertPushed(RescoreSubmission::class, static function (RescoreSubmission $job): bool {
+            $serialised = serialize($job);
+
+            return ! str_contains($serialised, 'secret.person') && ! str_contains($serialised, 'private message');
+        });
+    }
+
+    #[Test]
+    public function nothing_is_queued_when_the_verdict_is_already_decided(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+
+        FormShield::inspect($this->submit(['form_reference' => 'bot', '_fs_js' => '']));
+
+        Queue::assertNothingPushed();
+    }
+
+    #[Test]
+    public function a_rescore_can_quarantine_a_clean_record(): void
+    {
+        config()->set('queue.default', 'sync');
+        config()->set('form-shield.store.auto', true);
+        config()->set('form-shield.threshold', 2);
+        $this->mx->deadDomains = ['nowhere.test'];
+        Event::fake([SubmissionRescored::class]);
+
+        $verdict = FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+
+        self::assertTrue($verdict->passes());
+        $row = ShieldSubmission::query()->firstOrFail();
+        self::assertTrue($row->is_spam);
+        self::assertSame('quarantine', $row->spam_action);
+        self::assertSame(['no_mx' => 2], $row->spam_signals);
+        self::assertSame('score', $row->spam_reason);
+
+        Event::assertDispatched(SubmissionRescored::class, static fn (SubmissionRescored $e): bool => $e->record->is($row)
+            && $e->before->action === Action::Allow
+            && $e->after->action === Action::Quarantine
+            && $e->after->signals === ['no_mx' => 2]);
+    }
+
+    #[Test]
+    public function a_rescore_that_finds_nothing_leaves_the_record_clean(): void
+    {
+        config()->set('queue.default', 'sync');
+        config()->set('form-shield.store.auto', true);
+
+        FormShield::inspect($this->submit());
+
+        $row = ShieldSubmission::query()->firstOrFail();
+        self::assertFalse($row->is_spam);
+        self::assertSame(['example.com'], $this->mx->lookups);
+    }
+
+    #[Test]
+    public function the_rescore_event_respects_the_events_switch(): void
+    {
+        config()->set('queue.default', 'sync');
+        config()->set('form-shield.store.auto', true);
+        config()->set('form-shield.events', false);
+        Event::fake([SubmissionRescored::class]);
+
+        FormShield::inspect($this->submit());
+
+        Event::assertNotDispatched(SubmissionRescored::class);
+    }
+
+    #[Test]
+    public function an_explicit_record_dispatches_the_rescore(): void
+    {
+        Queue::fake();
+        $verdict = FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+        Queue::assertNothingPushed();
+
+        config()->set('form-shield.store.auto', true);
+        $verdict = FormShield::inspect($this->submit(['email' => 'a@nowhere.test', 'name' => 'John Roe']));
+        Queue::assertPushed(RescoreSubmission::class, 1);
+
+        $other = FormShield::record($this->submit(), $verdict);
+        Queue::assertPushed(RescoreSubmission::class, 2);
+        self::assertInstanceOf(ShieldSubmission::class, $other);
+    }
+
+    #[Test]
+    public function create_with_verdict_dispatches_the_rescore_for_the_app_model(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+
+        $verdict = FormShield::inspect($this->submit());
+        $inquiry = Inquiry::createWithVerdict(['email' => 'jane@example.com'], $verdict);
+
+        Queue::assertPushed(RescoreSubmission::class, static fn (RescoreSubmission $job): bool => $job->record instanceof Inquiry && $job->record->is($inquiry));
+
+        $inquiry->save();
+        Queue::assertPushed(RescoreSubmission::class, 2);
+    }
+
+    #[Test]
+    public function foreign_script_is_off_by_default(): void
+    {
+        $config = require __DIR__.'/../../config/form-shield.php';
+
+        self::assertFalse($config['signals']['foreign_script']['enabled']);
+        self::assertSame([], $config['signals']['foreign_script']['options']['scripts']);
+
+        $verdict = FormShield::inspect($this->submit(['message' => 'Привет, купите наши услуги продвижения сайта прямо сейчас']));
+
+        self::assertArrayNotHasKey('foreign_script', $verdict->signals);
+    }
+
+    #[Test]
+    public function a_published_allowed_scripts_still_turns_foreign_script_on(): void
+    {
+        config()->set('form-shield.allowed_scripts', ['Latin']);
+
+        $verdict = FormShield::inspect($this->submit(['message' => 'Привет, купите наши услуги продвижения сайта прямо сейчас']));
+
+        self::assertArrayHasKey('foreign_script', $verdict->signals);
+    }
+}

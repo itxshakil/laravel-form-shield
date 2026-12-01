@@ -23,6 +23,7 @@ final class Submission
         private readonly ?string $ip = null,
         private readonly ?string $userAgent = null,
         private readonly bool $attemptCounted = false,
+        private readonly bool $deferredQueued = false,
     ) {}
 
     public static function fromRequest(Request $request): self
@@ -107,7 +108,21 @@ final class Submission
      */
     public function withAttemptCounted(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, true);
+        return new self($this->data, $this->ip, $this->userAgent, true, $this->deferredQueued);
+    }
+
+    /**
+     * A copy marked as one whose deferred (networked) signals a queued
+     * re-score will run, so the inspector leaves them out of this pass.
+     */
+    public function withDeferredQueued(): self
+    {
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, true);
+    }
+
+    public function deferredQueued(): bool
+    {
+        return $this->deferredQueued;
     }
 
     public function attemptCounted(): bool
