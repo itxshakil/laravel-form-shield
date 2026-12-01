@@ -35,7 +35,15 @@ abstract class SiteverifyDriver implements ChallengeDriver
 
     abstract protected function endpoint(): string;
 
-    abstract protected function request(string $solution): Response;
+    /** Posts the token as a form, with the secret and the visitor's address, as Turnstile and hCaptcha expect. */
+    protected function request(string $solution): Response
+    {
+        return $this->http()->asForm()->post($this->endpoint(), array_filter([
+            'secret' => $this->secret(),
+            'response' => $solution,
+            'remoteip' => $this->remoteIp(),
+        ]));
+    }
 
     public function issue(string $parkedId): Challenge
     {
