@@ -24,7 +24,8 @@ use RuntimeException;
  * Laravel's SerializableClosure, or a serialised job. The MAC covers the type
  * and the payload, keyed from FORM_SHIELD_HASH_KEY (see Hasher::mac()), and is
  * checked before anything is unserialised: a column written by anything but
- * this class, a mass assignment say, is reported and skipped, never run.
+ * this class, a mass assignment say, is reported and never run, and the
+ * entry stays held.
  *
  * @internal
  */
@@ -77,7 +78,7 @@ final class HeldActions
     /**
      * Run one stored action: a closure is called, a job is dispatched.
      * Returns false for an entry whose signature doesn't verify: it is
-     * reported and skipped. An action that throws is left to the caller.
+     * reported and not run. An action that throws is left to the caller.
      *
      * @param  array<mixed>  $entry
      */

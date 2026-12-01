@@ -194,7 +194,9 @@ final class HeldActionsTest extends TestCase
         Bus::assertNotDispatched(HeldJob::class);
         self::assertCount(1, $reported);
         self::assertStringContainsString('signature', $reported[0]);
-        self::assertNull($record->fresh()->spam_held);
+        // Kept, unrun, for someone to look at: never dropped without a trace.
+        self::assertCount(1, $record->fresh()->spam_held);
+        self::assertSame(serialize(new HeldJob('forged')), $record->fresh()->spam_held[0]['payload']);
     }
 
     #[Test]
@@ -213,6 +215,24 @@ final class HeldActionsTest extends TestCase
 
         Bus::assertNotDispatched(HeldJob::class);
         self::assertCount(1, $reported);
+        self::assertCount(1, $record->fresh()->spam_held);
+    }
+
+    #[Test]
+    public function a_tampered_entry_stays_held_while_the_good_ones_run(): void
+    {
+        Bus::fake();
+        $record = Inquiry::createWithVerdict([], $this->verdict(Action::Quarantine)->unlessSpam(new HeldJob('first'))->unlessSpam(new HeldJob('second')));
+        $held = $record->fresh()->spam_held;
+        $held[0]['payload'] = serialize(new HeldJob('forged'));
+        DB::table('inquiries')->where('id', $record->getKey())->update(['spam_held' => json_encode($held)]);
+        $this->app->make(\Illuminate\Contracts\Debug\ExceptionHandler::class)->reportable(static fn (RuntimeException $e) => false);
+
+        $record->fresh()->markAsHam();
+
+        Bus::assertDispatched(HeldJob::class, static fn (HeldJob $job): bool => $job->label === 'second');
+        Bus::assertNotDispatched(HeldJob::class, static fn (HeldJob $job): bool => $job->label !== 'second');
+        self::assertCount(1, $record->fresh()->spam_held);
     }
 
     #[Test]

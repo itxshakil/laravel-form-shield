@@ -232,27 +232,34 @@ trait HasSpamVerdict
 
     /**
      * Run the released actions in order. A failed action stays held with the
-     * ones after it, and the error is reported; one that fails its signature
-     * check is reported and dropped.
+     * ones after it, and the error is reported. One that fails its signature
+     * check is reported, never run, and stays held for someone to look at.
      *
      * @param  list<array<mixed>>  $held
      */
     private function releaseHeld(array $held): void
     {
         $released = 0;
+        $kept = [];
 
         foreach ($held as $index => $entry) {
             try {
                 if (HeldActions::run($entry)) {
                     $released++;
+                } else {
+                    $kept[] = $entry;
                 }
             } catch (Throwable $e) {
                 report($e);
 
-                $this->forceFill(['spam_held' => array_slice($held, $index)])->save();
+                $kept = [...$kept, ...array_slice($held, $index)];
 
                 break;
             }
+        }
+
+        if ($kept !== []) {
+            $this->forceFill(['spam_held' => $kept])->save();
         }
 
         if ($released > 0 && config('form-shield.events', true)) {

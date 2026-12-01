@@ -46,7 +46,8 @@ $verdict = $verdict->unlessSpam(new SendWelcomeEmail($inquiry->email));   // a S
 Held actions live in the `spam_held` column, a JSON list of `{type, payload, mac}`.
 Closures are serialised with Laravel's `SerializableClosure`, jobs with `serialize()`.
 Each entry is signed with a key derived from `FORM_SHIELD_HASH_KEY`, and the signature is checked before anything is unserialised.
-An entry that fails the check, because something other than Form Shield wrote the column (a mass assignment, a hand edit), is reported and skipped, never run.
+An entry that fails the check, because something other than Form Shield wrote the column (a mass assignment, a hand edit), is reported and never run.
+It stays in `spam_held` after the release, so you can see what was written there.
 Without `FORM_SHIELD_HASH_KEY`, the key is derived from `APP_KEY`, so release or discard the held rows before you rotate it.
 
 Keep what a closure captures small, and use `static` closures that take ids rather than models.
