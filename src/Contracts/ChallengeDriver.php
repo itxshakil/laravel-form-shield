@@ -14,6 +14,10 @@ interface ChallengeDriver
     /** Whether the solution is valid for this parked submission. A valid solution is spent. */
     public function verify(string $parkedId, string $solution): bool;
 
-    /** The Blade view that renders this challenge for the visitor. */
+    /**
+     * The Blade view that renders this challenge for the visitor.
+     *
+     * @return view-string
+     */
     public function view(): string;
 }

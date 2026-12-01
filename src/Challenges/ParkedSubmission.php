@@ -1,0 +1,218 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\Challenges;
+
+use Illuminate\Contracts\Cache\Factory as CacheFactory;
+use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Contracts\Config\Repository as Config;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Contracts\Encryption\Encrypter;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
+use Itxshakil\FormShield\FormShield;
+use Itxshakil\FormShield\Support\CacheKey;
+use Itxshakil\FormShield\Support\Value;
+
+/**
+ * A challenged submission, held while the visitor solves the challenge.
+ *
+ * It is stored encrypted in the cache for `challenge.park_seconds`, and taken
+ * out exactly once to be replayed. Uploaded files can't be held, so a parked
+ * upload only remembers that it had files: the visitor submits it again.
+ *
+ * @internal
+ */
+final readonly class ParkedSubmission
+{
+    /** The request headers kept for the replay. Nothing that authenticates. */
+    public const HEADERS = ['Accept', 'Content-Type', 'X-Inertia', 'X-Livewire', 'Accept-Language', 'User-Agent', 'Referer'];
+
+    /**
+     * @param  array<array-key, mixed>  $input  Without the shield fields and files.
+     * @param  array<string, string>  $headers
+     */
+    public function __construct(
+        public string $id,
+        public string $method,
+        public string $url,
+        public ?string $routeName,
+        public array $input,
+        public array $headers,
+        public ?string $sessionId,
+        public string $policy,
+        public bool $filesPresent,
+    ) {}
+
+    /** Park the request and return its id. */
+    public static function park(Request $request, string $policy): string
+    {
+        $id = Str::random(40);
+        $headers = [];
+
+        foreach (self::HEADERS as $name) {
+            $value = $request->headers->get($name);
+
+            // Livewire sends X-Livewire with an empty value: keep presence too.
+            if (is_string($value)) {
+                $headers[$name] = $value;
+            }
+        }
+
+        $route = $request->route();
+        // A Livewire component re-runs its own action from its own state, so
+        // its update payload (the component snapshot) isn't worth holding.
+        $livewire = isset($headers['X-Livewire']);
+
+        $payload = [
+            'method' => $request->getRealMethod(),
+            'url' => $request->fullUrl(),
+            'route' => $route instanceof Route ? $route->getName() : null,
+            // The body only: a query string travels in the URL. Files are never in it.
+            'input' => $livewire ? [] : Arr::except(
+                $request->isJson() ? $request->json()->all() : $request->request->all(),
+                array_values(app(FormShield::class)->fieldNames()),
+            ),
+            'headers' => $headers,
+            'session' => $request->hasSession() ? $request->session()->getId() : null,
+            'policy' => $policy,
+            'files_present' => $request->allFiles() !== [],
+        ];
+
+        self::cache()->put(self::key($id), app(Encrypter::class)->encrypt($payload), self::ttl());
+
+        return $id;
+    }
+
+    /** The parked submission, left in place. */
+    public static function find(string $id): ?self
+    {
+        return self::decode($id, self::cache()->get(self::key($id)));
+    }
+
+    /** The parked submission, removed so it can be replayed only once. */
+    public static function pull(string $id): ?self
+    {
+        return self::decode($id, self::cache()->pull(self::key($id)));
+    }
+
+    /** Whether it came from a Livewire component, which re-runs its own action instead of being replayed. */
+    public function isLivewire(): bool
+    {
+        return isset($this->headers['X-Livewire']);
+    }
+
+    /** Whether the client sent JSON, so the replay must carry a JSON body. */
+    public function isJson(): bool
+    {
+        return Str::contains($this->headers['Content-Type'] ?? '', ['/json', '+json']);
+    }
+
+    /**
+     * The original request, rebuilt for the HTTP kernel.
+     *
+     * It travels with the live request's client details (address, cookies,
+     * CSRF headers), so the route's own middleware sees the same visitor:
+     * the session, the CSRF check and the rate caps apply as they would have.
+     */
+    public function toRequest(Request $live, string $solvedHeader): Request
+    {
+        $server = array_filter(
+            $live->server->all(),
+            static fn (string $key): bool => ! str_starts_with($key, 'HTTP_') && $key !== 'CONTENT_TYPE' && $key !== 'CONTENT_LENGTH',
+            ARRAY_FILTER_USE_KEY,
+        );
+
+        foreach ($this->headers as $name => $value) {
+            $server[$name === 'Content-Type' ? 'CONTENT_TYPE' : 'HTTP_'.strtoupper(str_replace('-', '_', $name))] = $value;
+        }
+
+        foreach (['X-CSRF-TOKEN', 'X-XSRF-TOKEN'] as $name) {
+            $value = $live->headers->get($name);
+
+            if (is_string($value) && $value !== '') {
+                $server['HTTP_'.str_replace('-', '_', $name)] = $value;
+            }
+        }
+
+        $server['HTTP_'.strtoupper(str_replace('-', '_', $solvedHeader))] = $this->id;
+
+        $json = $this->isJson();
+
+        return Request::create(
+            $this->url,
+            $this->method,
+            $json ? [] : $this->input,
+            $live->cookies->all(),
+            [],
+            $server,
+            $json ? (string) json_encode($this->input) : null,
+        );
+    }
+
+    /** The page the visitor came from, for a "back to the form" link. Only same-host http(s) URLs. */
+    public function referer(Request $live): ?string
+    {
+        $referer = $this->headers['Referer'] ?? '';
+        $scheme = parse_url($referer, PHP_URL_SCHEME);
+
+        return in_array($scheme, ['http', 'https'], true) && parse_url($referer, PHP_URL_HOST) === $live->getHost() ? $referer : null;
+    }
+
+    private static function decode(string $id, mixed $stored): ?self
+    {
+        if (! is_string($stored)) {
+            return null;
+        }
+
+        try {
+            $data = Value::map(app(Encrypter::class)->decrypt($stored));
+        } catch (DecryptException) {
+            // Written under a key that has since rotated: it can't be replayed.
+            return null;
+        }
+
+        $headers = [];
+
+        foreach (Value::map($data['headers'] ?? null) as $name => $value) {
+            if (is_string($value)) {
+                $headers[(string) $name] = $value;
+            }
+        }
+
+        $route = Value::string($data['route'] ?? null);
+        $session = Value::string($data['session'] ?? null);
+
+        return new self(
+            $id,
+            Value::string($data['method'] ?? null, 'POST'),
+            Value::string($data['url'] ?? null),
+            $route === '' ? null : $route,
+            Value::map($data['input'] ?? null),
+            $headers,
+            $session === '' ? null : $session,
+            Value::string($data['policy'] ?? null, 'default'),
+            ($data['files_present'] ?? false) === true,
+        );
+    }
+
+    private static function key(string $id): string
+    {
+        return CacheKey::make('parked', hash('sha256', $id));
+    }
+
+    private static function ttl(): int
+    {
+        return max(1, Value::int(app(Config::class)->get('form-shield.challenge.park_seconds'), 600));
+    }
+
+    private static function cache(): Cache
+    {
+        $store = Value::string(app(Config::class)->get('form-shield.cache_store'));
+
+        return app(CacheFactory::class)->store($store === '' ? null : $store);
+    }
+}

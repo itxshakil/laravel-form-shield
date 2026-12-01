@@ -15,11 +15,13 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
+use Itxshakil\FormShield\Challenges\ProofOfWork;
 use Itxshakil\FormShield\Console\ColumnsCommand;
 use Itxshakil\FormShield\Console\DigestCommand;
 use Itxshakil\FormShield\Console\DoctorCommand;
 use Itxshakil\FormShield\Console\InstallCommand;
 use Itxshakil\FormShield\Console\ReportCommand;
+use Itxshakil\FormShield\Contracts\ChallengeDriver;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\MxResolver;
 use Itxshakil\FormShield\Contracts\Recorder;
@@ -28,6 +30,7 @@ use Itxshakil\FormShield\Database\SpamColumns;
 use Itxshakil\FormShield\Dns\NativeMxResolver;
 use Itxshakil\FormShield\Enums\BuiltInSignal;
 use Itxshakil\FormShield\Exemptions\KnownSenderExemption;
+use Itxshakil\FormShield\Http\Controllers\ChallengeController;
 use Itxshakil\FormShield\Http\Controllers\FieldsController;
 use Itxshakil\FormShield\Http\Middleware\InspectSubmission;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
@@ -47,6 +50,7 @@ final class FormShieldServiceProvider extends ServiceProvider
         $this->app->bindIf(SenderExemption::class, KnownSenderExemption::class);
         $this->app->bindIf(InspectorContract::class, Inspector::class);
         $this->app->bindIf(Recorder::class, SubmissionRecorder::class);
+        $this->app->bindIf(ChallengeDriver::class, ProofOfWork::class);
 
         $this->app->singleton(SignalRegistry::class, function (Application $app): SignalRegistry {
             $registry = new SignalRegistry($app);
@@ -83,6 +87,10 @@ final class FormShieldServiceProvider extends ServiceProvider
 
         if ($this->app->make('config')->get('form-shield.route.enabled')) {
             $this->registerRoute();
+        }
+
+        if (Value::bool($this->app->make('config')->get('form-shield.challenge.enabled'), true)) {
+            $this->registerChallengeRoute();
         }
 
         if ($this->app->runningInConsole()) {
@@ -229,5 +237,14 @@ final class FormShieldServiceProvider extends ServiceProvider
         Route::name(Value::string($config->get('form-shield.route.name'), 'form-shield.fields'))
             ->middleware(Value::strings($config->get('form-shield.route.middleware')))
             ->get(Value::string($config->get('form-shield.route.uri'), 'form-shield/fields'), FieldsController::class);
+    }
+
+    /** Where a solved challenge is posted. Deliberately not in the `web` group: see ChallengeController. */
+    private function registerChallengeRoute(): void
+    {
+        Route::name('form-shield.challenge')
+            ->middleware(Value::strings($this->app->make('config')->get('form-shield.challenge.middleware')))
+            ->post('form-shield/challenge/{parkedId}', ChallengeController::class)
+            ->where('parkedId', '[A-Za-z0-9]{40}');
     }
 }

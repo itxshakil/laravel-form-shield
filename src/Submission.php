@@ -24,6 +24,7 @@ final class Submission
         private readonly ?string $userAgent = null,
         private readonly bool $attemptCounted = false,
         private readonly bool $deferredQueued = false,
+        private readonly bool $challengeSolved = false,
     ) {}
 
     public static function fromRequest(Request $request): self
@@ -108,7 +109,7 @@ final class Submission
      */
     public function withAttemptCounted(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, true, $this->deferredQueued);
+        return new self($this->data, $this->ip, $this->userAgent, true, $this->deferredQueued, $this->challengeSolved);
     }
 
     /**
@@ -117,7 +118,25 @@ final class Submission
      */
     public function withDeferredQueued(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, true);
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, true, $this->challengeSolved);
+    }
+
+    /**
+     * A copy marked as the replay or resubmission of a challenge the sender
+     * solved. The inspector treats its sender as human, skips the token
+     * checks the first pass already made, and allows it unless a hard
+     * finding fires.
+     *
+     * @internal Set by FormShield after consuming a single-use solved marker.
+     */
+    public function withChallengeSolved(): self
+    {
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->deferredQueued, true);
+    }
+
+    public function challengeSolved(): bool
+    {
+        return $this->challengeSolved;
     }
 
     public function deferredQueued(): bool

@@ -104,6 +104,21 @@ const names = fieldNamesFrom(formShield);
 
 Nothing changes: `FormShield::inspect($request, 'contact')` or the `form-shield:contact` middleware.
 
+## Challenges
+
+With a challenge band in the policy, a grey-zone JSON or Inertia submission gets a `409`:
+
+```json
+{"form_shield": {"challenge": {"parkedId": "...", "payload": {...}, "url": "https://example.com/form-shield/challenge/...", "driver": "pow", "expiresAt": 1798000000}}}
+```
+
+Solve it with `solve()` from `@itxshakil/form-shield/challenge.js`, and post `{"solution": "..."}` to `url` with the same CSRF header your form used.
+The response is your route's own response to the original submission, which the server replays.
+With Inertia, handle the `409` in `router.on('invalid', ...)`.
+
+When the submission had files, they couldn't be held: the endpoint answers `{"form_shield": {"solved": true, "resubmit": true, "parkedId": "..."}}`.
+Submit the form again with the header `X-Form-Shield-Solved: <parkedId>`, and it passes once.
+
 ## Embedded booking or lead widgets
 
 Widgets on other sites usually can't use CSRF, which makes the shield their main protection:

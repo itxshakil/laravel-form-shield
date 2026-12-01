@@ -40,6 +40,39 @@ Three things follow:
 
 Content rules ([`NoSpamContent`](signals.md#content-rules)) are the exception. Too many links or a blocked phrase is something a real person can fix, so those return a visible validation error.
 
+## Challenges in the grey zone
+
+A policy with a challenge band (`FormShield::policy('contact')->challengeAbove(3)->quarantineAbove(6)`) answers a submission that scores inside the band with a challenge instead of a quarantine.
+The package parks the submission, encrypted in the cache for `challenge.park_seconds` (600 by default), and answers it:
+
+- an HTML request gets a short "Checking your browser…" page that solves a proof-of-work challenge and posts it back,
+- a JSON or Inertia request gets a `409` with `{"form_shield": {"challenge": {"driver", "parkedId", "payload", "url", "expiresAt"}}}`,
+- a Livewire component dispatches the `form-shield:challenge` browser event, which the shield script handles.
+
+Once the solution is posted to `POST form-shield/challenge/{parkedId}`, the parked submission is replayed to your route, once.
+The replay counts as `human` and is allowed unless a hard signal fires, so nobody types anything twice.
+
+The middleware swaps in the challenge after your controller ran, because the verdict is only known once you ask for it.
+So behind a policy with a challenge band, act only when `$verdict->passes()`, never on `! $verdict->isSpam`.
+A controller that inspects without the middleware asks for the response itself, before any side effect:
+
+```php
+$verdict = FormShield::inspect($request, 'contact');
+
+if ($response = FormShield::respond($verdict, $request)) {
+    return $response; // a challenge, or a 429 when rate limited
+}
+
+if ($verdict->passes()) {
+    // send the email, push to the CRM...
+}
+```
+
+`respond()` returns null for allow, expired, quarantine and ban, so a bot that was caught still gets your normal success page.
+
+Uploaded files can't be parked.
+After the challenge, a visitor with an upload is asked to submit the form again, and that next submission from their session passes once.
+
 ## Why "expired" isn't spam
 
 Forms sit open in background tabs for hours, and embedded booking forms can sit open for days. A form past `max_age_seconds` is far more likely to be a real person than a bot, so it gets its own verdict state (`$verdict->isExpired`). Ask the visitor to resubmit; don't drop the message.

@@ -11,6 +11,7 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Itxshakil\FormShield\Challenges\SolvedChallenges;
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\Recorder;
@@ -18,6 +19,7 @@ use Itxshakil\FormShield\Contracts\Signal;
 use Itxshakil\FormShield\Events\SubmissionInspected;
 use Itxshakil\FormShield\Events\SubmissionQuarantined;
 use Itxshakil\FormShield\Events\SubmissionThrottled;
+use Itxshakil\FormShield\Http\Responder;
 use Itxshakil\FormShield\Jobs\RescoreSubmission;
 use Itxshakil\FormShield\Models\ShieldSubmission;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
@@ -25,6 +27,7 @@ use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Testing\FormShieldFake;
 use Itxshakil\FormShield\Tokens\TokenFailure;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * The package's entry point, behind the FormShield facade.
@@ -38,6 +41,8 @@ final class FormShield
     public const COUNTED_ATTRIBUTE = 'form_shield.counted';
 
     public const RECORD_ATTRIBUTE = 'form_shield.record';
+
+    public const SOLVED_ATTRIBUTE = 'form_shield.solved';
 
     public function __construct(
         private readonly Container $container,
@@ -71,6 +76,12 @@ final class FormShield
 
             if ($request->attributes->get(self::COUNTED_ATTRIBUTE) === true) {
                 $submission = $submission->withAttemptCounted();
+            }
+
+            // The replay of a solved challenge: its first pass was already
+            // counted against the caps, and already had its token checked.
+            if ($this->challengeSolved($request, $profile)) {
+                $submission = $submission->withAttemptCounted()->withChallengeSolved();
             }
         }
 
@@ -157,6 +168,55 @@ final class FormShield
         if ($record !== null && $verdict->deferredDomains !== null) {
             RescoreSubmission::dispatch($record, $verdict->profile, $verdict->deferredDomains);
         }
+    }
+
+    /**
+     * The response the package has for a verdict, or null when your app
+     * answers it.
+     *
+     *  - Challenge: the submission is parked and the visitor gets a challenge,
+     *    an HTML page, a 409 `{"form_shield": {"challenge": {...}}}` for JSON
+     *    and Inertia, or null on a Livewire request, where the WithFormShield
+     *    trait dispatches the browser event. Once solved, the parked
+     *    submission is replayed to your route and passes.
+     *  - RateLimited: a 429 with Retry-After.
+     *  - Allow, Quarantine, Ban and Expired: null. Quarantine and Ban get your
+     *    normal success response, so a bot can't tell it was caught.
+     *
+     * The middleware calls this for you. A controller that inspects without
+     * the middleware calls it itself, before any side effect:
+     *
+     *     $verdict = FormShield::inspect($request, 'contact');
+     *
+     *     if ($response = FormShield::respond($verdict, $request)) {
+     *         return $response;
+     *     }
+     */
+    public function respond(Verdict $verdict, Request $request): ?Response
+    {
+        return $this->container->make(Responder::class)->respond($verdict, $request);
+    }
+
+    /**
+     * Whether this request replays, or resubmits, a challenge its sender
+     * solved for the policy. The single-use pass is spent on the first call;
+     * later calls for the same request return the same answer.
+     */
+    public function challengeSolved(Request $request, string $profile, ?string $parkedId = null): bool
+    {
+        $known = $request->attributes->get(self::SOLVED_ATTRIBUTE);
+
+        if (is_bool($known)) {
+            return $known;
+        }
+
+        $parkedId ??= $request->headers->get(SolvedChallenges::HEADER);
+        $sessionId = $request->hasSession() ? $request->session()->getId() : null;
+        $solved = $this->container->make(SolvedChallenges::class)->consume($parkedId, $profile, $sessionId);
+
+        $request->attributes->set(self::SOLVED_ATTRIBUTE, $solved);
+
+        return $solved;
     }
 
     /** The log row written for this request, if any. */

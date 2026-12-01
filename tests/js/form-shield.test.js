@@ -352,3 +352,121 @@ test('forms without refresh attributes schedule nothing', () => {
 
     assert.equal(live().length, 0);
 });
+
+// A proof-of-work payload whose answer is `number`, shaped like ProofOfWork::issue().
+function challengePayload(number, maxnumber = 300) {
+    const salt = 'salt' + number + '?expires=9999999999&parked=P';
+
+    return {
+        algorithm: 'SHA-256',
+        challenge: createHash('sha256').update(salt + number).digest('hex'),
+        salt,
+        signature: 'sig',
+        maxnumber,
+    };
+}
+
+const decodeSolution = (solution) => JSON.parse(Buffer.from(solution, 'base64').toString());
+
+test('exposes a solver that matches the PHP verifier', async () => {
+    const window = page('');
+    const payload = challengePayload(42);
+
+    const solution = decodeSolution(await window.FormShield.solve(payload));
+
+    assert.deepEqual(solution, { algorithm: 'SHA-256', challenge: payload.challenge, number: 42, salt: payload.salt, signature: 'sig' });
+    await assert.rejects(window.FormShield.solve({ ...challengePayload(500), maxnumber: 10 }));
+});
+
+test('the challenge page solves and posts the solution with a real form submit', async () => {
+    const payload = challengePayload(7);
+    const attribute = JSON.stringify(payload).replace(/"/g, '&quot;');
+    const dom = new JSDOM(`<!doctype html><body>
+        <form method="POST" action="/form-shield/challenge/P" data-form-shield-challenge="${attribute}">
+            <p data-form-shield-status data-form-shield-failed="Failed">Checking your browser…</p>
+            <progress max="300" data-form-shield-progress></progress>
+            <input type="hidden" name="solution" value="">
+            <p data-form-shield-back hidden><a href="/">Back</a></p>
+        </form></body>`, { runScripts: 'outside-only' });
+    let submitted = null;
+
+    dom.window.HTMLFormElement.prototype.submit = function () { submitted = this.elements.solution.value; };
+    dom.window.eval(script);
+    await flush();
+
+    assert.equal(decodeSolution(submitted).number, 7);
+});
+
+test('the challenge page shows the back link when it cannot solve', async () => {
+    const attribute = JSON.stringify({ ...challengePayload(500), maxnumber: 10 }).replace(/"/g, '&quot;');
+    const dom = new JSDOM(`<!doctype html><body>
+        <form data-form-shield-challenge="${attribute}">
+            <p data-form-shield-status data-form-shield-failed="Failed">Checking</p>
+            <progress max="10" data-form-shield-progress></progress>
+            <input type="hidden" name="solution" value="">
+            <p data-form-shield-back hidden><a href="/">Back</a></p>
+        </form></body>`, { runScripts: 'outside-only' });
+
+    dom.window.HTMLFormElement.prototype.submit = () => assert.fail('must not submit');
+    dom.window.eval(script);
+    await flush();
+
+    assert.equal(dom.window.document.querySelector('[data-form-shield-status]').textContent, 'Failed');
+    assert.equal(dom.window.document.querySelector('[data-form-shield-back]').hidden, false);
+});
+
+function challengeEventPage(respond) {
+    const window = page(`<div wire:id="c1">${form()}</div>`);
+    const requests = [];
+    let resubmits = 0;
+
+    window.fetch = async (url, init) => {
+        requests.push({ url, init });
+
+        return respond();
+    };
+    window.HTMLFormElement.prototype.requestSubmit = function () { resubmits++; };
+
+    // The visitor's first submit, which the server answered with a challenge.
+    const formElement = window.document.querySelector('form');
+    formElement.addEventListener('submit', (e) => e.preventDefault());
+    formElement.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+
+    return { window, requests, resubmits: () => resubmits };
+}
+
+test('a dispatched challenge is solved, posted, and the form submitted again', async () => {
+    const { window, requests, resubmits } = challengeEventPage(() => ({ ok: true, status: 200 }));
+    const payload = challengePayload(3);
+    let solved = null;
+
+    window.addEventListener('form-shield:challenge-solved', (e) => { solved = e.detail.parkedId; });
+    // Livewire 3 dispatches on the component element, with named params as the detail.
+    window.document.querySelector('[wire\\:id]').dispatchEvent(new window.CustomEvent('form-shield:challenge', {
+        bubbles: true,
+        detail: { parkedId: 'P', payload, url: '/form-shield/challenge/P', driver: 'pow' },
+    }));
+    await flush();
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url, '/form-shield/challenge/P');
+    assert.equal(requests[0].init.method, 'POST');
+    assert.equal(requests[0].init.credentials, 'same-origin');
+    assert.equal(decodeSolution(JSON.parse(requests[0].init.body).solution).number, 3);
+    assert.equal(resubmits(), 1);
+    assert.equal(solved, 'P');
+});
+
+test('a rejected challenge announces the failure and does not resubmit', async () => {
+    const { window, resubmits } = challengeEventPage(() => ({ ok: false, status: 422 }));
+    let failed = null;
+
+    window.addEventListener('form-shield:challenge-failed', (e) => { failed = e.detail.parkedId; });
+    window.dispatchEvent(new window.CustomEvent('form-shield:challenge', {
+        detail: [{ parkedId: 'P', payload: challengePayload(3), url: '/form-shield/challenge/P' }],
+    }));
+    await flush();
+
+    assert.equal(failed, 'P');
+    assert.equal(resubmits(), 0);
+});

@@ -19,6 +19,7 @@ trait CreatesTables
 
         Schema::create('inquiries', static function (Blueprint $table): void {
             $table->id();
+            $table->string('name')->nullable();
             $table->string('email')->nullable();
             $table->text('message')->nullable();
             $table->spamColumns();

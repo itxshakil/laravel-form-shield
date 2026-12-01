@@ -57,6 +57,22 @@ Call `inspectFormShield()` **after** `validate()`. If the visitor fixes a mistak
 - The shield script copies the token into the JS marker on first interaction, and fires an `input` event so `wire:model` syncs it.
 - `inspectFormShield()` scores the data you pass (or all public properties when you pass none), with the shield fields merged on top. Form data can't overwrite the shield fields.
 
+## Challenges
+
+With a challenge band in the policy, `inspectFormShield()` returns a verdict with `Action::Challenge` for a grey-zone submission, and dispatches the `form-shield:challenge` browser event with `{parkedId, payload, url, driver, expiresAt}`.
+The shield script solves the challenge, posts it, and submits the form again.
+That second run passes, so do the work only when `$verdict->passes()`:
+
+```php
+$verdict = $this->inspectFormShield('contact');
+
+if (! $verdict->passes()) {
+    return; // quarantined, or a challenge is on its way to the browser
+}
+```
+
+The script announces `form-shield:challenge-solved` and `form-shield:challenge-failed` on `window`, for a spinner or an error message.
+
 ## Form objects
 
 ```php

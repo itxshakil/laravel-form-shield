@@ -19,5 +19,5 @@ final class Inquiry extends Model
      *
      * @var list<string>
      */
-    protected $fillable = ['email', 'message'];
+    protected $fillable = ['name', 'email', 'message'];
 }

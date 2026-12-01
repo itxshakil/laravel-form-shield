@@ -1,0 +1,389 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\Tests\Feature;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Route;
+use Itxshakil\FormShield\Actor;
+use Itxshakil\FormShield\Enums\Action;
+use Itxshakil\FormShield\Facades\FormShield;
+use Itxshakil\FormShield\Livewire\WithFormShield;
+use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
+use Itxshakil\FormShield\Tests\Fixtures\Inquiry;
+use Itxshakil\FormShield\Tests\TestCase;
+use Itxshakil\FormShield\Verdict;
+use PHPUnit\Framework\Attributes\Test;
+
+final class ChallengeFlowTest extends TestCase
+{
+    use CreatesTables;
+
+    private int $sent = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->createTables();
+
+        config()->set('form-shield.challenge.pow.max_number', 200);
+        FormShield::policy('contact')->challengeAbove(2)->quarantineAbove(5);
+
+        $store = static function (Request $request) {
+            $verdict = $request->spamVerdict();
+
+            // The controller contract: side effects only when the verdict passes.
+            if ($verdict?->passes()) {
+                Inquiry::query()->create($request->only(['name', 'email', 'message']));
+            }
+
+            return response()->json(['action' => $verdict?->action->value, 'actor' => (string) $verdict?->actor]);
+        };
+
+        Route::post('/contact', $store)->middleware('form-shield:contact');
+
+        Route::post('/web-contact', static function (Request $request) {
+            if ($request->spamVerdict()?->passes()) {
+                Inquiry::query()->create($request->only(['name', 'email', 'message']));
+            }
+
+            return redirect('/thanks')->with('status', 'sent');
+        })->middleware(['web', 'form-shield:contact']);
+
+        Route::post('/manual', static function (Request $request) {
+            $verdict = FormShield::inspect($request, 'contact');
+
+            if ($response = FormShield::respond($verdict, $request)) {
+                return $response;
+            }
+
+            if ($verdict->passes()) {
+                Inquiry::query()->create($request->only(['name', 'email', 'message']));
+            }
+
+            return response()->json(['action' => $verdict->action->value]);
+        });
+    }
+
+    /**
+     * A submission that scores `no_js` (2) and nothing else: the challenge band.
+     * Each call has a fresh token and a new message, so nothing is a duplicate.
+     *
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function challenged(array $overrides = []): array
+    {
+        $this->sent++;
+
+        return $this->humanPayload([
+            'name' => 'Jane',
+            'message' => 'Hello, could you send me a quote for hosting, request number '.$this->sent.'?',
+            '_fs_js' => '',
+            ...$overrides,
+        ], profile: 'contact');
+    }
+
+    /** @return array{parkedId: string, payload: array<string, mixed>, url: string, driver: string, expiresAt: int} */
+    private function challengeFrom(\Illuminate\Testing\TestResponse $response): array
+    {
+        $challenge = $response->json('form_shield.challenge');
+        self::assertIsArray($challenge);
+
+        return $challenge;
+    }
+
+    #[Test]
+    public function challenge_responses_per_client(): void
+    {
+        $html = $this->post('/contact', $this->challenged());
+        $html->assertOk()->assertSee('data-form-shield-challenge', false);
+        $html->assertHeader('Cache-Control');
+
+        $json = $this->postJson('/contact', $this->challenged());
+        $json->assertStatus(409)->assertJsonPath('form_shield.challenge.driver', 'pow');
+        self::assertSame(40, strlen($json->json('form_shield.challenge.parkedId')));
+        self::assertSame(route('form-shield.challenge', $json->json('form_shield.challenge.parkedId')), $json->json('form_shield.challenge.url'));
+        self::assertSame(['algorithm', 'challenge', 'salt', 'signature', 'maxnumber'], array_keys($json->json('form_shield.challenge.payload')));
+
+        $inertia = $this->post('/contact', $this->challenged(), ['X-Inertia' => 'true']);
+        $inertia->assertStatus(409);
+
+        self::assertSame(0, Inquiry::query()->count());
+    }
+
+    #[Test]
+    public function a_solved_challenge_replays_the_original_submission(): void
+    {
+        $page = $this->post('/contact', $this->challenged());
+        $challenge = $page->viewData('challenge');
+
+        $this->post(route('form-shield.challenge', $challenge->parkedId), ['solution' => $this->solveFormShieldChallenge($challenge->payload)])
+            ->assertOk()
+            ->assertJsonPath('action', 'allow')
+            ->assertJsonPath('actor', 'human');
+
+        self::assertSame(1, Inquiry::query()->count());
+        self::assertSame('Jane', Inquiry::query()->first()?->name);
+        self::assertStringContainsString('request number 1', (string) Inquiry::query()->first()?->message);
+    }
+
+    #[Test]
+    public function a_json_submission_is_replayed_as_json(): void
+    {
+        $challenge = $this->challengeFrom($this->postJson('/contact', $this->challenged(['name' => 'Jason'])));
+
+        $this->postJson($challenge['url'], ['solution' => $this->solveFormShieldChallenge($challenge['payload'])])
+            ->assertOk()
+            ->assertJsonPath('action', 'allow');
+
+        self::assertSame('Jason', Inquiry::query()->first()?->name);
+    }
+
+    #[Test]
+    public function a_parked_submission_cannot_be_replayed_twice(): void
+    {
+        $challenge = $this->challengeFrom($this->postJson('/contact', $this->challenged()));
+        $solution = ['solution' => $this->solveFormShieldChallenge($challenge['payload'])];
+
+        $this->postJson($challenge['url'], $solution)->assertOk();
+        $this->postJson($challenge['url'], $solution)->assertStatus(422);
+
+        self::assertSame(1, Inquiry::query()->count());
+    }
+
+    #[Test]
+    public function a_wrong_solution_does_not_replay_or_spend_the_submission(): void
+    {
+        $challenge = $this->challengeFrom($this->postJson('/contact', $this->challenged()));
+
+        $this->postJson($challenge['url'], ['solution' => base64_encode('{"number":1}')])->assertStatus(422);
+        $this->post($challenge['url'], ['solution' => 'nonsense'])->assertStatus(422)->assertSee(__('form-shield::messages.challenge_back'));
+        self::assertSame(0, Inquiry::query()->count());
+
+        $this->postJson($challenge['url'], ['solution' => $this->solveFormShieldChallenge($challenge['payload'])])->assertOk();
+        self::assertSame(1, Inquiry::query()->count());
+    }
+
+    #[Test]
+    public function the_solved_marker_cannot_be_forged_with_the_header(): void
+    {
+        $challenge = $this->challengeFrom($this->postJson('/contact', $this->challenged()));
+
+        // The parked id is known to the client, but nothing was solved for it.
+        $this->postJson('/contact', $this->challenged(), ['X-Form-Shield-Solved' => $challenge['parkedId']])
+            ->assertStatus(409);
+
+        $this->postJson('/contact', ['name' => 'Bot', 'message' => 'no shield fields at all'], ['X-Form-Shield-Solved' => $challenge['parkedId']])
+            ->assertOk()
+            ->assertJsonPath('action', 'quarantine')
+            ->assertJsonPath('actor', 'unknown');
+
+        self::assertSame(0, Inquiry::query()->count());
+    }
+
+    #[Test]
+    public function a_hard_finding_on_the_replay_still_quarantines(): void
+    {
+        // A hard finding on the first pass would quarantine it outright, so
+        // this hard signal fires only from its second run: the replay.
+        $runs = 0;
+        FormShield::extendHard('second_look', static function () use (&$runs): bool {
+            return ++$runs > 1;
+        });
+
+        $challenge = $this->challengeFrom($this->postJson('/contact', $this->challenged()));
+
+        $this->postJson($challenge['url'], ['solution' => $this->solveFormShieldChallenge($challenge['payload'])])
+            ->assertOk()
+            ->assertJsonPath('action', 'quarantine')
+            ->assertJsonPath('actor', 'human');
+
+        self::assertSame(0, Inquiry::query()->count());
+    }
+
+    #[Test]
+    public function a_replay_keeps_the_session_and_its_flash(): void
+    {
+        $page = $this->post('/web-contact', $this->challenged());
+        $page->assertOk()->assertSee('data-form-shield-challenge', false);
+        $sessionId = $this->app['session']->getId();
+        $challenge = $page->viewData('challenge');
+
+        $this->withCookie(config('session.cookie'), $sessionId)
+            ->post(route('form-shield.challenge', $challenge->parkedId), ['solution' => $this->solveFormShieldChallenge($challenge->payload)])
+            ->assertRedirect('/thanks')
+            ->assertSessionHas('status', 'sent');
+
+        self::assertSame(1, Inquiry::query()->count());
+        self::assertSame($sessionId, $this->app['session']->getId());
+    }
+
+    #[Test]
+    public function a_replay_from_another_session_is_not_treated_as_solved(): void
+    {
+        $page = $this->post('/web-contact', $this->challenged());
+        $challenge = $page->viewData('challenge');
+
+        $this->withCookie(config('session.cookie'), str_repeat('x', 40))
+            ->post(route('form-shield.challenge', $challenge->parkedId), ['solution' => $this->solveFormShieldChallenge($challenge->payload)]);
+
+        self::assertSame(0, Inquiry::query()->count());
+    }
+
+    #[Test]
+    public function an_upload_is_solved_then_submitted_again(): void
+    {
+        $page = $this->withHeader('Referer', 'http://localhost/contact-form')
+            ->post('/web-contact', $this->challenged(['attachment' => UploadedFile::fake()->create('cv.pdf', 10)]));
+        $sessionId = $this->app['session']->getId();
+        $challenge = $page->viewData('challenge');
+
+        $this->post(route('form-shield.challenge', $challenge->parkedId), ['solution' => $this->solveFormShieldChallenge($challenge->payload)])
+            ->assertOk()
+            ->assertSee(__('form-shield::messages.challenge_resubmit'))
+            ->assertSee('href="http://localhost/contact-form"', false);
+
+        self::assertSame(0, Inquiry::query()->count());
+
+        // The person submits again from a fresh form: the solved pass for their session is honoured once.
+        $this->withCookie(config('session.cookie'), $sessionId)
+            ->post('/web-contact', $this->challenged(['attachment' => UploadedFile::fake()->create('cv.pdf', 10)]))
+            ->assertRedirect('/thanks');
+        self::assertSame(1, Inquiry::query()->count());
+
+        $this->withCookie(config('session.cookie'), $sessionId)
+            ->post('/web-contact', $this->challenged())
+            ->assertOk()
+            ->assertSee('data-form-shield-challenge', false);
+    }
+
+    #[Test]
+    public function a_json_upload_is_told_to_resubmit_with_the_solved_header(): void
+    {
+        $challenge = $this->challengeFrom($this->postJson('/contact', $this->challenged(['attachment' => UploadedFile::fake()->create('cv.pdf', 10)])));
+
+        $this->postJson($challenge['url'], ['solution' => $this->solveFormShieldChallenge($challenge['payload'])])
+            ->assertOk()
+            ->assertJsonPath('form_shield.solved', true)
+            ->assertJsonPath('form_shield.resubmit', true);
+
+        self::assertSame(0, Inquiry::query()->count());
+
+        $this->postJson('/contact', $this->challenged(), ['X-Form-Shield-Solved' => $challenge['parkedId']])
+            ->assertOk()
+            ->assertJsonPath('actor', 'human');
+        self::assertSame(1, Inquiry::query()->count());
+    }
+
+    #[Test]
+    public function quarantine_and_ban_return_the_normal_response(): void
+    {
+        $this->postJson('/contact', $this->humanPayload(['form_reference' => 'bot', '_fs_js' => ''], profile: 'contact'))
+            ->assertOk()
+            ->assertJsonPath('action', 'quarantine');
+
+        $request = Request::create('/contact', 'POST');
+
+        self::assertNull(FormShield::respond(Verdict::make(Action::Quarantine, Actor::unknown(), [], 'contact'), $request));
+        self::assertNull(FormShield::respond(Verdict::make(Action::Ban, Actor::unknown(), [], 'contact'), $request));
+        self::assertNull(FormShield::respond(Verdict::make(Action::Allow, Actor::human(), [], 'contact'), $request));
+        self::assertNull(FormShield::respond(Verdict::expired('contact'), $request));
+    }
+
+    #[Test]
+    public function rate_limited_keeps_its_429(): void
+    {
+        $response = FormShield::respond(Verdict::rateLimited(30, 'contact'), Request::create('/contact', 'POST'));
+
+        self::assertSame(429, $response?->getStatusCode());
+        self::assertSame('30', $response->headers->get('Retry-After'));
+    }
+
+    #[Test]
+    public function controllers_that_inspect_manually_call_respond(): void
+    {
+        $this->postJson('/manual', $this->challenged())->assertStatus(409);
+
+        $challenge = $this->challengeFrom($this->postJson('/manual', $this->challenged(['name' => 'Manual'])));
+
+        $this->postJson($challenge['url'], ['solution' => $this->solveFormShieldChallenge($challenge['payload'])])
+            ->assertOk()
+            ->assertJsonPath('action', 'allow');
+
+        self::assertSame('Manual', Inquiry::query()->first()?->name);
+    }
+
+    #[Test]
+    public function respond_returns_null_when_challenges_are_off(): void
+    {
+        config()->set('form-shield.challenge.enabled', false);
+
+        $verdict = Verdict::make(Action::Challenge, Actor::unknown(), [], 'contact');
+
+        self::assertNull(FormShield::respond($verdict, Request::create('/contact', 'POST')));
+    }
+
+    #[Test]
+    public function livewire_gets_a_browser_event_and_passes_once_solved(): void
+    {
+        $component = new class
+        {
+            use WithFormShield;
+
+            public string $name = 'Jane';
+
+            public string $message = 'Please send a quote for the hosting plan for my shop.';
+
+            /** @var list<array{0: string, 1: array<string, mixed>}> */
+            public array $dispatched = [];
+
+            public function all(): array
+            {
+                return ['name' => $this->name, 'message' => $this->message, 'formShield' => $this->formShield];
+            }
+
+            public function save(): Verdict
+            {
+                return $this->inspectFormShield('contact');
+            }
+
+            /** What Livewire's dispatch() does: a browser event with named params. */
+            public function dispatch(string $event, mixed ...$params): void
+            {
+                $this->dispatched[] = [$event, $params];
+            }
+        };
+
+        $component->formShield = FormShield::fields('contact');
+        $this->travel(20)->seconds();
+        $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0', 'HTTP_X_LIVEWIRE' => 'true']));
+
+        $verdict = $component->save();
+
+        self::assertSame(Action::Challenge, $verdict->action);
+        self::assertFalse($verdict->passes());
+        self::assertCount(1, $component->dispatched);
+        [$event, $params] = $component->dispatched[0];
+        self::assertSame('form-shield:challenge', $event);
+        self::assertSame(['parkedId', 'payload', 'url', 'driver', 'expiresAt'], array_keys($params));
+
+        $this->postJson($params['url'], ['solution' => $this->solveFormShieldChallenge($params['payload'])])
+            ->assertOk()
+            ->assertJsonPath('form_shield.solved', true)
+            ->assertJsonMissingPath('form_shield.resubmit');
+
+        $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0', 'HTTP_X_LIVEWIRE' => 'true']));
+        $rerun = $component->save();
+
+        self::assertTrue($rerun->passes());
+        self::assertSame('human', (string) $rerun->actor);
+        self::assertCount(1, $component->dispatched);
+
+        // The pass is spent: the next submission is scored again.
+        self::assertFalse($component->save()->passes());
+    }
+}

@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Livewire;
 
+use Illuminate\Http\Request;
+use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Facades\FormShield;
+use Itxshakil\FormShield\Http\Responder;
 use Itxshakil\FormShield\Submission;
+use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Verdict;
 
 /**
@@ -24,12 +28,20 @@ use Itxshakil\FormShield\Verdict;
  *
  * and render `<x-form-shield wire />` inside the component's <form>.
  *
+ * With a policy that has a challenge band, a grey-zone submission gets
+ * `Action::Challenge`: the trait dispatches the `form-shield:challenge`
+ * browser event, the shield script solves it and submits the form again, and
+ * that second run passes. So act only when `$verdict->passes()`.
+ *
  * @property array<string, string> $formShield
  */
 trait WithFormShield
 {
     /** @var array<string, string> */
     public array $formShield = [];
+
+    /** Where the component keeps the id of a submission parked for a challenge. */
+    private const FORM_SHIELD_PARKED = '_fs_parked';
 
     /** Livewire calls mount<TraitName>() automatically. */
     public function mountWithFormShield(): void
@@ -50,11 +62,53 @@ trait WithFormShield
         // formShield is client-writable through wire:model, so only the shield
         // inputs are taken from it. Anything else there could replace a scored value.
         $shield = array_intersect_key($this->formShield, array_flip(FormShield::fieldNames()));
+        $submission = Submission::fromArray([...$data, ...$shield], $request->ip(), $request->userAgent());
 
-        return FormShield::inspect(
-            Submission::fromArray([...$data, ...$shield], $request->ip(), $request->userAgent()),
-            $profile,
-        );
+        // The re-run after a solved challenge. The parked id was set by the
+        // server below; a client that edits it gains nothing, since the pass
+        // exists only for a challenge that was solved.
+        $parkedId = $this->formShield[self::FORM_SHIELD_PARKED] ?? null;
+        unset($this->formShield[self::FORM_SHIELD_PARKED]);
+
+        if (is_string($parkedId) && FormShield::challengeSolved($request, FormShield::policyName($request, $profile), $parkedId)) {
+            $submission = $submission->withAttemptCounted()->withChallengeSolved();
+        }
+
+        $verdict = FormShield::inspect($submission, $profile);
+
+        if ($verdict->action === Action::Challenge && Value::bool(config('form-shield.challenge.enabled'), true)) {
+            $this->challengeFormShield($request, $verdict->profile);
+        }
+
+        return $verdict;
+    }
+
+    /**
+     * Park the submission and ask the browser to solve a challenge. The shield
+     * script solves it, posts the solution, then submits the form again; this
+     * component's next inspectFormShield() call finds the pass and is allowed.
+     * Nothing else happens on this request: the app acts only on passes().
+     */
+    private function challengeFormShield(Request $request, string $profile): void
+    {
+        $challenge = app(Responder::class)->challenge($request, $profile);
+
+        $this->formShield[self::FORM_SHIELD_PARKED] = $challenge['parkedId'];
+
+        self::dispatchFormShieldEvent($this, 'form-shield:challenge', $challenge);
+    }
+
+    /**
+     * A Livewire browser event. Every Livewire component has dispatch(); the
+     * check keeps the trait usable in a class without it.
+     *
+     * @param  array<string, mixed>  $params
+     */
+    private static function dispatchFormShieldEvent(object $component, string $event, array $params): void
+    {
+        if (method_exists($component, 'dispatch')) {
+            $component->dispatch($event, ...$params);
+        }
     }
 
     /** New token, e.g. after a successful submit when the form stays on screen. */

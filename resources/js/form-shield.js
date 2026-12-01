@@ -342,4 +342,183 @@
             });
         });
     }
+
+    // Challenges. A policy with a challenge band answers a grey-zone
+    // submission with a proof-of-work challenge: find n in [0, maxnumber]
+    // where sha256(salt + n) equals `challenge`. This is the same search as
+    // challenge.js, carried here because this script is inlined, not a module.
+    var CHUNK = 1000;
+
+    function solve(payload, onProgress) {
+        return new Promise(function (resolve, reject) {
+            var n = 0;
+            var max = payload && typeof payload.maxnumber === 'number' ? payload.maxnumber : -1;
+
+            function encode(number) {
+                var json = JSON.stringify({
+                    algorithm: payload.algorithm,
+                    challenge: payload.challenge,
+                    number: number,
+                    salt: payload.salt,
+                    signature: payload.signature
+                });
+
+                return btoa(unescape(encodeURIComponent(json)));
+            }
+
+            function chunk() {
+                var end = Math.min(n + CHUNK, max + 1);
+
+                for (; n < end; n++) {
+                    if (sha256(payload.salt + n) === payload.challenge) {
+                        resolve(encode(n));
+
+                        return;
+                    }
+                }
+
+                if (onProgress) {
+                    onProgress(n);
+                }
+
+                if (n > max) {
+                    reject(new Error('Form Shield: no solution found for the challenge'));
+
+                    return;
+                }
+
+                // Yield, so the page stays responsive while the search runs.
+                setTimeout(chunk, 0);
+            }
+
+            chunk();
+        });
+    }
+
+    window.FormShield = window.FormShield || {};
+    window.FormShield.solve = solve;
+
+    // The challenge page: solve, then post the solution with a real form
+    // submission, so the browser follows wherever the replayed form leads.
+    function runChallengePage(form) {
+        var payload;
+
+        try {
+            payload = JSON.parse(form.getAttribute('data-form-shield-challenge'));
+        } catch (error) {
+            payload = null;
+        }
+
+        var progress = form.querySelector('[data-form-shield-progress]');
+        var status = form.querySelector('[data-form-shield-status]');
+        var back = form.querySelector('[data-form-shield-back]');
+
+        function fail() {
+            if (status) {
+                status.textContent = status.getAttribute('data-form-shield-failed') || status.textContent;
+            }
+
+            if (progress) {
+                progress.hidden = true;
+            }
+
+            if (back) {
+                back.hidden = false;
+            }
+        }
+
+        if (!payload) {
+            fail();
+
+            return;
+        }
+
+        solve(payload, function (attempts) {
+            if (progress) {
+                progress.value = attempts;
+            }
+        }).then(function (solution) {
+            form.elements.solution.value = solution;
+
+            if (progress) {
+                progress.value = progress.max;
+            }
+
+            form.submit();
+        }, fail);
+    }
+
+    function startChallengePages() {
+        var forms = document.querySelectorAll('form[data-form-shield-challenge]');
+
+        for (var i = 0; i < forms.length; i++) {
+            runChallengePage(forms[i]);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', startChallengePages);
+    } else {
+        startChallengePages();
+    }
+
+    // Livewire, and any script that dispatches `form-shield:challenge` with
+    // {parkedId, payload, url}: solve, post the solution, then submit the
+    // form again. The server lets that second run through.
+    var lastSubmitted = null;
+
+    document.addEventListener('submit', function (event) {
+        lastSubmitted = event.target;
+    }, true);
+
+    function formFor(event) {
+        var root = event.target && event.target.nodeType === 1 ? event.target : null;
+
+        if (lastSubmitted && lastSubmitted.isConnected && (!root || root === lastSubmitted || root.contains(lastSubmitted))) {
+            return lastSubmitted;
+        }
+
+        var token = root && root.querySelector('[data-form-shield-token]');
+
+        return token ? (token.form || token.closest('form')) : null;
+    }
+
+    function announce(name, detail) {
+        window.dispatchEvent(new CustomEvent(name, { detail: detail }));
+    }
+
+    window.addEventListener('form-shield:challenge', function (event) {
+        // Livewire 3 passes named params as the detail object; Livewire 2 as an array.
+        var detail = Array.isArray(event.detail) ? event.detail[0] : event.detail;
+        var form = formFor(event);
+
+        if (!detail || !detail.payload || !detail.url) {
+            return;
+        }
+
+        solve(detail.payload).then(function (solution) {
+            return fetch(detail.url, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+                body: JSON.stringify({ solution: solution })
+            });
+        }).then(function (response) {
+            if (!response.ok) {
+                throw new Error('Form Shield: the challenge was not accepted (' + response.status + ')');
+            }
+
+            announce('form-shield:challenge-solved', detail);
+
+            if (form && form.isConnected) {
+                if (typeof form.requestSubmit === 'function') {
+                    form.requestSubmit();
+                } else {
+                    form.submit();
+                }
+            }
+        }).catch(function (error) {
+            announce('form-shield:challenge-failed', { parkedId: detail.parkedId, error: error });
+        });
+    });
 })();

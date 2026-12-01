@@ -426,9 +426,24 @@ return [
     | `expires_seconds` is how long an issued challenge stays solvable.
     | Each challenge can be spent once.
     |
+    | A policy with a challenge band (`challenge_above`) parks a grey-zone
+    | submission, encrypted in the cache for `park_seconds`, and answers with
+    | a challenge. Once solved at POST form-shield/challenge/{id}, the parked
+    | submission is replayed to its route, so nobody types anything twice.
+    | With `enabled` off, the endpoint is not registered and respond()
+    | returns null for a challenge verdict: your controller decides.
+    |
     */
 
     'challenge' => [
+        'enabled' => true,
+
+        'park_seconds' => 600,
+
+        // The endpoint runs outside the `web` group on purpose: the replay
+        // goes through your route's own middleware (session, CSRF) once.
+        'middleware' => ['throttle:30,1'],
+
         'pow' => [
             'max_number' => 100000,
         ],

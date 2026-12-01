@@ -48,6 +48,10 @@ use Throwable;
  *      marked `withDeferredQueued()`, they are left out and the verdict
  *      carries the email domains for the queued re-score (see rescore()).
  *
+ * A submission marked `withChallengeSolved()` (the replay of a challenge the
+ * sender solved) skips the token checks, which its first pass already made,
+ * counts as `human`, and is allowed unless a hard finding fires.
+ *
  * A signal that is disabled for the profile doesn't run. One in `report` mode
  * is recorded but never counts toward the score or the action. One that throws
  * fails open: it adds nothing, the verdict records a `signal_failed` finding,
@@ -108,7 +112,11 @@ final class Inspector implements InspectorContract
             $findings[] = new Finding(Reason::Honeypot->value, 0, true);
         }
 
-        if ($profile->bool('requires_token', true)) {
+        // A solved challenge: the first pass already checked the token (and
+        // spent it), and the visitor has since proved they run a browser.
+        $solved = $submission->challengeSolved();
+
+        if (! $solved && $profile->bool('requires_token', true)) {
             $token = $this->token->verify($submission->string($profile->field('timestamp')), $profile->name);
             $tokenValid = $token->valid;
 
@@ -131,7 +139,7 @@ final class Inspector implements InspectorContract
             }
         }
 
-        $actor = $tokenValid && $scriptRan ? Actor::human() : Actor::unknown();
+        $actor = $solved || ($tokenValid && $scriptRan) ? Actor::human() : Actor::unknown();
 
         foreach ($this->signals->hard() as $name => $signal) {
             if ($profile->enabled($name)) {
@@ -165,6 +173,12 @@ final class Inspector implements InspectorContract
         }
 
         $deferredDomains = null;
+
+        if ($solved) {
+            // Soft findings are kept for the report, but they can no longer
+            // change the outcome, so networked checks aren't worth running.
+            return Verdict::make($hard ? $profile->actionFor(0, true) : Action::Allow, $actor, $findings, $profile->name, threshold: $threshold);
+        }
 
         if ($submission->deferredQueued()) {
             if (! $hard && $this->score($findings) < $threshold && $this->pendingDeferred($profile) !== []) {

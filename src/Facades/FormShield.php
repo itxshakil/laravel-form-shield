@@ -12,6 +12,8 @@ use Itxshakil\FormShield\FormShield as Manager;
  * @method static \Itxshakil\FormShield\Verdict|null verdict(\Illuminate\Http\Request $request)
  * @method static \Illuminate\Database\Eloquent\Model|null record(\Illuminate\Http\Request|\Itxshakil\FormShield\Submission $submission, \Itxshakil\FormShield\Verdict $verdict, ?\Illuminate\Database\Eloquent\Model $subject = null)
  * @method static \Illuminate\Database\Eloquent\Model|null recorded(\Illuminate\Http\Request $request)
+ * @method static \Symfony\Component\HttpFoundation\Response|null respond(\Itxshakil\FormShield\Verdict $verdict, \Illuminate\Http\Request $request)
+ * @method static bool challengeSolved(\Illuminate\Http\Request $request, string $profile, ?string $parkedId = null)
  * @method static int|null throttle(\Illuminate\Http\Request $request, string $profile = 'default')
  * @method static bool isExpired(\Illuminate\Http\Request $request, string $profile = 'default')
  * @method static array<string, string> fields(string $profile = 'default')
