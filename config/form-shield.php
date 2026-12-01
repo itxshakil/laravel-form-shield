@@ -303,8 +303,9 @@ return [
         // Encrypt the logged payload with your app key.
         'encrypt_payload' => true,
 
-        // Input keys never written to the log (case-insensitive). The shield
-        // fields, _token and _method are always dropped.
+        // Input keys never written to the log (case-insensitive), at any
+        // depth, so user[password] goes too. The shield fields, _token and
+        // _method are always dropped.
         'redact' => [
             'password',
             'password_confirmation',

@@ -122,7 +122,7 @@ Set `FORM_SHIELD_STORE=true` (`store.auto`) to log every inspection without call
 
 What gets stored:
 
-- **The payload**, minus `_token`, `_method`, the shield fields and every key in `store.redact` (passwords and card fields by default). Uploaded files become a `[Illuminate\Http\UploadedFile]` placeholder, and long strings are capped at 10,000 characters.
+- **The payload**, minus `_token`, `_method`, the shield fields and every key in `store.redact` (passwords and card fields by default), at any depth, so `user[password]` is dropped too. Uploaded files become a `[Illuminate\Http\UploadedFile]` placeholder, and long strings are capped at 10,000 characters.
 - **Encrypted at rest** with your app key (`store.encrypt_payload`). Rotating `APP_KEY` makes old payloads unreadable; the verdict columns are unaffected.
 - **Not stored:** rate-limited and expired submissions. Logging floods would let a bot fill your table.
 
