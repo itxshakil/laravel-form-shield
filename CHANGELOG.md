@@ -30,6 +30,7 @@ Read [UPGRADING.md](UPGRADING.md) before you move a 1.x app: `composer require i
 - Fluent per-form policies: `FormShield::policy('contact')->threshold(5)->signal(...)`, plus `policyUsing()` to choose the policy per request and `cachePrefixUsing()` to separate tenants.
   A form rendered without a profile is minted for the policy the resolver picks.
 - Livewire components name their policy in `formShieldProfile()`, used by mount, reset and inspection.
+  A 1.x component that only passes a name to `inspectFormShield()` keeps working with its `default` token.
 - One `signals` config block per signal (`enabled`, `weight`, `mode`, `options`).
   `mode: report` records a signal's findings without letting them count, and a signal that throws no longer fails the request.
 - Tokens are versioned and signed, bound to the profile, and verified against `APP_PREVIOUS_KEYS`.

@@ -133,6 +133,56 @@ final class LivewireTraitTest extends TestCase
     }
 
     #[Test]
+    public function an_unchanged_1x_component_naming_its_policy_keeps_passing(): void
+    {
+        config(['form-shield.profiles.contact' => []]);
+
+        // No formShieldProfile(): mount minted a `default` token, as 1.x components do.
+        $component = $this->makeComponent();
+        $component->mountWithFormShield();
+        $component->formShield['_fs_js'] = Token::marker($component->formShield['_fs_started']);
+        Carbon::setTestNow(Carbon::now()->addSeconds(20));
+        $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0']));
+
+        $verdict = $component->save('contact');
+
+        self::assertSame('contact', $verdict->profile);
+        self::assertTrue($verdict->passes(), json_encode($verdict));
+    }
+
+    #[Test]
+    public function a_component_that_names_its_policy_never_accepts_a_default_token(): void
+    {
+        config(['form-shield.profiles.contact' => []]);
+
+        $component = new class
+        {
+            use WithFormShield;
+
+            public function all(): array
+            {
+                return ['name' => 'Jane Doe', 'email' => 'jane@example.com', 'message' => 'I would like to ask about your VPS plans please.'];
+            }
+
+            protected function formShieldProfile(): string
+            {
+                return 'contact';
+            }
+
+            public function save(): Verdict
+            {
+                return $this->inspectFormShield();
+            }
+        };
+        $component->mountWithFormShield();
+        $component->formShield = \Itxshakil\FormShield\Facades\FormShield::fields('default');
+        $component->formShield['_fs_js'] = Token::marker($component->formShield['_fs_started']);
+        Carbon::setTestNow(Carbon::now()->addSeconds(20));
+
+        self::assertSame('no_token', $component->save()->reason);
+    }
+
+    #[Test]
     public function a_bot_that_fills_the_honeypot_is_flagged(): void
     {
         $component = $this->makeComponent();

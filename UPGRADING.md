@@ -466,7 +466,7 @@ See [held actions](docs/held-actions.md).
 ## Livewire
 
 The token is bound to a policy when the component mounts, before any submission names one.
-Name the component's policy in a `formShieldProfile()` method, and call `inspectFormShield()` without one:
+Naming the component's policy in a `formShieldProfile()` method is recommended, not required:
 
 Before:
 
@@ -487,7 +487,8 @@ $verdict = $this->inspectFormShield(data: $data);
 ```
 
 `mountWithFormShield()`, `resetFormShield()` and `inspectFormShield()` all use it.
-Without it, a component that passes `'contact'` mints `default` tokens and quarantines every submission as `no_token`.
+A component left as in 1.x, which only passes `'contact'`, keeps working: it mints `default` tokens at mount, and those are accepted for the name it passes.
+Its tokens are not bound to `contact` until it overrides `formShieldProfile()`.
 `form-shield:upgrade` lists the components that pass a name.
 See [Livewire](docs/livewire.md).
 
@@ -512,7 +513,7 @@ Define `FormShield::extend()` and `FormShield::policy()` calls in a service prov
 - [ ] `php artisan form-shield:doctor` passes.
 - [ ] `php artisan config:clear` after the upgrade.
 - [ ] Forms render with `profile="..."` when the profile is not `default`.
-- [ ] Livewire components on a named policy define `formShieldProfile()`.
+- [ ] Livewire components on a named policy define `formShieldProfile()` (recommended: it binds their tokens to the policy).
 - [ ] `APP_PREVIOUS_KEYS` holds the old key whenever you rotate `APP_KEY`.
 - [ ] `FORM_SHIELD_LEGACY_UNTIL` is set at deploy.
 - [ ] Hand-built markup, SPA clients and tests send the derived marker and read `values`.

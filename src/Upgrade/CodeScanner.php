@@ -25,7 +25,7 @@ final class CodeScanner
         ['pattern' => '/\bVerdictStatus::/', 'hint' => 'match on $verdict->action (the Action enum) instead of VerdictStatus'],
         ['pattern' => '/FormShield::extend\(/', 'hint' => 'the closure gets (Submission, Policy) and may return a Finding; a weight can also be set at signals.<name>.weight'],
         ['pattern' => '/Itxshakil\\\\FormShield\\\\Profile\b/', 'hint' => self::PROFILE_HINT],
-        ['pattern' => '/->inspectFormShield\(\s*[\'"]/', 'hint' => 'tokens are bound to a policy at mount: name it in a formShieldProfile() method on the component, then call inspectFormShield() without it'],
+        ['pattern' => '/->inspectFormShield\(\s*[\'"]/', 'hint' => 'recommended: name the policy in a formShieldProfile() method on the component, so its tokens are bound to it, then call inspectFormShield() without it'],
     ];
 
     /** A `Profile $x` parameter, reported only in a file that imports the package's Profile. */

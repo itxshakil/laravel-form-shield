@@ -46,8 +46,11 @@ The token is bound to a policy when the component mounts, before any submission 
 Leave the method out for the `default` policy.
 `'contact'` is a profile name: define it under `profiles` in `config/form-shield.php` (`'contact' => []`), or with `FormShield::policy('contact')`.
 
-Passing a name to `inspectFormShield('contact')` still works, but the token was minted for `formShieldProfile()`, so a different name there quarantines every submission as `no_token`.
-`form-shield:upgrade` lists the components that still pass one.
+Overriding `formShieldProfile()` is recommended, not required.
+A component written for 1.x, which only passes a name to `inspectFormShield('contact')`, still works: its token was minted for `default` at mount, and that token is accepted for the name it passes.
+Its tokens are then not bound to `contact`, so a token from any `default` form verifies there too; override `formShieldProfile()` to bind them.
+`form-shield:upgrade` lists the components that still pass a name.
+A name that differs from an overridden `formShieldProfile()` never falls back, and quarantines as `no_token`.
 
 ```blade
 <form wire:submit="save">

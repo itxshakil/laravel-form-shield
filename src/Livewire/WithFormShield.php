@@ -33,7 +33,9 @@ use Itxshakil\FormShield\Verdict;
  *
  * The token is bound to a policy when the component mounts, before any
  * submission names one, so formShieldProfile() names it once for mount,
- * reset and inspection.
+ * reset and inspection. Overriding it is recommended, not required: a
+ * component that only passes a name to inspectFormShield() still accepts the
+ * `default` token it was given at mount.
  *
  * and render `<x-form-shield wire />` inside the component's <form>.
  *
@@ -68,6 +70,10 @@ trait WithFormShield
      */
     protected function inspectFormShield(?string $profile = null, ?array $data = null): Verdict
     {
+        // A name passed here while formShieldProfile() is left at `default` is a
+        // component written for 1.x: its token was minted for `default` at mount,
+        // so that token is still accepted, as for a policy policyUsing() picked.
+        $mintedForDefault = $profile !== null && $profile !== 'default' && $this->formShieldProfile() === 'default';
         $profile ??= $this->formShieldProfile();
         $data ??= $this->formShieldPayload();
         unset($data['formShield']);
@@ -78,6 +84,10 @@ trait WithFormShield
         // inputs are taken from it. Anything else there could replace a scored value.
         $shield = array_intersect_key($this->formShield, array_flip(FormShield::fieldNames()));
         $submission = Submission::fromArray([...$data, ...$shield], $request->ip(), $request->userAgent());
+
+        if ($mintedForDefault) {
+            $submission = $submission->withPolicyResolved();
+        }
 
         // The re-run after a solved challenge. The pass is kept server-side,
         // bound to the policy and to this exact input, so nothing in the

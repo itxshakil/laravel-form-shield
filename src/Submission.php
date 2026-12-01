@@ -126,11 +126,12 @@ final class Submission
     }
 
     /**
-     * A copy marked as inspected under the policy `FormShield::policyUsing()`
-     * picked, not one the app named. Its token may still be one minted for
-     * `default` before the resolver was added, and that is accepted.
+     * A copy marked as inspected under a policy its form wasn't rendered for:
+     * one `FormShield::policyUsing()` picked, or one a Livewire component names
+     * only when inspecting. Its token may be one minted for `default`, and
+     * that is accepted.
      *
-     * @internal Set by FormShield when the resolver chose the policy.
+     * @internal Set by FormShield and WithFormShield.
      */
     public function withPolicyResolved(): self
     {
