@@ -180,7 +180,7 @@ final class DoctorCommand extends Command
 
     private function checkProfiles(Config $config): void
     {
-        $names = array_values(array_unique(['default', ...array_map(strval(...), array_keys(Value::map($config->get('form-shield.profiles'))))]));
+        $names = $this->profileNames($config);
 
         foreach ($names as $name) {
             $profile = Profile::resolve($name, Value::map($config->get('form-shield')));
@@ -213,7 +213,7 @@ final class DoctorCommand extends Command
             return;
         }
 
-        $names = array_values(array_unique(['default', ...array_map(strval(...), array_keys(Value::map($config->get('form-shield.profiles'))))]));
+        $names = $this->profileNames($config);
         $used = [];
 
         foreach ($names as $name) {
@@ -332,6 +332,12 @@ final class DoctorCommand extends Command
         }
 
         $this->reportPass('pcre.jit');
+    }
+
+    /** @return list<string> `default`, then every config profile. */
+    private function profileNames(Config $config): array
+    {
+        return array_values(array_unique(['default', ...array_map(strval(...), array_keys(Value::map($config->get('form-shield.profiles'))))]));
     }
 
     private function reportPass(string $check): void
