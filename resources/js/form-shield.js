@@ -82,6 +82,10 @@
         return sha256('form-shield-marker:' + token);
     }
 
+    // Forms the visitor has interacted with. Only those are re-armed after a
+    // restore, so a form nobody touched still waits for a real interaction.
+    var armed = typeof WeakSet === 'function' ? new WeakSet() : null;
+
     function arm(form) {
         if (!form) {
             return;
@@ -92,6 +96,10 @@
 
         if (!token || !marker || !token.value) {
             return;
+        }
+
+        if (armed) {
+            armed.add(form);
         }
 
         var expected = markerFor(token.value);
@@ -107,7 +115,15 @@
         marker.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
+    // The refresh writes fields and fires input events for wire:model; those
+    // are not visitor interaction and must not arm a form nobody touched.
+    var refreshing = false;
+
     function onInteraction(event) {
+        if (refreshing) {
+            return;
+        }
+
         var target = event.target;
 
         // .form exists on every form control, so the common case (every keystroke
@@ -118,4 +134,212 @@
     document.addEventListener('focusin', onInteraction, true);
     document.addEventListener('input', onInteraction, true);
     document.addEventListener('pointerdown', onInteraction, true);
+
+    // Page restores: bfcache, Turbo, htmx and Livewire navigation can bring a
+    // form back with its fields reset or swapped. Re-check the forms that were
+    // armed, or that still carry a marker; a restored form whose token is still
+    // valid is simply armed again.
+    function rearmAll() {
+        var forms = document.querySelectorAll('form');
+
+        for (var i = 0; i < forms.length; i++) {
+            var marker = forms[i].querySelector('[data-form-shield-js]');
+
+            if (marker && (marker.value !== '' || (armed && armed.has(forms[i])))) {
+                arm(forms[i]);
+            }
+        }
+    }
+
+    window.addEventListener('pageshow', function (event) {
+        if (event.persisted) {
+            rearmAll();
+        }
+    });
+
+    ['turbo:render', 'htmx:afterSwap', 'livewire:navigated'].forEach(function (name) {
+        document.addEventListener(name, rearmAll);
+    });
+
+    // Refresh before expiry: a form that stays open past its token's
+    // lifetime fetches new fields shortly before the old ones stop working.
+    // Only components rendered while the fields route is enabled carry the
+    // data-form-shield-refresh attribute.
+    var LEAD_MS = 60000;
+    var MAX_DELAY = 2147483647;
+    var timers = typeof Map === 'function' ? new Map() : null;
+
+    function tokenOf(form) {
+        return form.querySelector('[data-form-shield-token][data-form-shield-refresh]');
+    }
+
+    function dueAt(token) {
+        var expires = parseInt(token.getAttribute('data-form-shield-expires'), 10);
+
+        return isNaN(expires) ? null : expires * 1000 - LEAD_MS;
+    }
+
+    function unschedule(form) {
+        if (timers.has(form)) {
+            clearTimeout(timers.get(form));
+            timers.delete(form);
+        }
+    }
+
+    function schedule(form) {
+        var token = tokenOf(form);
+        var due = token ? dueAt(token) : null;
+
+        unschedule(form);
+
+        if (due === null) {
+            return;
+        }
+
+        var delay = Math.min(Math.max(0, due - Date.now()), MAX_DELAY);
+
+        timers.set(form, setTimeout(function () {
+            timers.delete(form);
+            tick(form);
+        }, delay));
+    }
+
+    function tick(form) {
+        if (!form.isConnected) {
+            return;
+        }
+
+        var token = tokenOf(form);
+        var due = token ? dueAt(token) : null;
+
+        if (due === null) {
+            return;
+        }
+
+        if (due - Date.now() > 0) {
+            // The delay was capped: wait the rest.
+            schedule(form);
+
+            return;
+        }
+
+        // A hidden tab can wait; visibilitychange picks the form up again.
+        if (document.hidden) {
+            timers.set(form, null);
+
+            return;
+        }
+
+        refresh(form, token);
+    }
+
+    function fieldNamed(form, name) {
+        for (var i = 0; i < form.elements.length; i++) {
+            if (form.elements[i].name === name) {
+                return form.elements[i];
+            }
+        }
+
+        return null;
+    }
+
+    function setValue(input, value) {
+        if (input && input.value !== value) {
+            input.value = value;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    }
+
+    function apply(form, token, data) {
+        var names = data && data.names;
+        var values = data && data.values;
+
+        if (!names || !values || typeof values[names.timestamp] !== 'string') {
+            return;
+        }
+
+        var wasArmed = armed && armed.has(form);
+
+        refreshing = true;
+
+        try {
+            setValue(fieldNamed(form, names.honeypot), values[names.honeypot] || '');
+            setValue(fieldNamed(form, names.timestamp), values[names.timestamp]);
+            setValue(fieldNamed(form, names.js), values[names.js] || '');
+        } finally {
+            refreshing = false;
+        }
+
+        token.setAttribute('data-form-shield-expires', String(data.expires_at));
+
+        if (wasArmed) {
+            arm(form);
+        }
+
+        schedule(form);
+    }
+
+    function refresh(form, token) {
+        // A failed refresh is not worth a console line: the form still works
+        // until the token expires, and the server answers an expired one with
+        // a verdict the app already handles. A new attempt happens on the next
+        // visibility change.
+        timers.set(form, null);
+
+        fetch(token.getAttribute('data-form-shield-refresh'), {
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json' }
+        }).then(function (response) {
+            return response.ok ? response.json() : null;
+        }).then(function (data) {
+            if (form.isConnected) {
+                apply(form, token, data);
+            }
+        }).catch(function () {});
+    }
+
+    function scan(root) {
+        var tokens = root.querySelectorAll ? root.querySelectorAll('[data-form-shield-refresh]') : [];
+
+        for (var i = 0; i < tokens.length; i++) {
+            var form = tokens[i].form || tokens[i].closest('form');
+
+            if (form && !timers.has(form)) {
+                schedule(form);
+            }
+        }
+    }
+
+    function sweep() {
+        timers.forEach(function (id, form) {
+            if (!form.isConnected) {
+                clearTimeout(id);
+                timers.delete(form);
+            }
+        });
+    }
+
+    if (timers && typeof MutationObserver === 'function') {
+        scan(document);
+
+        new MutationObserver(function () {
+            sweep();
+            scan(document);
+        }).observe(document.documentElement, { childList: true, subtree: true });
+
+        document.addEventListener('visibilitychange', function () {
+            if (document.hidden) {
+                return;
+            }
+
+            timers.forEach(function (id, form) {
+                var token = tokenOf(form);
+                var due = token ? dueAt(token) : null;
+
+                if (id === null && due !== null && due - Date.now() <= 0) {
+                    refresh(form, token);
+                }
+            });
+        });
+    }
 })();

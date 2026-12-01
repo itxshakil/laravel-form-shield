@@ -6,6 +6,7 @@ namespace Itxshakil\FormShield\View\Components;
 
 use Illuminate\Contracts\View\Factory as ViewFactory;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\View\Component;
 use Itxshakil\FormShield\FormShield as ShieldManager;
@@ -33,6 +34,10 @@ final class FormShield extends Component
 
     public string $honeypotId;
 
+    public ?string $refreshUrl = null;
+
+    public ?int $expiresAt = null;
+
     public function __construct(Token $token, ShieldManager $shield, public bool $wire = false, public string $wireProperty = 'formShield', public string $profile = 'default')
     {
         $names = $shield->fieldNames();
@@ -44,6 +49,16 @@ final class FormShield extends Component
         $this->honeypotClass = $class === '' ? null : $class;
         $this->honeypotId = $this->honeypotField.'-'.Str::lower(Str::random(8));
         $this->token = $token->mint($profile);
+
+        if (config('form-shield.route.enabled')) {
+            $name = Value::string(config('form-shield.route.name'), 'form-shield.fields');
+
+            if (Route::has($name)) {
+                $this->refreshUrl = route($name, $profile === 'default' ? [] : ['profile' => $profile]);
+                $issuedAt = Token::issuedAt($this->token);
+                $this->expiresAt = $issuedAt === null ? null : $issuedAt + $shield->profile($profile)->int('max_age_seconds', 43200);
+            }
+        }
     }
 
     public function render(): View

@@ -238,7 +238,7 @@ class ContactForm extends Component
 
 ## Inertia, SPAs, and cross-origin forms
 
-Share `FormShield::fields()` as a prop, or enable the JSON endpoint (`form-shield.route.enabled`). Then arm the shield on the form's first interaction:
+Share `FormShield::fieldSet()` as a prop, or enable the JSON endpoint (`form-shield.route.enabled`). Then arm the shield on the form's first interaction:
 
 ```js
 import { armShield, fieldNamesFrom } from '../../vendor/itxshakil/laravel-form-shield/resources/js/client.js';

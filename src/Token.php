@@ -59,6 +59,16 @@ final class Token
         return hash('sha256', 'form-shield-marker:'.$token);
     }
 
+    /**
+     * When the token says it was issued, without verifying it. For display
+     * only, such as the refresh time the component renders. Null for a token
+     * that is not v2-shaped.
+     */
+    public static function issuedAt(string $token): ?int
+    {
+        return app(TokenV2::class)->issuedAt($token);
+    }
+
     private function verifyLegacy(string $token): TokenResult
     {
         $until = Value::nullableInt($this->config->get('form-shield.tokens.legacy_until'));

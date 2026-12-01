@@ -62,7 +62,11 @@ final class TokenV2Test extends TestCase
     public function a_tampered_token_fails(): void
     {
         $token = $this->token->mint('contact');
-        $flipped = substr($token, 0, -1).(str_ends_with($token, 'A') ? 'B' : 'A');
+        // Flip the first character of the signature: the last base64 character
+        // of a 32-byte MAC carries padding bits, so changing it can decode to
+        // the same bytes.
+        $signature = strrpos($token, '.') + 1;
+        $flipped = substr($token, 0, $signature).($token[$signature] === 'A' ? 'B' : 'A').substr($token, $signature + 1);
 
         self::assertSame(TokenFailure::BadSignature, $this->token->verify($flipped, 'contact')->failure);
     }

@@ -248,6 +248,25 @@ final class FormShield
         ];
     }
 
+    /**
+     * What the fields endpoint returns: the names, the values keyed by name,
+     * and the unix time the token stops being accepted.
+     *
+     * @return array{names: array{honeypot: string, timestamp: string, js: string}, values: array<string, string>, expires_at: int}
+     */
+    public function fieldSet(string $profile = 'default'): array
+    {
+        $values = $this->fields($profile);
+        $names = $this->fieldNames();
+        $issuedAt = Token::issuedAt($values[$names['timestamp']]) ?? Carbon::now()->getTimestamp();
+
+        return [
+            'names' => $names,
+            'values' => $values,
+            'expires_at' => $issuedAt + $this->profile($profile)->int('max_age_seconds', 43200),
+        ];
+    }
+
     /** @return array{honeypot: string, timestamp: string, js: string} */
     public function fieldNames(): array
     {

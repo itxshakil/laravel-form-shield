@@ -7,7 +7,7 @@ When the form isn't rendered by Blade, the client needs the shield fields from s
 **As an Inertia prop:**
 
 ```php
-return Inertia::render('Contact', ['formShield' => FormShield::fields()]);
+return Inertia::render('Contact', ['formShield' => FormShield::fieldSet()]);
 ```
 
 **From the JSON endpoint**, for SPAs and forms on other origins:
@@ -27,11 +27,33 @@ return Inertia::render('Contact', ['formShield' => FormShield::fields()]);
 ```json
 {
   "names":  { "honeypot": "form_reference", "timestamp": "_fs_started", "js": "_fs_js" },
-  "fields": { "form_reference": "", "_fs_started": "eyJpdiI6...", "_fs_js": "" }
+  "values": { "form_reference": "", "_fs_started": "v2.MTc5...", "_fs_js": "" },
+  "expires_at": 1791079200
 }
 ```
 
+`expires_at` is a unix time in seconds.
+It is the moment the token was issued plus the profile's `max_age_seconds`.
+Add `?profile=contact` to mint a token for another profile.
+
+**Breaking change in 2.0:** the `fields` key is now `values`, and `expires_at` is new.
+SPA clients that read `response.fields` must read `response.values` instead.
+Read the field names from `names`, never from the order of the keys in `values`.
+`FormShield::fields()` still returns the plain map of values for PHP callers.
+`FormShield::fieldSet()` returns the same shape as the endpoint, and is what to pass as an Inertia prop.
+
 Responses are `Cache-Control: no-store`. Fetch fields when the form is shown, not when the page loads, if the page can sit open for a long time.
+
+## Restores and long-open forms
+
+The `form-shield.js` script re-arms a form that was armed before its page came back from the back-forward cache.
+It does the same after `turbo:render`, `htmx:afterSwap` and `livewire:navigated`.
+A form the visitor never touched stays unarmed until they do.
+
+When `form-shield.route.enabled` is true, `<x-form-shield />` renders `data-form-shield-refresh` and `data-form-shield-expires` on the token input.
+The script then fetches new fields 60 seconds before the token expires, for forms still on the page.
+It skips the fetch while the tab is hidden, and fetches when the tab becomes visible if the time has passed.
+Network errors during a refresh are silent.
 
 ## Arming
 
@@ -39,6 +61,12 @@ Responses are `Cache-Control: no-store`. Fetch fields when the form is shown, no
 
 ```js
 import { fetchShield, armShield, fieldNamesFrom } from '../../vendor/itxshakil/laravel-form-shield/resources/js/client.js';
+```
+
+The same module is published to npm as `@itxshakil/form-shield`, with TypeScript types:
+
+```js
+import { fetchShield, armShield, fieldNamesFrom } from '@itxshakil/form-shield';
 ```
 
 **Inertia (Vue):**

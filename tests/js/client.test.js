@@ -34,8 +34,18 @@ test('fieldNamesFrom reads FormShield::fields() order', () => {
     assert.deepEqual(fieldNamesFrom({ form_reference: '', _fs_started: 'x', _fs_js: '' }), names);
 });
 
+test('fieldNamesFrom prefers the names of a fieldSet over key order', () => {
+    const set = {
+        names: { honeypot: 'hp', timestamp: 'ts', js: 'js' },
+        values: { js: '', ts: 'x', hp: '' },
+        expires_at: 1,
+    };
+
+    assert.deepEqual(fieldNamesFrom(set), set.names);
+});
+
 test('fetchShield returns the JSON payload and throws on errors', async () => {
-    const payload = { names, fields: { form_reference: '', _fs_started: 'T', _fs_js: '' } };
+    const payload = { names, expires_at: 1, values: { form_reference: '', _fs_started: 'T', _fs_js: '' } };
 
     globalThis.fetch = async (url, init) => {
         assert.equal(url, '/form-shield/fields');

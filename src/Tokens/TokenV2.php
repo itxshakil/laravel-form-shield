@@ -109,6 +109,20 @@ final class TokenV2
         return TokenResult::valid((int) $issued, $nonceId);
     }
 
+    /** The issued-at time a token claims. Unverified: for display only. */
+    public function issuedAt(string $token): ?int
+    {
+        $parts = explode('.', $token);
+
+        if (count($parts) !== 5 || $parts[0] !== 'v2') {
+            return null;
+        }
+
+        $issued = $this->decode($parts[1]);
+
+        return $issued !== null && ctype_digit($issued) ? (int) $issued : null;
+    }
+
     /** Whether the single-use nonce was fresh. */
     private function spend(string $nonce, string $profile): bool
     {
