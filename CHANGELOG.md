@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-01
+
+### Fixed
+- Livewire: after `resetFormShield()`, the shield script never armed the form again, because it remembered the `<form>` element and Livewire keeps the same element.
+  The next real submit scored `no_js`, and an autofilled honeypot on it became a hard flag.
+  The script now arms whenever the marker doesn't hold the current token.
+- The README quick start, the Livewire docs and the installer's next steps called `FormShield::inspect($request, 'contact')` without saying to define the `contact` profile, so copying them threw on the first submit.
+  They now show the profile, and the exception says how to define it.
+- The README and Livewire examples sent side effects on `! $verdict->isSpam`, which is also true for a rate-limited submission.
+  They now use `$verdict->passes()`.
+
 ## [1.4.0] - 2026-12-01
 
 ### Added
@@ -153,7 +164,8 @@ First release. It ships what was planned as 1.0, 1.1 and 1.2 in a single version
 - Per-profile daily and global hourly caps per IP, with an IPv4/IPv6 CIDR allowlist and a `rate_limited` verdict (a 429 from the middleware).
 - Events: `SubmissionInspected`, `SubmissionQuarantined`, `SubmissionReviewed`.
 
-[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.0...v1.2.1

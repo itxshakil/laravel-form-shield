@@ -76,7 +76,8 @@ final class InstallCommand extends Command
         $this->components->info('Form Shield is installed.');
         $this->line('  1. Add <comment>'.OutputFormatter::escape('<x-form-shield />').'</comment> inside each public form, just before the submit button.');
         $this->line('  2. Add <comment>@formShieldScripts</comment> once, at the end of your layout.');
-        $this->line("  3. Inspect after validation: <comment>\$verdict = FormShield::inspect(\$request, 'contact');</comment>");
+        $this->line("  3. Name the form's profile under 'profiles' in config/form-shield.php: <comment>'contact' => []</comment>");
+        $this->line("  4. Inspect after validation: <comment>\$verdict = FormShield::inspect(\$request, 'contact');</comment>");
         $this->line('  Docs: https://github.com/itxshakil/laravel-form-shield/tree/main/docs');
 
         return self::SUCCESS;

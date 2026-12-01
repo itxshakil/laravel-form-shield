@@ -75,4 +75,13 @@ final class ProfileTest extends TestCase
         self::assertSame('jane@example.com', $profile->email($submission));
         self::assertSame('Hi', $profile->message($submission));
     }
+
+    #[Test]
+    public function an_undefined_profile_says_how_to_define_it(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage("Add it under 'profiles' in config/form-shield.php ('contact' => [])");
+
+        Profile::resolve('contact', ['profiles' => ['default' => []]]);
+    }
 }

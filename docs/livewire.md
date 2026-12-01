@@ -25,7 +25,7 @@ class ContactForm extends Component
 
         Inquiry::createWithVerdict($this->only('name', 'email', 'message'), $verdict);
 
-        if (! $verdict->isSpam) {
+        if ($verdict->passes()) {
             // side effects
         }
 
@@ -34,6 +34,8 @@ class ContactForm extends Component
     }
 }
 ```
+
+`'contact'` is a profile name; define it under `profiles` in `config/form-shield.php` (`'contact' => []`), or call `inspectFormShield()` with no name to use the default profile.
 
 ```blade
 <form wire:submit="save">

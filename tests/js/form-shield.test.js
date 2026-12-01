@@ -91,3 +91,22 @@ test('loading the script twice registers listeners once', () => {
 
     assert.equal(inputs, 1);
 });
+
+test('re-arms a form whose token was replaced in place, as Livewire does on reset', () => {
+    const window = page(form('FIRST'));
+    const email = window.document.querySelector('[name=email]');
+    const token = window.document.querySelector('[data-form-shield-token]');
+    const marker = window.document.querySelector('[data-form-shield-js]');
+
+    email.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+    assert.equal(marker.value, 'FIRST');
+
+    // resetFormShield() mints a new token and clears the marker; Livewire
+    // morphs the values into the same <form> element.
+    token.value = 'SECOND';
+    marker.value = '';
+
+    email.dispatchEvent(new window.Event('input', { bubbles: true }));
+
+    assert.equal(marker.value, 'SECOND');
+});
