@@ -197,12 +197,23 @@ final class FormShieldServiceProvider extends ServiceProvider
         return $merged;
     }
 
-    /** The inline shield script, carrying Vite's CSP nonce when one is set. */
+    /** The inline shield script (the published asset when present), carrying Vite's CSP nonce when one is set. */
     public static function scriptTag(): string
     {
-        static $script = null;
+        /** @var array<string, string> $cache One entry per resolved path and mtime. */
+        static $cache = [];
 
-        $script ??= (string) file_get_contents(__DIR__.'/../resources/js/form-shield.js');
+        $published = public_path('vendor/form-shield/form-shield.js');
+        $path = is_file($published) ? $published : __DIR__.'/../resources/js/form-shield.js';
+
+        clearstatcache(true, $path);
+        $key = $path.'|'.(int) filemtime($path);
+
+        if (! isset($cache[$key])) {
+            $cache = [$key => (string) file_get_contents($path)];
+        }
+
+        $script = $cache[$key];
 
         return app(ViewFactory::class)->make('form-shield::script', [
             'script' => $script,

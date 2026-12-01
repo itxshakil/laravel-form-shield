@@ -17,7 +17,9 @@ use Itxshakil\FormShield\Signals\LegacySignal;
 
 /**
  * Every signal the inspector knows about, built-in and custom. Entries are
- * class names resolved lazily from the container, or ready instances.
+ * class names resolved from the container, or ready instances. Registrations
+ * are configuration and outlive the request; instances do not, so a class name
+ * is resolved afresh for every inspection and holds no worker-lifetime state.
  *
  * A 1.x `Signal` (`fires()`) is wrapped into an `Evaluates` when resolved. The
  * weight given to `extend()` is kept here, as a fallback for a signal whose
@@ -34,9 +36,6 @@ final class SignalRegistry
     /** @var array<string, int> */
     private array $weights = [];
 
-    /** @var array<string, Evaluates> */
-    private array $resolved = [];
-
     public function __construct(private readonly Container $container) {}
 
     /**
@@ -47,7 +46,7 @@ final class SignalRegistry
     {
         $this->signals[$name] = $signal;
         $this->kinds[$name] = $kind ?? $this->kindOf($signal);
-        unset($this->resolved[$name], $this->weights[$name]);
+        unset($this->weights[$name]);
 
         if ($weight !== null) {
             $this->weights[$name] = $weight;
@@ -68,7 +67,7 @@ final class SignalRegistry
 
     public function forget(string $name): void
     {
-        unset($this->signals[$name], $this->kinds[$name], $this->weights[$name], $this->resolved[$name]);
+        unset($this->signals[$name], $this->kinds[$name], $this->weights[$name]);
     }
 
     public function has(string $name): bool
@@ -113,7 +112,7 @@ final class SignalRegistry
 
         foreach ($this->kinds as $name => $signalKind) {
             if ($signalKind === $kind) {
-                $matching[$name] = $this->resolved[$name] ??= $this->resolve($name, $this->signals[$name]);
+                $matching[$name] = $this->resolve($name, $this->signals[$name]);
             }
         }
 

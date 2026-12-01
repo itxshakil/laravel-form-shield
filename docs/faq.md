@@ -22,7 +22,12 @@ The signal is off by default. To use it, set `signals.foreign_script.enabled` to
 It posted without the shield fields. Use `InteractsWithFormShield::formShieldFields()`. See [testing](testing.md).
 
 **Does it work with Octane?**
-Yes. Nothing keeps per-request state on singletons.
+Yes.
+Nothing keeps per-request state in a worker.
+Signals are resolved fresh for every inspection.
+The disposable domain file is reread whenever its modification time or size changes, and a missing file is retried.
+Registrations (`FormShield::extend()` and code policies) are configuration: define them in a service provider's `boot()`, never while handling a request.
+A column that a migration added after the worker booted is picked up without a restart.
 
 **Does it work without a database?**
 Inspection does (it needs the cache only). Storing verdicts and the report need a table: either columns on yours (`form-shield:columns`) or the built-in log (`form-shield:install --log`).

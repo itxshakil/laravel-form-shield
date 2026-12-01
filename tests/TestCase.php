@@ -8,6 +8,7 @@ use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Contracts\MxResolver;
 use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\FormShieldServiceProvider;
+use Itxshakil\FormShield\Signals\DisposableEmail;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Testing\InteractsWithFormShield;
 use Itxshakil\FormShield\Tests\Fixtures\FakeMxResolver;
@@ -25,6 +26,7 @@ abstract class TestCase extends Orchestra
 
         ColumnProbe::flush();
         Hasher::flush();
+        DisposableEmail::flush();
         Carbon::setTestNow('2026-10-03 12:00:00');
 
         $this->mx = new FakeMxResolver;
