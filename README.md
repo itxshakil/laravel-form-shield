@@ -60,6 +60,9 @@ It fails on problems that weaken the shield without any error: a missing `APP_KE
 It warns about a honeypot name autofill recognises, a weight at or over the threshold, and the PCRE JIT being off.
 `php artisan about` also lists the main settings.
 
+Using [Laravel Boost](https://github.com/laravel/boost)? The package ships Boost guidelines that teach your AI agent where the shield goes and how to inspect, store and test.
+Pick `itxshakil/laravel-form-shield` when `php artisan boost:install` lists third-party guidelines.
+
 ## Quick start
 
 **1. Add the shield to your form, and the script once in your layout.**
@@ -163,6 +166,14 @@ $inquiry->markAsSpam(auth()->user());  // a miss
 php artisan form-shield:report "App\Models\Inquiry" --days=60
 php artisan form-shield:report                                # the built-in log
 ```
+
+To make sure someone looks, schedule a daily email of what was quarantined (set `FORM_SHIELD_DIGEST_TO` first):
+
+```php
+Schedule::command('form-shield:digest')->dailyAt('08:00');
+```
+
+See [the quarantine digest](docs/storing-and-reviewing.md#the-quarantine-digest).
 
 ## Optional: reject obvious spam content
 

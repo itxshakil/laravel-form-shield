@@ -7,12 +7,10 @@ namespace Itxshakil\FormShield\Console;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Schema;
-use Itxshakil\FormShield\Concerns\HasSpamVerdict;
+use Itxshakil\FormShield\Console\Concerns\ResolvesVerdictModel;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SpamSource;
 use Itxshakil\FormShield\FormShield;
-use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Verdict;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -30,6 +28,8 @@ use Symfony\Component\Console\Output\OutputInterface;
  */
 final class ReportCommand extends Command
 {
+    use ResolvesVerdictModel;
+
     protected $signature = 'form-shield:report
         {model? : The Eloquent model that stores submissions (uses HasSpamVerdict). Defaults to the built-in log}
         {--days=30 : How far back to measure}
@@ -60,18 +60,9 @@ final class ReportCommand extends Command
 
     public function handle(FormShield $shield): int
     {
-        $argument = $this->argument('model');
-        $model = is_string($argument) && $argument !== '' ? $argument : app(SubmissionRecorder::class)->modelClass();
+        $model = $this->verdictModel();
 
-        if (! class_exists($model) || ! is_subclass_of($model, Model::class)) {
-            $this->error(sprintf('[%s] is not an Eloquent model.', $model));
-
-            return self::FAILURE;
-        }
-
-        if (! in_array(HasSpamVerdict::class, class_uses_recursive($model), true)) {
-            $this->error(sprintf('[%s] does not use %s.', $model, HasSpamVerdict::class));
-
+        if ($model === null) {
             return self::FAILURE;
         }
 
@@ -80,17 +71,7 @@ final class ReportCommand extends Command
         $profile = $this->option('profile');
         $weights = $shield->profile(is_string($profile) && $profile !== '' ? $profile : 'default')->weights();
 
-        /** @var Model $instance */
         $instance = new $model;
-
-        if (! Schema::connection($instance->getConnectionName())->hasTable($instance->getTable())) {
-            $this->error(sprintf(
-                'Table [%s] does not exist. Pass the model that stores your submissions, or run `php artisan form-shield:install` to set up the built-in log.',
-                $instance->getTable(),
-            ));
-
-            return self::FAILURE;
-        }
 
         // Chunked, not get(): every submission writes a row and nothing prunes
         // by default, so the window has no upper bound. One pass fills every tally.

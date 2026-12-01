@@ -30,6 +30,7 @@ Every key is documented inline in `config/form-shield.php`. The important ones:
 | `events` | `true` | Whether the package dispatches its events. |
 | `route` | disabled | The JSON fields endpoint. |
 | `store` | manual, encrypted, 90 days | The built-in submissions log. See [storing and reviewing](storing-and-reviewing.md#option-2-the-built-in-log). |
+| `digest` | no recipients | Who gets `form-shield:digest`, and its review link. See [the quarantine digest](storing-and-reviewing.md#the-quarantine-digest). |
 | `profiles` | `default` | Per-form overrides. See [profiles](profiles.md). |
 
 ## Checking the setup
@@ -66,6 +67,8 @@ Deleting its line from `weights` no longer works, because the package default fi
 FORM_SHIELD_DNS_CHECK=false          # in CI and local dev
 FORM_SHIELD_IP_ALLOWLIST=10.0.0.0/8,203.0.113.4
 FORM_SHIELD_STORE=true               # log every inspection to form_shield_submissions
+FORM_SHIELD_DIGEST_TO=team@example.com
+FORM_SHIELD_REVIEW_URL=https://example.com/admin/quarantine
 ```
 
 ## Artisan commands
@@ -76,6 +79,7 @@ FORM_SHIELD_STORE=true               # log every inspection to form_shield_submi
 | `form-shield:columns {table} [--migrate] [--no-index]` | Writes a migration adding the spam columns to an existing table. `--no-index` leaves out the `is_spam` index. |
 | `form-shield:report [model] [--days=30] [--profile=default] [--without-global-scopes] [--json]` | Precision per signal against reviewed rows. With no model, it reports on the built-in log. `--json` prints it for scripts. |
 | `form-shield:doctor` | Checks the setup; see [Checking the setup](#checking-the-setup). |
+| `form-shield:digest [model] [--hours=24] [--to=*] [--without-global-scopes] [--dry-run]` | Mails a summary of recent quarantine; see [the quarantine digest](storing-and-reviewing.md#the-quarantine-digest). |
 
 ## Publishing other resources
 
