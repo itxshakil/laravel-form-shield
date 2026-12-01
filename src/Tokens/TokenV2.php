@@ -7,6 +7,7 @@ namespace Itxshakil\FormShield\Tokens;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Carbon;
+use Itxshakil\FormShield\PolicyRegistry;
 use Itxshakil\FormShield\Support\CacheKey;
 use Itxshakil\FormShield\Support\Value;
 use RuntimeException;
@@ -33,6 +34,7 @@ final class TokenV2
     public function __construct(
         private readonly Config $config,
         private readonly CacheFactory $cache,
+        private readonly PolicyRegistry $policies,
     ) {}
 
     public function mint(string $profile, ?string $sessionId = null, ?int $issuedAt = null): string
@@ -43,7 +45,7 @@ final class TokenV2
             'v2',
             $this->encode((string) ($issuedAt ?? Carbon::now()->getTimestamp())),
             $this->encode($profile),
-            $this->encode(random_bytes(8).$this->fingerprint($key)),
+            $this->encode(random_bytes(16)),
         ];
 
         $body = implode('.', $parts);
@@ -70,15 +72,9 @@ final class TokenV2
         }
 
         $body = implode('.', array_slice($parts, 0, 4));
-        $fingerprint = substr($nonce, 8);
-        $known = false;
         $signed = false;
 
         foreach ($this->keys() as $key) {
-            if (hash_equals($this->fingerprint($key), $fingerprint)) {
-                $known = true;
-            }
-
             if (hash_equals($this->mac($body, $sessionId, $key), $mac)) {
                 $signed = true;
 
@@ -87,13 +83,9 @@ final class TokenV2
         }
 
         if (! $signed) {
-            return TokenResult::failed(match (true) {
-                ! $known => TokenFailure::KeyRotated,
-                // A bound token checked against the wrong session fails its
-                // MAC the same way a tampered one does; they can't be told apart.
-                $sessionId !== null => TokenFailure::WrongSession,
-                default => TokenFailure::BadSignature,
-            });
+            // A bound token checked against the wrong session fails its MAC the
+            // same way a tampered one does; they can't be told apart.
+            return TokenResult::failed($sessionId !== null ? TokenFailure::WrongSession : TokenFailure::BadSignature);
         }
 
         if (! hash_equals($tokenProfile, $profile)) {
@@ -127,8 +119,9 @@ final class TokenV2
     private function spend(string $nonce, string $profile): bool
     {
         $store = Value::string($this->config->get('form-shield.cache_store'));
-        $profiles = Value::map($this->config->get('form-shield.profiles'));
-        $maxAge = Value::int(Value::map($profiles[$profile] ?? [])['max_age_seconds'] ?? $this->config->get('form-shield.max_age_seconds'), 43200);
+        // The policy's own lifetime, code overrides included: the nonce must be
+        // remembered for as long as the token it spends is accepted.
+        $maxAge = $this->policies->resolve($profile, Value::map($this->config->get('form-shield')))->int('max_age_seconds', 43200);
 
         return $this->cache->store($store === '' ? null : $store)->add(CacheKey::make('nonce', $nonce), 1, $maxAge);
     }
@@ -160,11 +153,6 @@ final class TokenV2
     private function mac(string $body, ?string $sessionId, string $key): string
     {
         return hash_hmac('sha256', $sessionId === null ? $body : $body.'.'.$sessionId, $key, true);
-    }
-
-    private function fingerprint(string $key): string
-    {
-        return substr(hash_hmac('sha256', 'key-id', $key, true), 0, 8);
     }
 
     private function encode(string $value): string

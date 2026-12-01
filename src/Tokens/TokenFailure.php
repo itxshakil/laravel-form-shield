@@ -12,7 +12,10 @@ enum TokenFailure: string
     /** Not a token this package could have minted. */
     case Malformed = 'malformed';
 
-    /** Right shape and signing key, wrong signature: the token was altered. */
+    /**
+     * Right shape, but no key (APP_KEY or APP_PREVIOUS_KEYS) verifies the
+     * signature: the token was altered, or signed with a key that is gone.
+     */
     case BadSignature = 'bad_signature';
 
     /** A genuine token, minted for another profile. */
@@ -23,7 +26,4 @@ enum TokenFailure: string
 
     /** A single-use token that was already verified once. */
     case Spent = 'spent';
-
-    /** Signed with a key that is no longer in `APP_KEY` or `APP_PREVIOUS_KEYS`. */
-    case KeyRotated = 'key_rotated';
 }

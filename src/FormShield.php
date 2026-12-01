@@ -27,7 +27,6 @@ use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Testing\FormShieldFake;
-use Itxshakil\FormShield\Tokens\TokenFailure;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -285,10 +284,6 @@ final class FormShield
         $profile = $this->policies->nameFor($request, $profile);
         $resolved = $this->profile($profile);
         $token = $this->token->verify(Submission::fromRequest($request)->string($resolved->field('timestamp')), $profile, consume: false);
-
-        if ($token->failure === TokenFailure::KeyRotated) {
-            return true;
-        }
 
         return $token->valid
             && $token->issuedAt !== null

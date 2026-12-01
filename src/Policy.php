@@ -11,6 +11,7 @@ use Itxshakil\FormShield\Config\LegacyConfig;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\SignalMode;
 use Itxshakil\FormShield\Support\Value;
+use Itxshakil\FormShield\Tokens\TokenV2;
 
 /**
  * The effective settings for one named form, and the fluent builder for them.
@@ -616,6 +617,9 @@ class Policy
      * Whether the shield script ran: it writes the token's marker into the JS field on
      * the visitor's first interaction. Always false on a policy with
      * `requires_token` off, which has no script.
+     *
+     * A 1.x page still open during the `tokens.legacy_until` window runs the 1.x
+     * script, which copied the token itself into the JS field: that counts too.
      */
     public function scriptRan(Submission $submission): bool
     {
@@ -626,7 +630,12 @@ class Policy
         $marker = $submission->string($this->field('js'));
         $token = $submission->string($this->field('timestamp'));
 
-        return $marker !== '' && $token !== '' && hash_equals(Token::marker($token), $marker);
+        if ($marker === '' || $token === '') {
+            return false;
+        }
+
+        return hash_equals(Token::marker($token), $marker)
+            || (! str_starts_with($token, TokenV2::PREFIX) && hash_equals($token, $marker));
     }
 
     /** @return array<string, mixed> */

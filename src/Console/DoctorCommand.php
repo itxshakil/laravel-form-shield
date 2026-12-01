@@ -7,6 +7,7 @@ namespace Itxshakil\FormShield\Console;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use Itxshakil\FormShield\Challenges\ChallengeManager;
@@ -41,6 +42,8 @@ final class DoctorCommand extends Command
     public function handle(Config $config, SubmissionRecorder $recorder, ChallengeManager $challenges): int
     {
         $this->checkAppKey($config);
+        $this->checkPreviousKeys($config);
+        $this->checkLegacyWindow($config);
         $this->checkHashKey($config);
         $this->checkHoneypotName($config);
         $this->checkCacheStores($config);
@@ -72,6 +75,46 @@ final class DoctorCommand extends Command
         }
 
         $this->reportPass('APP_KEY');
+    }
+
+    private function checkPreviousKeys(Config $config): void
+    {
+        if (Value::strings($config->get('app.previous_keys')) === []) {
+            $this->reportWarning('APP_PREVIOUS_KEYS', 'Empty. Tokens are signed with APP_KEY, so rotating it without moving the old key into APP_PREVIOUS_KEYS quarantines every submission from forms that are already open.');
+
+            return;
+        }
+
+        $this->reportPass('APP_PREVIOUS_KEYS');
+    }
+
+    /** The 1.x token window should close once every 1.x page could have expired anyway. */
+    private function checkLegacyWindow(Config $config): void
+    {
+        $until = Value::nullableInt($config->get('form-shield.tokens.legacy_until'));
+
+        if ($until === null) {
+            return;
+        }
+
+        $maxAge = Value::int($config->get('form-shield.max_age_seconds'), 43200);
+
+        foreach (Value::map($config->get('form-shield.profiles')) as $profile) {
+            $maxAge = max($maxAge, Value::int(Value::map($profile)['max_age_seconds'] ?? null, 0));
+        }
+
+        $latest = Carbon::now()->getTimestamp() + $maxAge;
+
+        if ($until > $latest) {
+            $this->reportWarning(
+                'tokens.legacy_until',
+                sprintf('Accepts 1.x tokens until %s, past the %d seconds a token lives. Set it to at most the deploy time plus max_age_seconds, then remove it.', Carbon::createFromTimestamp($until)->toDateTimeString(), $maxAge),
+            );
+
+            return;
+        }
+
+        $this->reportPass('tokens.legacy_until');
     }
 
     private function checkHashKey(Config $config): void

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Itxshakil\FormShield\Contracts\DeferredSignal;
+use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Events\SubmissionInspected;
 use Itxshakil\FormShield\Events\SubmissionQuarantined;
@@ -16,6 +18,7 @@ use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
 use Itxshakil\FormShield\Tests\Fixtures\ScopedUser;
 use Itxshakil\FormShield\Tests\Fixtures\User;
 use Itxshakil\FormShield\Tests\TestCase;
+use Itxshakil\FormShield\Token;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
 
@@ -141,7 +144,7 @@ final class InspectorTest extends TestCase
     }
 
     #[Test]
-    public function a_token_signed_with_a_rotated_away_key_reads_as_expired(): void
+    public function a_token_signed_with_a_rotated_away_key_is_a_hard_no_token(): void
     {
         $payload = $this->humanPayload();
 
@@ -149,8 +152,42 @@ final class InspectorTest extends TestCase
 
         $verdict = $this->inspect($payload);
 
-        self::assertTrue($verdict->isExpired);
-        self::assertFalse($verdict->passes());
+        self::assertSame(Action::Quarantine, $verdict->action);
+        self::assertSame('no_token', $verdict->reason);
+    }
+
+    #[Test]
+    public function a_forged_key_fingerprint_with_a_swapped_profile_is_quarantined_not_expired(): void
+    {
+        config(['form-shield.profiles.booking' => []]);
+        $payload = $this->humanPayload();
+        $parts = explode('.', $payload['_fs_started']);
+        $parts[2] = rtrim(strtr(base64_encode('booking'), '+/', '-_'), '=');
+        $parts[3] = rtrim(strtr(base64_encode(random_bytes(16)), '+/', '-_'), '=');
+        $payload['_fs_started'] = implode('.', $parts);
+        $payload['_fs_js'] = Token::marker($payload['_fs_started']);
+
+        $verdict = $this->inspect($payload, 'booking');
+
+        self::assertSame(Action::Quarantine, $verdict->action);
+        self::assertSame('no_token', $verdict->reason);
+        self::assertFalse($this->app->make(\Itxshakil\FormShield\FormShield::class)->isExpired(
+            Request::create('/', 'POST', $payload),
+            'booking',
+        ));
+    }
+
+    #[Test]
+    public function a_legacy_token_copied_into_the_js_field_counts_as_the_script_running(): void
+    {
+        config(['form-shield.tokens.legacy_until' => now()->addHour()->getTimestamp()]);
+        $legacy = encrypt((string) now()->subSeconds(30)->getTimestamp(), false);
+        $payload = $this->humanPayload(['_fs_started' => $legacy, '_fs_js' => $legacy]);
+
+        $verdict = $this->inspect($payload);
+
+        self::assertTrue($verdict->passes());
+        self::assertArrayNotHasKey('no_js', $verdict->signals);
     }
 
     #[Test]

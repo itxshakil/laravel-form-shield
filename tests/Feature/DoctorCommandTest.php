@@ -28,6 +28,51 @@ final class DoctorCommandTest extends TestCase
     }
 
     #[Test]
+    public function no_previous_keys_warns_that_rotating_app_key_breaks_open_forms(): void
+    {
+        config()->set('app.previous_keys', []);
+
+        [$code, $output] = $this->doctor();
+
+        self::assertSame(0, $code);
+        self::assertStringContainsString('APP_PREVIOUS_KEYS', $output);
+        self::assertStringContainsString('forms that are already open', $output);
+    }
+
+    #[Test]
+    public function previous_keys_pass(): void
+    {
+        config()->set('app.previous_keys', ['base64:'.base64_encode(str_repeat('o', 32))]);
+
+        [, $output] = $this->doctor();
+
+        self::assertStringNotContainsString('forms that are already open', $output);
+    }
+
+    #[Test]
+    public function a_legacy_window_longer_than_a_token_lives_warns(): void
+    {
+        config()->set('form-shield.tokens.legacy_until', now()->addDays(30)->getTimestamp());
+
+        [$code, $output] = $this->doctor();
+
+        self::assertSame(0, $code);
+        self::assertStringContainsString('tokens.legacy_until', $output);
+        self::assertStringContainsString('WARN', $output);
+    }
+
+    #[Test]
+    public function a_legacy_window_within_a_token_lifetime_passes(): void
+    {
+        config()->set('form-shield.tokens.legacy_until', now()->addHour()->getTimestamp());
+
+        [, $output] = $this->doctor();
+
+        self::assertStringContainsString('tokens.legacy_until', $output);
+        self::assertStringNotContainsString('past the', $output);
+    }
+
+    #[Test]
     public function an_autofill_prone_honeypot_name_warns_without_failing(): void
     {
         config()->set('form-shield.fields.honeypot', 'fax_number');

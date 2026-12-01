@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Tests\Unit;
 
 use Illuminate\Support\Facades\Cache;
+use Itxshakil\FormShield\Facades\FormShield;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Token;
 use Itxshakil\FormShield\Tokens\TokenFailure;
@@ -111,13 +112,59 @@ final class TokenV2Test extends TestCase
     }
 
     #[Test]
-    public function a_key_change_without_previous_keys_reads_as_key_rotated(): void
+    public function a_key_change_without_previous_keys_is_a_bad_signature(): void
     {
         $token = $this->token->mint('contact');
 
         config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
 
-        self::assertSame(TokenFailure::KeyRotated, $this->token->verify($token, 'contact')->failure);
+        self::assertSame(TokenFailure::BadSignature, $this->token->verify($token, 'contact')->failure);
+    }
+
+    #[Test]
+    public function a_forged_nonce_is_a_bad_signature(): void
+    {
+        $parts = explode('.', $this->token->mint('contact'));
+        $parts[3] = $this->encode(random_bytes(16));
+
+        self::assertSame(TokenFailure::BadSignature, $this->token->verify(implode('.', $parts), 'contact')->failure);
+    }
+
+    #[Test]
+    public function a_profile_swapped_token_with_a_forged_nonce_is_a_bad_signature(): void
+    {
+        $parts = explode('.', $this->token->mint('contact'));
+        $parts[2] = $this->encode('signup');
+        $parts[3] = $this->encode(random_bytes(16));
+
+        self::assertSame(TokenFailure::BadSignature, $this->token->verify(implode('.', $parts), 'signup')->failure);
+    }
+
+    #[Test]
+    public function the_nonce_is_sixteen_random_bytes(): void
+    {
+        $nonces = [];
+
+        foreach (range(1, 5) as $i) {
+            $nonces[] = substr($this->decode(explode('.', $this->token->mint('contact'))[3]), 8);
+        }
+
+        // No key-derived tail shared between tokens.
+        self::assertCount(5, array_unique($nonces));
+    }
+
+    #[Test]
+    public function a_spent_nonce_is_remembered_for_the_policy_max_age(): void
+    {
+        config(['form-shield.tokens.single_use' => true]);
+        FormShield::policy('long')->maxAge(100000);
+        $token = $this->token->mint('long');
+
+        self::assertTrue($this->token->verify($token, 'long')->valid);
+
+        $this->travel(50000)->seconds();
+
+        self::assertSame(TokenFailure::Spent, $this->token->verify($token, 'long')->failure);
     }
 
     #[Test]
@@ -188,6 +235,11 @@ final class TokenV2Test extends TestCase
         self::assertNotSame($token, Token::marker($token));
         self::assertSame(64, strlen(Token::marker($token)));
         self::assertSame(hash('sha256', 'form-shield-marker:'.$token), Token::marker($token));
+    }
+
+    private function encode(string $value): string
+    {
+        return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
     }
 
     private function decode(string $value): string

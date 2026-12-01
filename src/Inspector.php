@@ -20,7 +20,6 @@ use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Support\EmailDomain;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
-use Itxshakil\FormShield\Tokens\TokenFailure;
 use Throwable;
 
 /**
@@ -147,10 +146,6 @@ final class Inspector implements InspectorContract
         if (! $solved && $profile->bool('requires_token', true)) {
             $token = $this->token->verify($submission->string($profile->field('timestamp')), $profile->name);
             $tokenValid = $token->valid;
-
-            if ($token->failure === TokenFailure::KeyRotated && $findings === []) {
-                return Verdict::expired($profile->name);
-            }
 
             if (! $token->valid || $token->issuedAt === null) {
                 $findings[] = new Finding(Reason::NoToken->value, 0, true);
