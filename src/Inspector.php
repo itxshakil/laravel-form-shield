@@ -280,13 +280,9 @@ final class Inspector implements InspectorContract
     /** Seconds left on the sender's ban, or null when it is not banned. An allowlisted address is never banned. */
     private function banLeft(Submission $submission, Policy $profile): ?int
     {
-        $ip = $submission->ip();
+        $ip = $this->limiter->trackedIp($submission, $profile);
 
-        if ($ip === null || $ip === '' || $this->limiter->isAllowlisted($ip, $profile)) {
-            return null;
-        }
-
-        return $this->bans->banned(Hasher::ip($ip), Hasher::network($ip, $profile));
+        return $ip === null ? null : $this->bans->banned(Hasher::ip($ip), Hasher::network($ip, $profile));
     }
 
     /** @param list<Finding> $would */
@@ -308,9 +304,9 @@ final class Inspector implements InspectorContract
      */
     private function strike(Submission $submission, Policy $profile, Verdict $verdict): ?Finding
     {
-        $ip = $submission->ip();
+        $ip = $verdict->action === Action::Quarantine ? $this->limiter->trackedIp($submission, $profile) : null;
 
-        if ($verdict->action !== Action::Quarantine || $ip === null || $ip === '' || $this->limiter->isAllowlisted($ip, $profile)) {
+        if ($ip === null) {
             return null;
         }
 

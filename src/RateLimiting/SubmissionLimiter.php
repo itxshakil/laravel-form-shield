@@ -103,13 +103,9 @@ final class SubmissionLimiter
     /** Attempts from the sender's network for this profile in the current day. */
     public function networkAttempts(Submission $submission, Policy $profile): int
     {
-        $ip = $submission->ip();
+        $ip = $this->trackedIp($submission, $profile);
 
-        if ($ip === null || $ip === '' || $this->isAllowlisted($ip, $profile)) {
-            return 0;
-        }
-
-        return Value::int($this->limiter()->attempts($this->networkKey($ip, $profile)));
+        return $ip === null ? 0 : Value::int($this->limiter()->attempts($this->networkKey($ip, $profile)));
     }
 
     /**
@@ -130,6 +126,14 @@ final class SubmissionLimiter
         // hit() increments and returns the new count in one step, so two
         // concurrent requests can't both spend the last exemption.
         return $this->limiter()->hit($this->exemptionKey($email, $profile), self::DAY) <= $max;
+    }
+
+    /** The sender's address, or null when it has none or is allowlisted: the address counts and bans apply to. */
+    public function trackedIp(Submission $submission, Policy $profile): ?string
+    {
+        $ip = $submission->ip();
+
+        return $ip === null || $ip === '' || $this->isAllowlisted($ip, $profile) ? null : $ip;
     }
 
     public function isAllowlisted(string $ip, Policy $profile): bool
