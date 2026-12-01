@@ -37,7 +37,7 @@ class Policy
     /** The rules `reportOnly()` can take. */
     public const REPORTABLE = ['challenge', 'ban', 'rate_limit'];
 
-    /** @var array<string, bool> Names already warned about, so a typo logs once per process. */
+    /** @var array<string, bool> Warnings already logged, so each logs once per process. */
     private static array $warned = [];
 
     /** @var array<string, mixed> */
@@ -73,7 +73,7 @@ class Policy
         return $policy;
     }
 
-    /** @internal Forgets which undefined names were warned about. */
+    /** @internal Forgets which warnings were logged. */
     public static function flushWarnings(): void
     {
         self::$warned = [];
@@ -306,7 +306,11 @@ class Policy
         $code = $this->overrides ?? [];
 
         if ($this->name !== 'default' && ! array_key_exists($this->name, $profiles) && $this->overrides === null) {
-            self::warnUndefined($this->name);
+            self::warnOnce($this->name, sprintf(
+                "Form Shield policy [%s] is not defined, so the default policy applies. Define it with FormShield::policy('%s') in a service provider, or under 'profiles' in config/form-shield.php.",
+                $this->name,
+                $this->name,
+            ));
         }
 
         $profile = Value::map($profiles[$this->name] ?? $profiles['default'] ?? []);
@@ -360,47 +364,24 @@ class Policy
         $this->only = $only;
 
         if ($this->hasInvalidBands()) {
-            self::warnBands($this->name);
+            self::warnOnce('bands:'.$this->name, sprintf(
+                'Form Shield policy [%s] sets challenge_above at or over its quarantine band, so no challenge band applies. Set challenge_above below quarantine_above (the threshold when unset).',
+                $this->name,
+            ));
         }
     }
 
-    private static function warnBands(string $name): void
+    private static function warnOnce(string $key, string $message): void
     {
-        $key = 'bands:'.$name;
-
         if (isset(self::$warned[$key])) {
             return;
         }
 
         self::$warned[$key] = true;
 
-        if (! Container::getInstance()->bound('log')) {
-            return;
+        if (Container::getInstance()->bound('log')) {
+            Log::warning($message);
         }
-
-        Log::warning(sprintf(
-            'Form Shield policy [%s] sets challenge_above at or over its quarantine band, so no challenge band applies. Set challenge_above below quarantine_above (the threshold when unset).',
-            $name,
-        ));
-    }
-
-    private static function warnUndefined(string $name): void
-    {
-        if (isset(self::$warned[$name])) {
-            return;
-        }
-
-        self::$warned[$name] = true;
-
-        if (! Container::getInstance()->bound('log')) {
-            return;
-        }
-
-        Log::warning(sprintf(
-            "Form Shield policy [%s] is not defined, so the default policy applies. Define it with FormShield::policy('%s') in a service provider, or under 'profiles' in config/form-shield.php.",
-            $name,
-            $name,
-        ));
     }
 
     public function get(string $key, mixed $default = null): mixed
