@@ -88,9 +88,21 @@ php artisan migrate
 
 See [Content signals](docs/signals.md#content-signals).
 
-**Upgrading to 1.2.** Browser and password-manager autofill could fill the honeypot and silently quarantine a real person.
+**Upgrading to 1.2.** Two changes: autofill no longer quarantines people silently, and attempts are counted per network.
+
+If you published the config, add the two new weights, or they score 0 (`honeypot_with_js` falls back to 3 on its own):
+
+```php
+'weights' => [
+    // ...
+    'honeypot_with_js' => 3,
+    'busy_network' => 2,
+],
+```
+
+*Honeypot autofill.* Browser and password-manager autofill could fill the honeypot and silently quarantine a real person.
 - A filled honeypot is now hard only when the shield script didn't run.
-  When it did, the fill scores as the soft signal `honeypot_with_js` (weight 3, also used when your published `weights` lack the key).
+  When it did, the fill scores as the soft signal `honeypot_with_js` (weight 3).
   A test that posts a filled honeypot to prove quarantine should send `$this->formShieldFields(withJs: false)`, the shape a bot sends.
 - The honeypot carries password-manager opt-out attributes, and the default name is now `form_reference`.
   A published config keeps `fax_number`; change `fields.honeypot` to `form_reference` (or any name autofill won't recognise) to get the fix.
@@ -101,8 +113,7 @@ See [Content signals](docs/signals.md#content-signals).
   With `allowed_fields` set, each of those posts fires `unexpected_fields` (+2) in that window.
 - Move `<x-form-shield />` to the end of each form, just before the submit button.
 
-**Upgrading to 1.2.** Every attempt now also counts against the sender's network (/24 or /64), and the new soft signal `busy_network` (weight 2) fires after `busy_network_after` (5) attempts a day from one network.
-- A published config has no `busy_network` weight, so the signal scores 0 until you add `'busy_network' => 2` to `weights`.
+*Busy networks.* Every attempt also counts against the sender's network (/24 or /64), and the soft signal `busy_network` (weight 2) fires after `busy_network_after` (5) attempts a day from one network.
 - Check your [trusted proxies](docs/rate-limits.md#behind-a-proxy) first: if every visitor shares the proxy's IP, every visitor counts against one network.
 - A test that inspects more than five times from one network (127.0.0.1 in HTTP tests) will see the signal. Vary the IP, or leave `busy_network` out of that profile's `signals`.
 
