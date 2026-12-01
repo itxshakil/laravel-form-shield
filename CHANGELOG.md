@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-01
+
+### Added
+- `php artisan form-shield:digest` mails a summary of the submissions quarantined in the last day: counts by reason, the soft signals behind any score, and how many are waiting for review.
+  A quarantined sender sees a normal success message, so this is how a real person caught by mistake gets found.
+  Configure it with `FORM_SHIELD_DIGEST_TO` and, optionally, `FORM_SHIELD_REVIEW_URL`, and schedule it.
+- Laravel Boost guidelines: pick `itxshakil/laravel-form-shield` in `php artisan boost:install` and your AI agent learns where the shield goes and how to inspect, store and test.
+
+### Fixed
+- Two concurrent requests could both take the last slot under a rate cap, because the count was read and written separately.
+  Each attempt is now counted first and compared after, and a rejected request's counts are taken back.
+
 ## [1.3.0] - 2026-12-01
 
 ### Added
@@ -141,7 +153,8 @@ First release. It ships what was planned as 1.0, 1.1 and 1.2 in a single version
 - Per-profile daily and global hourly caps per IP, with an IPv4/IPv6 CIDR allowlist and a `rate_limited` verdict (a 429 from the middleware).
 - Events: `SubmissionInspected`, `SubmissionQuarantined`, `SubmissionReviewed`.
 
-[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.1.0...v1.2.0
