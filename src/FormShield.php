@@ -44,6 +44,9 @@ final class FormShield
 
     public const SOLVED_ATTRIBUTE = 'form_shield.solved';
 
+    /** Set when `policyUsing()` picked the request's policy, rather than the app naming it. */
+    public const RESOLVED_ATTRIBUTE = 'form_shield.policy_resolved';
+
     public function __construct(
         private readonly Container $container,
         private readonly Config $config,
@@ -66,7 +69,7 @@ final class FormShield
     {
         if ($submission instanceof Request) {
             $request = $submission;
-            $profile = $this->policies->nameFor($request, $profile);
+            $profile = $this->policyName($request, $profile);
             $cached = $this->cachedVerdict($request);
 
             if ($cached !== null && $cached->profile === $profile) {
@@ -77,6 +80,10 @@ final class FormShield
 
             if ($request->attributes->get(self::COUNTED_ATTRIBUTE) === true) {
                 $submission = $submission->withAttemptCounted();
+            }
+
+            if ($request->attributes->get(self::RESOLVED_ATTRIBUTE) === true) {
+                $submission = $submission->withPolicyResolved();
             }
 
             // The replay of a solved challenge: its first pass was already
@@ -253,7 +260,7 @@ final class FormShield
      */
     public function throttle(Request $request, string $profile = 'default'): ?int
     {
-        $profile = $this->policies->nameFor($request, $profile);
+        $profile = $this->policyName($request, $profile);
         $policy = $this->profile($profile);
         $ip = $request->ip();
 
@@ -281,7 +288,7 @@ final class FormShield
     /** Whether the request carries a valid token older than the profile allows. */
     public function isExpired(Request $request, string $profile = 'default'): bool
     {
-        $profile = $this->policies->nameFor($request, $profile);
+        $profile = $this->policyName($request, $profile);
         $resolved = $this->profile($profile);
         $token = $this->token->verify(Submission::fromRequest($request)->string($resolved->field('timestamp')), $profile, consume: false);
 
@@ -299,12 +306,15 @@ final class FormShield
 
     /**
      * Freshly minted shield inputs, keyed by field name, for SPAs, Inertia
-     * props, Livewire state and JSON clients. The token is bound to `$profile`.
+     * props, Livewire state and JSON clients. The token is bound to `$profile`;
+     * without one, to the policy `policyUsing()` picks for the current request,
+     * so the form and its submission agree.
      *
      * @return array<string, string>
      */
-    public function fields(string $profile = 'default'): array
+    public function fields(?string $profile = null): array
     {
+        $profile ??= $this->currentPolicy();
         $names = $this->fieldNames();
 
         return [
@@ -320,8 +330,9 @@ final class FormShield
      *
      * @return array{names: array{honeypot: string, timestamp: string, js: string}, values: array<string, string>, expires_at: int}
      */
-    public function fieldSet(string $profile = 'default'): array
+    public function fieldSet(?string $profile = null): array
     {
+        $profile ??= $this->currentPolicy();
         $values = $this->fields($profile);
         $names = $this->fieldNames();
         $issuedAt = Token::issuedAt($values[$names['timestamp']]) ?? Carbon::now()->getTimestamp();
@@ -424,7 +435,21 @@ final class FormShield
     /** The policy name this request uses when it names none. */
     public function policyName(Request $request, string $profile = 'default'): string
     {
-        return $this->policies->nameFor($request, $profile);
+        $name = $this->policies->nameFor($request, $profile);
+
+        if ($name !== $profile) {
+            $request->attributes->set(self::RESOLVED_ATTRIBUTE, true);
+        }
+
+        return $name;
+    }
+
+    /** The policy the current request uses when it names none: what the resolver picks, else `default`. */
+    private function currentPolicy(): string
+    {
+        $request = $this->container->bound('request') ? $this->container->make('request') : null;
+
+        return $request instanceof Request ? $this->policies->nameFor($request, 'default') : 'default';
     }
 
     /** Swap the inspector for a fake that records inspections and returns a fixed verdict. */

@@ -25,6 +25,7 @@ final class Submission
         private readonly bool $attemptCounted = false,
         private readonly bool $deferredQueued = false,
         private readonly bool $challengeSolved = false,
+        private readonly bool $policyResolved = false,
     ) {}
 
     public static function fromRequest(Request $request): self
@@ -109,7 +110,7 @@ final class Submission
      */
     public function withAttemptCounted(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, true, $this->deferredQueued, $this->challengeSolved);
+        return new self($this->data, $this->ip, $this->userAgent, true, $this->deferredQueued, $this->challengeSolved, $this->policyResolved);
     }
 
     /**
@@ -118,7 +119,7 @@ final class Submission
      */
     public function withDeferredQueued(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, true, $this->challengeSolved);
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, true, $this->challengeSolved, $this->policyResolved);
     }
 
     /**
@@ -131,7 +132,24 @@ final class Submission
      */
     public function withChallengeSolved(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->deferredQueued, true);
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->deferredQueued, true, $this->policyResolved);
+    }
+
+    /**
+     * A copy marked as inspected under the policy `FormShield::policyUsing()`
+     * picked, not one the app named. Its token may still be one minted for
+     * `default` before the resolver was added, and that is accepted.
+     *
+     * @internal Set by FormShield when the resolver chose the policy.
+     */
+    public function withPolicyResolved(): self
+    {
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->deferredQueued, $this->challengeSolved, true);
+    }
+
+    public function policyResolved(): bool
+    {
+        return $this->policyResolved;
     }
 
     public function challengeSolved(): bool

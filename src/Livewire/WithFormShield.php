@@ -19,12 +19,21 @@ use Itxshakil\FormShield\Verdict;
  *     {
  *         use WithFormShield;
  *
+ *         protected function formShieldProfile(): string
+ *         {
+ *             return 'contact';
+ *         }
+ *
  *         public function save(): void
  *         {
- *             $verdict = $this->inspectFormShield('contact', ['email' => $this->email, 'message' => $this->message]);
+ *             $verdict = $this->inspectFormShield(data: ['email' => $this->email, 'message' => $this->message]);
  *             // ...
  *         }
  *     }
+ *
+ * The token is bound to a policy when the component mounts, before any
+ * submission names one, so formShieldProfile() names it once for mount,
+ * reset and inspection.
  *
  * and render `<x-form-shield wire />` inside the component's <form>.
  *
@@ -46,14 +55,22 @@ trait WithFormShield
     /** Livewire calls mount<TraitName>() automatically. */
     public function mountWithFormShield(): void
     {
-        $this->formShield = FormShield::fields();
+        $this->formShield = FormShield::fields($this->formShieldProfile());
+    }
+
+    /** The policy this component's form uses. Override it for any policy but `default`. */
+    protected function formShieldProfile(): string
+    {
+        return 'default';
     }
 
     /**
+     * @param  string|null  $profile  Defaults to formShieldProfile(), the policy the token was minted for.
      * @param  array<string, mixed>|null  $data  The form values to score. Defaults to the component's public properties.
      */
-    protected function inspectFormShield(string $profile = 'default', ?array $data = null): Verdict
+    protected function inspectFormShield(?string $profile = null, ?array $data = null): Verdict
     {
+        $profile ??= $this->formShieldProfile();
         $data ??= $this->formShieldPayload();
         unset($data['formShield']);
 
@@ -114,7 +131,7 @@ trait WithFormShield
     /** New token, e.g. after a successful submit when the form stays on screen. */
     protected function resetFormShield(): void
     {
-        $this->formShield = FormShield::fields();
+        $this->formShield = FormShield::fields($this->formShieldProfile());
     }
 
     /**

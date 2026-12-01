@@ -17,7 +17,8 @@ use Itxshakil\FormShield\Token;
  * Renders the honeypot, the signed token and the JS marker.
  *
  *     <x-form-shield />
- *     <x-form-shield profile="contact" />   (a token for that profile; default `default`)
+ *     <x-form-shield profile="contact" />   (a token for that profile; without one, the policy
+ *                                          FormShield::policyUsing() picks for this request, else `default`)
  *     <x-form-shield wire />           (inside a Livewire component using WithFormShield)
  */
 final class FormShield extends Component
@@ -38,8 +39,10 @@ final class FormShield extends Component
 
     public ?int $expiresAt = null;
 
-    public function __construct(Token $token, ShieldManager $shield, public bool $wire = false, public string $wireProperty = 'formShield', public string $profile = 'default')
+    public function __construct(Token $token, ShieldManager $shield, public bool $wire = false, public string $wireProperty = 'formShield', public ?string $profile = null)
     {
+        $profile ??= $shield->policyName(request(), 'default');
+        $this->profile = $profile;
         $names = $shield->fieldNames();
         $class = Value::string(config('form-shield.honeypot_class'));
 

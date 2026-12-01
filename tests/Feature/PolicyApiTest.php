@@ -6,6 +6,7 @@ namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
@@ -15,6 +16,7 @@ use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Tests\TestCase;
+use Itxshakil\FormShield\Token;
 use PHPUnit\Framework\Attributes\Test;
 
 final class PolicyApiTest extends TestCase
@@ -128,6 +130,80 @@ final class PolicyApiTest extends TestCase
 
         self::assertSame('contact', FormShield::inspect($request, 'contact')->profile);
         self::assertSame('strict', FormShield::inspect(Request::create('/x', 'POST'))->profile);
+    }
+
+    #[Test]
+    public function the_component_mints_for_the_policy_the_resolver_picks(): void
+    {
+        FormShield::policy('strict');
+        FormShield::policyUsing(static fn (Request $request): string => $request->header('X-Form') === 'strict' ? 'strict' : 'default');
+
+        $page = Request::create('/form', 'GET');
+        $page->headers->set('X-Form', 'strict');
+        $this->app->instance('request', $page);
+
+        preg_match('/name="_fs_started" value="([^"]+)"/', Blade::render('<x-form-shield />'), $match);
+        $token = $match[1];
+
+        self::assertSame('strict', base64_decode(strtr(explode('.', $token)[2], '-_', '+/')));
+
+        $this->travel(30)->seconds();
+        $post = Request::create('/form', 'POST', $this->humanPayload(['_fs_started' => $token, '_fs_js' => Token::marker($token)]), server: ['REMOTE_ADDR' => '198.51.100.7', 'HTTP_USER_AGENT' => 'Mozilla/5.0']);
+        $post->headers->set('X-Form', 'strict');
+
+        $verdict = FormShield::inspect($post);
+
+        self::assertSame('strict', $verdict->profile);
+        self::assertTrue($verdict->passes(), json_encode($verdict));
+    }
+
+    #[Test]
+    public function fields_without_a_profile_mint_for_the_resolved_policy(): void
+    {
+        FormShield::policy('strict');
+        FormShield::policyUsing(static fn (): string => 'strict');
+
+        $token = FormShield::fields()['_fs_started'];
+
+        self::assertSame('strict', base64_decode(strtr(explode('.', $token)[2], '-_', '+/')));
+        self::assertSame('default', base64_decode(strtr(explode('.', FormShield::fields('default')['_fs_started'])[2], '-_', '+/')));
+    }
+
+    #[Test]
+    public function a_resolved_policy_still_accepts_a_token_minted_for_default(): void
+    {
+        FormShield::policy('strict');
+        FormShield::policyUsing(static fn (): string => 'strict');
+
+        $post = Request::create('/form', 'POST', $this->humanPayload(), server: ['REMOTE_ADDR' => '198.51.100.7', 'HTTP_USER_AGENT' => 'Mozilla/5.0']);
+
+        $verdict = FormShield::inspect($post);
+
+        self::assertSame('strict', $verdict->profile);
+        self::assertTrue($verdict->passes(), json_encode($verdict));
+    }
+
+    #[Test]
+    public function an_explicit_policy_never_accepts_a_token_minted_for_default(): void
+    {
+        FormShield::policy('contact');
+        FormShield::policyUsing(static fn (): string => 'contact');
+
+        $post = Request::create('/form', 'POST', $this->humanPayload(), server: ['REMOTE_ADDR' => '198.51.100.7', 'HTTP_USER_AGENT' => 'Mozilla/5.0']);
+
+        self::assertSame('no_token', FormShield::inspect($post, 'contact')->reason);
+    }
+
+    #[Test]
+    public function the_middleware_accepts_a_default_token_on_a_resolved_policy(): void
+    {
+        FormShield::policy('strict');
+        FormShield::policyUsing(static fn (): string => 'strict');
+
+        Route::post('/resolved', static fn (Request $request) => response()->json(['passes' => $request->spamVerdict()?->passes()]))
+            ->middleware('form-shield');
+
+        $this->post('/resolved', $this->humanPayload(), ['User-Agent' => 'Mozilla/5.0'])->assertJson(['passes' => true]);
     }
 
     #[Test]

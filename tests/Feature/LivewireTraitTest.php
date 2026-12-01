@@ -10,6 +10,7 @@ use Itxshakil\FormShield\Livewire\WithFormShield;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
 use Itxshakil\FormShield\Tests\Fixtures\User;
 use Itxshakil\FormShield\Tests\TestCase;
+use Itxshakil\FormShield\Token;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
 
@@ -78,6 +79,57 @@ final class LivewireTraitTest extends TestCase
         $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0']));
 
         self::assertTrue($component->save()->passes());
+    }
+
+    #[Test]
+    public function a_component_with_a_named_profile_mints_inspects_and_resets_for_it(): void
+    {
+        config(['form-shield.profiles.contact' => []]);
+
+        $component = new class
+        {
+            use WithFormShield;
+
+            public string $name = 'Jane Doe';
+
+            public string $email = 'jane@example.com';
+
+            public string $message = 'I would like to ask about your VPS plans please.';
+
+            public function all(): array
+            {
+                return ['name' => $this->name, 'email' => $this->email, 'message' => $this->message];
+            }
+
+            protected function formShieldProfile(): string
+            {
+                return 'contact';
+            }
+
+            public function save(): Verdict
+            {
+                return $this->inspectFormShield();
+            }
+
+            public function reset(): void
+            {
+                $this->resetFormShield();
+            }
+        };
+
+        $component->mountWithFormShield();
+        $component->formShield['_fs_js'] = Token::marker($component->formShield['_fs_started']);
+        Carbon::setTestNow(Carbon::now()->addSeconds(20));
+        $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0']));
+
+        $verdict = $component->save();
+
+        self::assertSame('contact', $verdict->profile);
+        self::assertTrue($verdict->passes(), json_encode($verdict));
+
+        $component->reset();
+
+        self::assertSame('contact', base64_decode(strtr(explode('.', $component->formShield['_fs_started'])[2], '-_', '+/')));
     }
 
     #[Test]

@@ -20,6 +20,7 @@ use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Support\EmailDomain;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
+use Itxshakil\FormShield\Tokens\TokenFailure;
 use Throwable;
 
 /**
@@ -145,6 +146,14 @@ final class Inspector implements InspectorContract
 
         if (! $solved && $profile->bool('requires_token', true)) {
             $token = $this->token->verify($submission->string($profile->field('timestamp')), $profile->name);
+
+            // The resolver picked this policy, and a page rendered before it was
+            // added (or without it) minted for `default`. A name the app gave
+            // explicitly never falls back.
+            if ($token->failure === TokenFailure::WrongProfile && $submission->policyResolved() && $profile->name !== 'default') {
+                $token = $this->token->verify($submission->string($profile->field('timestamp')), 'default');
+            }
+
             $tokenValid = $token->valid;
 
             if (! $token->valid || $token->issuedAt === null) {

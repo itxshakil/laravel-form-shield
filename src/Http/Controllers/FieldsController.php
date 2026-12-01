@@ -18,6 +18,6 @@ final class FieldsController
     {
         $profile = $request->query('profile');
 
-        return new JsonResponse($shield->fieldSet(is_string($profile) && $profile !== '' ? $profile : 'default'), 200, ['Cache-Control' => 'no-store, private']);
+        return new JsonResponse($shield->fieldSet(is_string($profile) && $profile !== '' ? $profile : null), 200, ['Cache-Control' => 'no-store, private']);
     }
 }
