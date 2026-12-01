@@ -9,6 +9,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Route;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Facades\FormShield;
+use Itxshakil\FormShield\Models\ShieldSubmission;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
@@ -188,18 +189,49 @@ final class BansTest extends TestCase
     }
 
     #[Test]
-    public function a_banned_sender_over_a_cap_still_gets_the_normal_response(): void
+    public function a_banned_sender_is_capped_like_anyone(): void
     {
-        config()->set('form-shield.rate_limits.per_ip_per_day', 3);
+        config()->set('form-shield.rate_limits.per_ip_per_day', 4);
         Route::post('/contact', static fn (Request $request) => response()->json(['verdict' => $request->spamVerdict()?->action->value]))
             ->middleware('form-shield:contact');
 
         $this->quarantine(3);
 
+        // The fourth attempt of the day is the last under the cap: banned, answered normally.
         $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])
             ->postJson('/contact', $this->humanPayload(profile: 'contact'))
             ->assertOk()
             ->assertJsonPath('verdict', 'ban');
+
+        // Over the cap, a banned sender gets the 429 anyone would: no ban oracle.
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])
+            ->postJson('/contact', $this->humanPayload(['message' => 'Another one.'], profile: 'contact'))
+            ->assertStatus(429);
+    }
+
+    #[Test]
+    public function a_banned_sender_is_capped_without_the_middleware_too(): void
+    {
+        config()->set('form-shield.rate_limits.per_ip_per_day', 4);
+
+        $this->quarantine(3);
+
+        self::assertSame(Action::Ban, $this->submit()->action);
+        self::assertTrue($this->submit()->isRateLimited);
+    }
+
+    #[Test]
+    public function ban_verdicts_are_not_logged(): void
+    {
+        (require __DIR__.'/../../database/migrations/create_form_shield_submissions_table.php.stub')->up();
+        config()->set('form-shield.store.auto', true);
+
+        $this->quarantine(3);
+        $rows = ShieldSubmission::query()->count();
+
+        self::assertSame(Action::Ban, $this->submit()->action);
+        self::assertSame(Action::Ban, $this->submit()->action);
+        self::assertSame($rows, ShieldSubmission::query()->count());
     }
 
     #[Test]

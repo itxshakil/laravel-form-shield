@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Itxshakil\FormShield\Enums\SignalMode;
@@ -15,6 +17,7 @@ use Itxshakil\FormShield\Facades\FormShield;
 use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Submission;
+use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Token;
 use PHPUnit\Framework\Attributes\Test;
@@ -221,15 +224,17 @@ final class PolicyApiTest extends TestCase
 
         $limiter = app(RateLimiter::class);
 
-        self::assertSame(1, $limiter->attempts('acme:form-shield:day:default:198.51.100.7'));
-        self::assertSame(1, $limiter->attempts('acme:form-shield:hour:198.51.100.7') + 1);
-        self::assertSame(0, $limiter->attempts('form-shield:day:default:198.51.100.7'));
-        self::assertTrue(Cache::has('acme:form-shield:dup:default:'.hash('xxh128', "jane@example.com\0Hello, I would like a quote for hosting my site.")));
+        $ip = Hasher::ip('198.51.100.7');
+
+        self::assertSame(1, $limiter->attempts('acme:form-shield:day:default:'.$ip));
+        self::assertSame(1, $limiter->attempts('acme:form-shield:hour:'.$ip) + 1);
+        self::assertSame(0, $limiter->attempts('form-shield:day:default:'.$ip));
+        self::assertTrue(Cache::has('acme:form-shield:dup:default:'.hash('xxh128', Hasher::email('jane@example.com')."\0Hello, I would like a quote for hosting my site.")));
 
         $tenant = 'globex';
         FormShield::inspect($this->bot(message: 'A different enquiry about domain names.'));
 
-        self::assertSame(1, $limiter->attempts('globex:form-shield:day:default:198.51.100.7'));
+        self::assertSame(1, $limiter->attempts('globex:form-shield:day:default:'.$ip));
     }
 
     #[Test]
@@ -239,7 +244,49 @@ final class PolicyApiTest extends TestCase
 
         FormShield::inspect($this->bot());
 
-        self::assertSame(1, app(RateLimiter::class)->attempts('form-shield:day:default:198.51.100.7'));
+        self::assertSame(1, app(RateLimiter::class)->attempts('form-shield:day:default:'.Hasher::ip('198.51.100.7')));
+    }
+
+    #[Test]
+    public function no_cache_key_holds_a_raw_address_or_email(): void
+    {
+        config()->set('form-shield.rate_limits.per_ip_per_day', 5);
+        config()->set('form-shield.rate_limits.global_per_ip_per_hour', 5);
+        config()->set('form-shield.exemption.max_per_day', 3);
+        $keys = [];
+        Event::listen(KeyWritten::class, static function (KeyWritten $event) use (&$keys): void {
+            $keys[] = $event->key;
+        });
+
+        FormShield::inspect($this->bot());
+        app(\Itxshakil\FormShield\RateLimiting\SubmissionLimiter::class)->spendExemption($this->bot(), FormShield::profile());
+
+        self::assertNotSame([], $keys);
+
+        foreach ($keys as $key) {
+            self::assertStringNotContainsString('198.51.100', $key);
+            self::assertStringNotContainsString('jane@example.com', $key);
+            self::assertStringNotContainsString(hash('xxh128', 'jane@example.com'), $key);
+        }
+    }
+
+    #[Test]
+    public function the_caps_and_bans_use_the_package_cache_store(): void
+    {
+        config()->set('cache.stores.shield', ['driver' => 'array']);
+        config()->set('form-shield.cache_store', 'shield');
+        config()->set('form-shield.rate_limits.per_ip_per_day', 5);
+        FormShield::policy('banning')->banAfter(1, 3600);
+
+        FormShield::inspect($this->bot());
+        FormShield::inspect(Submission::fromArray(['form_reference' => 'bot'], '198.51.100.7', 'Mozilla/5.0'), 'banning');
+
+        $ip = Hasher::ip('198.51.100.7');
+
+        self::assertSame(1, (new RateLimiter(Cache::store('shield')))->attempts('form-shield:day:default:'.$ip));
+        self::assertSame(0, app(RateLimiter::class)->attempts('form-shield:day:default:'.$ip));
+        self::assertTrue(Cache::store('shield')->has('form-shield:ban:ip:'.$ip));
+        self::assertFalse(Cache::has('form-shield:ban:ip:'.$ip));
     }
 
     #[Test]

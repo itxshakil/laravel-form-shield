@@ -346,7 +346,6 @@ final class StorageV2Test extends TestCase
     protected function tearDown(): void
     {
         ColumnProbe::flush();
-        Hasher::flush();
         parent::tearDown();
     }
 

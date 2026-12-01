@@ -28,8 +28,9 @@ use Throwable;
  *
  * The order is deliberate:
  *
- *   0. Bans. A banned sender is answered with `Action::Ban` before anything
- *      else, so a ban stays cheap: no caps are counted and no signal runs.
+ *   0. Bans. A banned sender is counted against the rate caps like anyone,
+ *      so it gets the same 429 over a cap and a ban can't be told from the
+ *      outside, then answered with `Action::Ban`: no signal runs.
  *   1. Rate caps. A flood is answered before any work is spent on it.
  *   2. Hard signals: honeypot, missing or forged token, expiry, too fast, then
  *      any custom hard signals. Each one decides on its own, but none stops
@@ -96,11 +97,11 @@ final class Inspector implements InspectorContract
         $would = [];
         $left = $this->banLeft($submission, $resolved);
 
-        if ($left !== null) {
-            if (! $resolved->reportsOnly('ban')) {
-                return $this->bannedVerdict($left, $resolved);
-            }
+        if ($left !== null && ! $resolved->reportsOnly('ban')) {
+            return $this->capped($submission, $resolved, $would) ?? $this->bannedVerdict($left, $resolved, $would);
+        }
 
+        if ($left !== null) {
             $would[] = new Finding(Finding::WOULD_BAN, 0, false, ['seconds_left' => $left], Finding::REPORT);
         }
 
@@ -115,21 +116,42 @@ final class Inspector implements InspectorContract
         return $would === [] ? $verdict : $verdict->withFindings(...$would);
     }
 
-    private function decide(Submission $submission, Policy $profile): Verdict
+    /**
+     * Count the submission against the caps, unless the middleware already
+     * did. Returns the rate-limited verdict when it is over an enforced cap;
+     * a report-only cap adds its `would_rate_limit` finding to `$would`.
+     *
+     * @param  list<Finding>  $would
+     */
+    private function capped(Submission $submission, Policy $profile, array &$would): ?Verdict
     {
         $retryAfter = $submission->attemptCounted() ? null : $this->limiter->hit($submission, $profile);
 
+        if ($retryAfter === null) {
+            return null;
+        }
+
+        if ($profile->reportsOnly('rate_limit')) {
+            $would[] = new Finding(Finding::WOULD_RATE_LIMIT, 0, false, ['retry_after' => $retryAfter], Finding::REPORT);
+
+            return null;
+        }
+
+        if ($this->config->get('form-shield.events', true)) {
+            $this->events->dispatch(new SubmissionThrottled($profile->name, $retryAfter, Hasher::ipOrNull($submission->ip())));
+        }
+
+        return Verdict::rateLimited($retryAfter, $profile->name);
+    }
+
+    private function decide(Submission $submission, Policy $profile): Verdict
+    {
         // Report-only decisions: recorded on the verdict, never applied.
         $would = [];
+        $limited = $this->capped($submission, $profile, $would);
 
-        if ($retryAfter !== null && $profile->reportsOnly('rate_limit')) {
-            $would[] = new Finding(Finding::WOULD_RATE_LIMIT, 0, false, ['retry_after' => $retryAfter], Finding::REPORT);
-        } elseif ($retryAfter !== null) {
-            if ($this->config->get('form-shield.events', true)) {
-                $this->events->dispatch(new SubmissionThrottled($profile->name, $retryAfter, Hasher::ipOrNull($submission->ip())));
-            }
-
-            return Verdict::rateLimited($retryAfter, $profile->name);
+        if ($limited !== null) {
+            return $limited;
         }
 
         $honeypotFilled = $submission->filled($profile->field('honeypot'));
@@ -279,12 +301,13 @@ final class Inspector implements InspectorContract
         return $this->bans->banned(Hasher::ip($ip), Hasher::network($ip, $profile));
     }
 
-    private function bannedVerdict(int $left, Policy $profile): Verdict
+    /** @param list<Finding> $would */
+    private function bannedVerdict(int $left, Policy $profile, array $would): Verdict
     {
         return Verdict::make(
             Action::Ban,
             Actor::unknown(),
-            [new Finding('banned', 0, true, ['seconds_left' => $left])],
+            [new Finding('banned', 0, true, ['seconds_left' => $left]), ...$would],
             $profile->name,
             threshold: $profile->quarantineThreshold(),
         );

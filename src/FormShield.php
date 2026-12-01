@@ -22,7 +22,6 @@ use Itxshakil\FormShield\Events\SubmissionThrottled;
 use Itxshakil\FormShield\Http\Responder;
 use Itxshakil\FormShield\Jobs\RescoreSubmission;
 use Itxshakil\FormShield\Models\ShieldSubmission;
-use Itxshakil\FormShield\RateLimiting\BanList;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
@@ -44,6 +43,9 @@ final class FormShield
 
     public const SOLVED_ATTRIBUTE = 'form_shield.solved';
 
+    /** Seconds a report-only cap would have made the sender wait, found when the middleware counted the request. */
+    public const WOULD_RATE_LIMIT_ATTRIBUTE = 'form_shield.would_rate_limit';
+
     /** Set by the challenge endpoint on the request it replays: `['policy' => string, 'parked' => string]`. */
     public const REPLAY_ATTRIBUTE = 'form_shield.replay';
 
@@ -58,7 +60,6 @@ final class FormShield
         private readonly SubmissionLimiter $limiter,
         private readonly Recorder $recorder,
         private readonly PolicyRegistry $policies,
-        private readonly BanList $bans,
     ) {}
 
     /**
@@ -104,6 +105,14 @@ final class FormShield
 
         $inspector = $this->container->make(InspectorContract::class);
         $verdict = $inspector->inspect($submission, $profile);
+
+        // The middleware counted this request against a report-only cap the
+        // sender was over: the inspector never saw that count, so add it here.
+        $wouldWait = isset($request) ? $request->attributes->get(self::WOULD_RATE_LIMIT_ATTRIBUTE) : null;
+
+        if (is_int($wouldWait)) {
+            $verdict = $verdict->withFindings(new Finding(Finding::WOULD_RATE_LIMIT, 0, false, ['retry_after' => $wouldWait], Finding::REPORT));
+        }
 
         if (isset($request)) {
             $request->attributes->set(self::REQUEST_ATTRIBUTE, $verdict);
@@ -277,22 +286,25 @@ final class FormShield
      * Count the request against the rate caps without inspecting it. Returns
      * the seconds until the sender may retry when over a cap. Used by the
      * middleware, so caps apply before any controller work.
+     *
+     * Every sender is counted, banned ones included, so a banned sender over
+     * a cap gets the same 429 as anyone. A cap in report-only mode never
+     * returns a wait: it is recorded on the verdict as `would_rate_limit`.
      */
     public function throttle(Request $request, string $profile = 'default'): ?int
     {
         $profile = $this->policyName($request, $profile);
         $policy = $this->profile($profile);
-        $ip = $request->ip();
-
-        // A banned sender must see the normal response, never a 429, so the
-        // caps leave it to the inspector and count nothing.
-        if ($ip !== null && $ip !== '' && ! $this->limiter->isAllowlisted($ip, $policy) && $this->bans->banned(Hasher::ip($ip), Hasher::network($ip, $policy)) !== null) {
-            return null;
-        }
 
         $retryAfter = $this->limiter->hit(Submission::fromRequest($request), $policy);
 
         $request->attributes->set(self::COUNTED_ATTRIBUTE, true);
+
+        if ($retryAfter !== null && $policy->reportsOnly('rate_limit')) {
+            $request->attributes->set(self::WOULD_RATE_LIMIT_ATTRIBUTE, $retryAfter);
+
+            return null;
+        }
 
         if ($retryAfter !== null) {
             $request->attributes->set(self::REQUEST_ATTRIBUTE, Verdict::rateLimited($retryAfter, $profile));

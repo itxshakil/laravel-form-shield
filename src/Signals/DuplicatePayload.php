@@ -10,6 +10,7 @@ use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\CacheKey;
+use Itxshakil\FormShield\Support\Hasher;
 
 /**
  * The same message from the same address twice within the window. Catches
@@ -55,7 +56,8 @@ final class DuplicatePayload implements Evaluates
             return false;
         }
 
-        $key = CacheKey::make('dup', $profile->name, hash('xxh128', $email."\0".$message));
+        // The email goes in as its keyed hash, so the key can't be reversed to it.
+        $key = CacheKey::make('dup', $profile->name, hash('xxh128', ($email === '' ? '' : Hasher::email($email))."\0".$message));
         $store = $profile->string('cache_store');
 
         return ! $this->cache->store($store === '' ? null : $store)

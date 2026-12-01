@@ -5,16 +5,20 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Route;
 use InvalidArgumentException;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Facades\FormShield;
 use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\Notifications\QuarantineDigest;
 use Itxshakil\FormShield\Policy;
+use Itxshakil\FormShield\RateLimiting\BanList;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\CacheKey;
+use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
 use Itxshakil\FormShield\Tests\Fixtures\Inquiry;
 use Itxshakil\FormShield\Tests\TestCase;
@@ -123,7 +127,44 @@ final class ReportOnlyTest extends TestCase
         self::assertNotNull($this->finding($fourth, 'would_rate_limit'));
 
         // Over-cap attempts are counted like any other: nothing is given back.
-        self::assertSame(4, app(RateLimiter::class)->attempts(CacheKey::make('day', 'contact', '198.51.100.7')));
+        self::assertSame(4, app(RateLimiter::class)->attempts(CacheKey::make('day', 'contact', Hasher::ip('198.51.100.7'))));
+    }
+
+    #[Test]
+    public function a_report_only_cap_never_rejects_behind_the_middleware(): void
+    {
+        config()->set('form-shield.profiles.contact', ['rate_limits' => ['per_ip_per_day' => 1]]);
+        FormShield::policy('contact')->reportOnly('rate_limit');
+        Route::post('/contact', static function (Request $request) {
+            $verdict = $request->spamVerdict();
+
+            return response()->json([
+                'action' => $verdict?->action->value,
+                'would' => array_values(array_map(static fn (Finding $f): string => $f->signal, array_filter($verdict?->findings ?? [], static fn (Finding $f): bool => $f->isWouldHave()))),
+            ]);
+        })->middleware('form-shield:contact');
+
+        $this->post('/contact', $this->humanPayload(['message' => 'First message about hosting.'], profile: 'contact'), ['User-Agent' => 'Mozilla/5.0'])
+            ->assertOk()->assertJsonPath('action', 'allow')->assertJsonPath('would', []);
+
+        $this->post('/contact', $this->humanPayload(['message' => 'Second message about hosting.'], profile: 'contact'), ['User-Agent' => 'Mozilla/5.0'])
+            ->assertOk()->assertJsonPath('action', 'allow')->assertJsonPath('would', ['would_rate_limit']);
+    }
+
+    #[Test]
+    public function a_report_only_ban_never_turns_the_caps_off(): void
+    {
+        config()->set('form-shield.profiles.contact', ['rate_limits' => ['per_ip_per_day' => 4]]);
+        FormShield::policy('contact')->banAfter(1, 3600)->reportOnly('ban');
+
+        // Banned before report-only was switched on, so the ban is in force.
+        app(BanList::class)->strike(Hasher::ip('198.51.100.7'), Hasher::network('198.51.100.7', FormShield::profile('contact')), FormShield::policy('enforcing')->banAfter(1, 3600));
+
+        for ($i = 0; $i < 4; $i++) {
+            self::assertFalse($this->submit()->isRateLimited);
+        }
+
+        self::assertTrue($this->submit()->isRateLimited);
     }
 
     #[Test]
@@ -135,7 +176,7 @@ final class ReportOnlyTest extends TestCase
         $this->submit();
 
         self::assertTrue($this->submit()->isRateLimited);
-        self::assertSame(2, app(RateLimiter::class)->attempts(CacheKey::make('day', 'contact', '198.51.100.7')));
+        self::assertSame(2, app(RateLimiter::class)->attempts(CacheKey::make('day', 'contact', Hasher::ip('198.51.100.7'))));
     }
 
     #[Test]

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Support;
 
-use Illuminate\Support\Facades\Log;
 use Itxshakil\FormShield\Policy;
 use RuntimeException;
 
@@ -14,13 +13,11 @@ use RuntimeException;
  *
  * The key is FORM_SHIELD_HASH_KEY, kept apart from APP_KEY so that rotating
  * APP_KEY doesn't change every stored hash. While it is unset, a key derived
- * from APP_KEY is used and a warning is logged once, so nothing breaks but
- * the hashes will change on rotation.
+ * from APP_KEY is used, so nothing breaks but the hashes change on rotation;
+ * `php artisan form-shield:doctor` reports it.
  */
 final class Hasher
 {
-    private static bool $warned = false;
-
     public static function ip(string $ip): string
     {
         $packed = filter_var($ip, FILTER_VALIDATE_IP) === false ? false : inet_pton($ip);
@@ -34,6 +31,11 @@ final class Hasher
         return $ip !== null && $ip !== '' ? self::ip($ip) : null;
     }
 
+    /**
+     * The keyed hash of the sender's network (/24 and /64 by default). Read
+     * key by key: `rate_limits` merges one level deep, so a profile that sets
+     * only `ipv4` would otherwise lose the `ipv6` default.
+     */
     public static function network(string $ip, Policy $policy): string
     {
         return self::hash(Network::of(
@@ -46,12 +48,6 @@ final class Hasher
     public static function email(string $email): string
     {
         return self::hash(mb_strtolower(trim($email)));
-    }
-
-    /** Forget that the fallback warning was shown. For tests. */
-    public static function flush(): void
-    {
-        self::$warned = false;
     }
 
     private static function hash(string $value): string
@@ -75,11 +71,6 @@ final class Hasher
 
         if ($appKey === '') {
             throw new RuntimeException('Form Shield cannot hash identifiers: neither FORM_SHIELD_HASH_KEY nor APP_KEY is set. Run `php artisan form-shield:install` to generate the key.');
-        }
-
-        if (! self::$warned) {
-            self::$warned = true;
-            Log::warning('FORM_SHIELD_HASH_KEY is not set, so identifier hashes are derived from APP_KEY and will change when it is rotated. Run `php artisan form-shield:install` to generate one.');
         }
 
         return hash_hkdf('sha256', $appKey, 32, 'form-shield-hash');

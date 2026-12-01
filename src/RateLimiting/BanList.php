@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\RateLimiting;
 
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Support\CacheKey;
@@ -23,13 +25,17 @@ use Itxshakil\FormShield\Support\Value;
  * Network bans apply only when `bans.network` is on: offices and carriers
  * share a network, so one bot there would lock out real people.
  *
- * Keys hold only keyed hashes, never an address.
+ * Keys hold only keyed hashes, never an address. Strikes and bans live in
+ * `form-shield.cache_store` when it is set, else in the app's default store
+ * (and its rate limiter store for the strike counts).
  */
 final class BanList
 {
     public function __construct(
         private readonly RateLimiter $limiter,
         private readonly Cache $cache,
+        private readonly CacheFactory $stores,
+        private readonly Config $config,
     ) {}
 
     /**
@@ -72,7 +78,7 @@ final class BanList
         $left = [];
 
         foreach ([['ip', $ipHash], ['net', $networkHash]] as [$scope, $hash]) {
-            $until = $this->cache->get(CacheKey::make('ban', $scope, $hash));
+            $until = $this->cache()->get(CacheKey::make('ban', $scope, $hash));
 
             if (is_int($until) && $until > Carbon::now()->getTimestamp()) {
                 $left[] = $until - Carbon::now()->getTimestamp();
@@ -105,11 +111,13 @@ final class BanList
 
         // Count first, then compare, as the submission caps do, so two
         // concurrent quarantines can't both miss the last strike.
-        if ($this->limiter->hit($key, $rule['window']) < $rule['quarantines']) {
+        $limiter = $this->limiter();
+
+        if ($limiter->hit($key, $rule['window']) < $rule['quarantines']) {
             return null;
         }
 
-        $this->limiter->clear($key);
+        $limiter->clear($key);
 
         return ['scope' => $scope, 'seconds' => $this->ban($scope, $hash, $policy, $policy->reportsOnly('ban'))];
     }
@@ -118,12 +126,13 @@ final class BanList
     private function ban(string $scope, string $hash, Policy $policy, bool $reportOnly): int
     {
         $repeats = CacheKey::make('ban-count', $scope, $hash);
+        $cache = $this->cache();
 
         if ($reportOnly) {
-            $count = Value::int($this->cache->get($repeats)) + 1;
+            $count = Value::int($cache->get($repeats)) + 1;
         } else {
-            $this->cache->add($repeats, 0, max(1, $policy->int('bans.memory_seconds', 2592000)));
-            $count = Value::int($this->cache->increment($repeats), 1);
+            $cache->add($repeats, 0, max(1, $policy->int('bans.memory_seconds', 2592000)));
+            $count = Value::int($cache->increment($repeats), 1);
         }
 
         $base = max(1, $policy->int('bans.base_seconds', 3600));
@@ -131,9 +140,24 @@ final class BanList
         $length = min($max, $base * (2 ** min(30, $count - 1)));
 
         if (! $reportOnly) {
-            $this->cache->put(CacheKey::make('ban', $scope, $hash), Carbon::now()->getTimestamp() + $length, $length);
+            $cache->put(CacheKey::make('ban', $scope, $hash), Carbon::now()->getTimestamp() + $length, $length);
         }
 
         return $length;
+    }
+
+    private function store(): string
+    {
+        return Value::string($this->config->get('form-shield.cache_store'));
+    }
+
+    private function cache(): Cache
+    {
+        return $this->store() === '' ? $this->cache : $this->stores->store($this->store());
+    }
+
+    private function limiter(): RateLimiter
+    {
+        return $this->store() === '' ? $this->limiter : new RateLimiter($this->stores->store($this->store()));
     }
 }

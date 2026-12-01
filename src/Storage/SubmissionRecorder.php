@@ -8,6 +8,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Model;
 use Itxshakil\FormShield\Contracts\Recorder;
 use Itxshakil\FormShield\Database\ColumnProbe;
+use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\HeldActions;
 use Itxshakil\FormShield\Models\ShieldSubmission;
 use Itxshakil\FormShield\Policy;
@@ -75,9 +76,10 @@ class SubmissionRecorder implements Recorder
     /** Whether a verdict of this kind belongs in the log at all. */
     public function shouldRecord(Verdict $verdict): bool
     {
-        // A flood (rate limited) or a stale form (expired) isn't a submission
-        // anyone needs to review, and logging floods would let a bot fill the table.
-        return ! $verdict->isRateLimited && ! $verdict->isExpired;
+        // A flood (rate limited), a stale form (expired) or a banned sender's
+        // next attempt isn't a submission anyone needs to review, and logging
+        // them would let a bot fill the table.
+        return ! in_array($verdict->action, [Action::RateLimited, Action::Expired, Action::Ban], true);
     }
 
     /** @return class-string<ShieldSubmission> */

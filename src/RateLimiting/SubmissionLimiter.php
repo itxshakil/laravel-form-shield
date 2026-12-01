@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\RateLimiting;
 
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Contracts\Cache\Factory as CacheFactory;
+use Illuminate\Contracts\Config\Repository as Config;
 use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\CacheKey;
-use Itxshakil\FormShield\Support\Network;
+use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
 use Symfony\Component\HttpFoundation\IpUtils;
 
@@ -22,12 +24,20 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * because bots rotating through addresses in one network slip under per-IP
  * caps; the `busy_network` signal reads that count, and
  * `per_network_per_day` caps it when set.
+ *
+ * Keys hold keyed hashes (see Hasher), never an address or an email. The
+ * counts live in `form-shield.cache_store` when it is set, else in the
+ * app's rate limiter store.
  */
 final class SubmissionLimiter
 {
     private const DAY = 86400;
 
-    public function __construct(private readonly RateLimiter $limiter) {}
+    public function __construct(
+        private readonly RateLimiter $limiter,
+        private readonly CacheFactory $cache,
+        private readonly Config $config,
+    ) {}
 
     /**
      * Seconds until the sender may submit again, or null when under every cap.
@@ -50,8 +60,8 @@ final class SubmissionLimiter
 
         if ($known) {
             $counters = [
-                [CacheKey::make('day', $profile->name, $ip), $this->cap($profile, 'per_ip_per_day'), self::DAY, false],
-                [CacheKey::make('hour', $ip), $this->cap($profile, 'global_per_ip_per_hour'), 3600, false],
+                [CacheKey::make('day', $profile->name, Hasher::ip($ip)), $this->cap($profile, 'per_ip_per_day'), self::DAY, false],
+                [CacheKey::make('hour', Hasher::ip($ip)), $this->cap($profile, 'global_per_ip_per_hour'), 3600, false],
                 [$this->networkKey($ip, $profile), $this->cap($profile, 'per_network_per_day'), self::DAY, true],
             ];
         }
@@ -65,24 +75,25 @@ final class SubmissionLimiter
         $counted = [];
         $reportOnly = $profile->reportsOnly('rate_limit');
         $retryAfter = null;
+        $limiter = $this->limiter();
 
         foreach ($counters as [$key, $cap, $decay, $always]) {
             if ($cap === null && ! $always) {
                 continue;
             }
 
-            $count = $this->limiter->hit($key, $decay);
+            $count = $limiter->hit($key, $decay);
             $counted[] = [$key, $decay];
 
             if ($cap !== null && $count > $cap && $reportOnly) {
-                $retryAfter ??= max(1, $this->limiter->availableIn($key));
+                $retryAfter ??= max(1, $limiter->availableIn($key));
             } elseif ($cap !== null && $count > $cap) {
                 // A rejected request isn't an attempt: take back its counts.
                 foreach ($counted as [$countedKey, $countedDecay]) {
-                    $this->limiter->decrement($countedKey, $countedDecay);
+                    $limiter->decrement($countedKey, $countedDecay);
                 }
 
-                return max(1, $this->limiter->availableIn($key));
+                return max(1, $limiter->availableIn($key));
             }
         }
 
@@ -98,7 +109,7 @@ final class SubmissionLimiter
             return 0;
         }
 
-        return Value::int($this->limiter->attempts($this->networkKey($ip, $profile)));
+        return Value::int($this->limiter()->attempts($this->networkKey($ip, $profile)));
     }
 
     /**
@@ -118,7 +129,7 @@ final class SubmissionLimiter
 
         // hit() increments and returns the new count in one step, so two
         // concurrent requests can't both spend the last exemption.
-        return $this->limiter->hit($this->exemptionKey($email, $profile), self::DAY) <= $max;
+        return $this->limiter()->hit($this->exemptionKey($email, $profile), self::DAY) <= $max;
     }
 
     public function isAllowlisted(string $ip, Policy $profile): bool
@@ -134,10 +145,19 @@ final class SubmissionLimiter
     public function clear(Submission $submission, Policy $profile): void
     {
         $ip = (string) $submission->ip();
+        $limiter = $this->limiter();
 
-        $this->limiter->clear(CacheKey::make('day', $profile->name, $ip));
-        $this->limiter->clear(CacheKey::make('hour', $ip));
-        $this->limiter->clear($this->networkKey($ip, $profile));
+        $limiter->clear(CacheKey::make('day', $profile->name, Hasher::ip($ip)));
+        $limiter->clear(CacheKey::make('hour', Hasher::ip($ip)));
+        $limiter->clear($this->networkKey($ip, $profile));
+    }
+
+    /** The package's cache store when `form-shield.cache_store` names one, else the app's rate limiter. */
+    private function limiter(): RateLimiter
+    {
+        $store = Value::string($this->config->get('form-shield.cache_store'));
+
+        return $store === '' ? $this->limiter : new RateLimiter($this->cache->store($store));
     }
 
     /** A positive cap, or null when it is off. */
@@ -150,17 +170,11 @@ final class SubmissionLimiter
 
     private function exemptionKey(string $email, Policy $profile): string
     {
-        return CacheKey::make('exempt', $profile->name, hash('xxh128', $email));
+        return CacheKey::make('exempt', $profile->name, Hasher::email($email));
     }
 
     private function networkKey(string $ip, Policy $profile): string
     {
-        // Read key by key: `rate_limits` merges one level deep, so a profile
-        // that sets only `ipv4` would otherwise lose the `ipv6` default.
-        return CacheKey::make('net', $profile->name, Network::of(
-            $ip,
-            $profile->int('rate_limits.network_prefix.ipv4', 24),
-            $profile->int('rate_limits.network_prefix.ipv6', 64),
-        ));
+        return CacheKey::make('net', $profile->name, Hasher::network($ip, $profile));
     }
 }
