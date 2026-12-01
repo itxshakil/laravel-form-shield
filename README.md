@@ -103,6 +103,15 @@ class Inquiry extends Model
 
 **3. Inspect, store, and skip the side effects for spam.**
 
+Give each form a profile name, so it can get its own rules later. Add it to `config/form-shield.php` (an empty array uses the defaults):
+
+```php
+'profiles' => [
+    'default' => [],
+    'contact' => [],
+],
+```
+
 ```php
 use Itxshakil\FormShield\Facades\FormShield;
 
@@ -122,7 +131,7 @@ public function store(Request $request)
 
     $inquiry = Inquiry::createWithVerdict($data, $verdict);
 
-    if (! $verdict->isSpam) {
+    if ($verdict->passes()) {   // not spam, and not rate limited
         Mail::to('team@your-company.com')->queue(new NewInquiry($inquiry));
     }
 
@@ -138,7 +147,7 @@ public function store(Request $request)
 $verdict = FormShield::inspect($request, 'contact');
 FormShield::record($request, $verdict);   // or set FORM_SHIELD_STORE=true to log every inspection
 
-if (! $verdict->isSpam) {
+if ($verdict->passes()) {
     Mail::to('team@your-company.com')->queue(new ContactMessage($data));
 }
 ```

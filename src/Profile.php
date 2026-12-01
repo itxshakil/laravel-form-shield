@@ -31,7 +31,8 @@ final class Profile
 
         if ($name !== 'default' && ! array_key_exists($name, $profiles)) {
             throw new InvalidArgumentException(sprintf(
-                'Form Shield profile [%s] is not defined in config/form-shield.php.',
+                "Form Shield profile [%s] is not defined. Add it under 'profiles' in config/form-shield.php ('%s' => []), or leave the name out to use the default profile.",
+                $name,
                 $name,
             ));
         }
