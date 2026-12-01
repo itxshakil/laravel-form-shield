@@ -55,7 +55,7 @@ final class SignalRegistry
     }
 
     /**
-     * @param  class-string<Evaluates|Signal>|Evaluates|Signal|Closure(Submission, Profile): (bool|Finding|null)  $signal
+     * @param  class-string<Evaluates|Signal>|Evaluates|Signal|Closure(Submission, Policy): (bool|Finding|null)  $signal
      */
     public function extend(string $name, string|Evaluates|Signal|Closure $signal, bool $hard = false, ?int $weight = null): void
     {

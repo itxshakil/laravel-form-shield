@@ -6,7 +6,7 @@ namespace Itxshakil\FormShield\Signals;
 
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Finding;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\Value;
@@ -30,12 +30,12 @@ final class BusyNetwork implements Evaluates
         return 'busy_network';
     }
 
-    public function evaluate(Submission $submission, Profile $profile): ?Finding
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
     {
         return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
     }
 
-    private function fires(Submission $submission, Profile $profile): bool
+    private function fires(Submission $submission, Policy $profile): bool
     {
         // The limiter counts this attempt before any signal runs, so with the
         // default of 5 the sixth attempt is the first to fire.

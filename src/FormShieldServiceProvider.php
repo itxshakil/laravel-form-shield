@@ -55,6 +55,7 @@ final class FormShieldServiceProvider extends ServiceProvider
             return $registry;
         });
 
+        $this->app->singleton(PolicyRegistry::class);
         $this->app->singleton(FormShield::class);
     }
 

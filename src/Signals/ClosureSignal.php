@@ -7,7 +7,7 @@ namespace Itxshakil\FormShield\Signals;
 use Closure;
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Finding;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 
 /**
@@ -17,7 +17,7 @@ use Itxshakil\FormShield\Submission;
  */
 final class ClosureSignal implements Evaluates
 {
-    /** @param Closure(Submission, Profile): (bool|Finding|null) $callback */
+    /** @param Closure(Submission, Policy): (bool|Finding|null) $callback */
     public function __construct(
         private readonly string $name,
         private readonly Closure $callback,
@@ -29,7 +29,7 @@ final class ClosureSignal implements Evaluates
         return $this->name;
     }
 
-    public function evaluate(Submission $submission, Profile $profile): ?Finding
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
     {
         $result = ($this->callback)($submission, $profile);
 

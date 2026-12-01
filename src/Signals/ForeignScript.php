@@ -6,7 +6,7 @@ namespace Itxshakil\FormShield\Signals;
 
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Finding;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\Value;
 
@@ -26,12 +26,12 @@ final class ForeignScript implements Evaluates
         return 'foreign_script';
     }
 
-    public function evaluate(Submission $submission, Profile $profile): ?Finding
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
     {
         return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
     }
 
-    private function fires(Submission $submission, Profile $profile): bool
+    private function fires(Submission $submission, Policy $profile): bool
     {
         $scripts = Value::strings($profile->option('foreign_script', 'scripts'));
 

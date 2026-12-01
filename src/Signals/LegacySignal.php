@@ -7,7 +7,7 @@ namespace Itxshakil\FormShield\Signals;
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Contracts\Signal;
 use Itxshakil\FormShield\Finding;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 
 /**
@@ -29,9 +29,9 @@ final class LegacySignal implements Evaluates
         return $this->name;
     }
 
-    public function evaluate(Submission $submission, Profile $profile): ?Finding
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
     {
-        if (! $this->signal->fires($submission, $profile)) {
+        if (! $this->signal->fires($submission, $profile->toProfile())) {
             return null;
         }
 

@@ -12,6 +12,7 @@ use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Events\SignalFailed;
 use Itxshakil\FormShield\Facades\FormShield;
 use Itxshakil\FormShield\Finding;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
@@ -251,7 +252,7 @@ final class SignalFailureTest extends TestCase
                 return 'evident';
             }
 
-            public function evaluate(Submission $submission, Profile $profile): ?Finding
+            public function evaluate(Submission $submission, Policy $profile): ?Finding
             {
                 return new Finding('evident', $profile->weight('evident'), evidence: ['why' => 'because']);
             }

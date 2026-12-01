@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Contracts;
 
 use Itxshakil\FormShield\Finding;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 
 /**
@@ -22,5 +22,5 @@ interface Evaluates
     /** The key used in the `signals` config block, stored findings and the report. */
     public function name(): string;
 
-    public function evaluate(Submission $submission, Profile $profile): ?Finding;
+    public function evaluate(Submission $submission, Policy $profile): ?Finding;
 }

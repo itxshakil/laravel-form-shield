@@ -6,7 +6,7 @@ namespace Itxshakil\FormShield\Signals;
 
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Finding;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 
 /**
@@ -25,12 +25,12 @@ final class NoJavaScript implements Evaluates
         return 'no_js';
     }
 
-    public function evaluate(Submission $submission, Profile $profile): ?Finding
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
     {
         return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
     }
 
-    private function fires(Submission $submission, Profile $profile): bool
+    private function fires(Submission $submission, Policy $profile): bool
     {
         return $profile->bool('requires_token', true) && ! $profile->scriptRan($submission);
     }

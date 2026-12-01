@@ -43,6 +43,7 @@ final class InspectSubmission
      */
     public function handle(Request $request, Closure $next, string $profile = 'default'): Response
     {
+        $profile = $this->shield->policyName($request, $profile);
         $retryAfter = $this->shield->throttle($request, $profile);
 
         if ($retryAfter !== null && Value::bool($this->config->get('form-shield.middleware.reject_rate_limited'), true)) {

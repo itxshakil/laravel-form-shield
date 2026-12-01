@@ -16,11 +16,15 @@ use Itxshakil\FormShield\FormShield as Manager;
  * @method static bool isExpired(\Illuminate\Http\Request $request, string $profile = 'default')
  * @method static array<string, string> fields(string $profile = 'default')
  * @method static array{honeypot: string, timestamp: string, js: string} fieldNames()
- * @method static void extend(string $name, string|\Itxshakil\FormShield\Contracts\Evaluates|\Itxshakil\FormShield\Contracts\Signal|(\Closure(\Itxshakil\FormShield\Submission, \Itxshakil\FormShield\Profile): (bool|\Itxshakil\FormShield\Finding|null)) $signal, ?int $weight = null)
- * @method static void extendHard(string $name, string|\Itxshakil\FormShield\Contracts\Evaluates|\Itxshakil\FormShield\Contracts\Signal|(\Closure(\Itxshakil\FormShield\Submission, \Itxshakil\FormShield\Profile): (bool|\Itxshakil\FormShield\Finding|null)) $signal)
+ * @method static void extend(string $name, string|\Itxshakil\FormShield\Contracts\Evaluates|\Itxshakil\FormShield\Contracts\Signal|(\Closure(\Itxshakil\FormShield\Submission, \Itxshakil\FormShield\Policy): (bool|\Itxshakil\FormShield\Finding|null)) $signal, ?int $weight = null)
+ * @method static void extendHard(string $name, string|\Itxshakil\FormShield\Contracts\Evaluates|\Itxshakil\FormShield\Contracts\Signal|(\Closure(\Itxshakil\FormShield\Submission, \Itxshakil\FormShield\Policy): (bool|\Itxshakil\FormShield\Finding|null)) $signal)
  * @method static void forget(string $name)
  * @method static \Itxshakil\FormShield\SignalRegistry signals()
- * @method static \Itxshakil\FormShield\Profile profile(string $name = 'default')
+ * @method static \Itxshakil\FormShield\Policy profile(string $name = 'default')
+ * @method static \Itxshakil\FormShield\Policy policy(string $name)
+ * @method static void policyUsing(\Closure(\Illuminate\Http\Request): string $resolver)
+ * @method static void cachePrefixUsing(\Closure(): string $resolver)
+ * @method static string policyName(\Illuminate\Http\Request $request, string $profile = 'default')
  * @method static \Itxshakil\FormShield\Testing\FormShieldFake fake(?\Itxshakil\FormShield\Verdict $verdict = null)
  *
  * @see Manager

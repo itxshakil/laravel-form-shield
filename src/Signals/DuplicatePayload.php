@@ -7,8 +7,9 @@ namespace Itxshakil\FormShield\Signals;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Finding;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
+use Itxshakil\FormShield\Support\CacheKey;
 
 /**
  * The same message from the same address twice within the window. Catches
@@ -29,12 +30,12 @@ final class DuplicatePayload implements Evaluates
         return 'duplicate';
     }
 
-    public function evaluate(Submission $submission, Profile $profile): ?Finding
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
     {
         return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
     }
 
-    private function fires(Submission $submission, Profile $profile): bool
+    private function fires(Submission $submission, Policy $profile): bool
     {
         $message = $profile->message($submission);
 
@@ -48,7 +49,7 @@ final class DuplicatePayload implements Evaluates
             return false;
         }
 
-        $key = 'form-shield:dup:'.$profile->name.':'.hash('xxh128', $email."\0".$message);
+        $key = CacheKey::make('dup', $profile->name, hash('xxh128', $email."\0".$message));
         $store = $profile->string('cache_store');
 
         return ! $this->cache->store($store === '' ? null : $store)

@@ -7,7 +7,7 @@ namespace Itxshakil\FormShield\Storage;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Model;
 use Itxshakil\FormShield\Models\ShieldSubmission;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Verdict;
@@ -23,7 +23,7 @@ final class SubmissionRecorder
 
     public function __construct(private readonly Config $config) {}
 
-    public function record(Submission $submission, Verdict $verdict, Profile $profile, ?Model $subject = null): ShieldSubmission
+    public function record(Submission $submission, Verdict $verdict, Policy $profile, ?Model $subject = null): ShieldSubmission
     {
         /** @var class-string<ShieldSubmission> $model */
         $model = $this->modelClass();
@@ -64,7 +64,7 @@ final class SubmissionRecorder
     }
 
     /** @return array<string, mixed> */
-    private function payload(Submission $submission, Profile $profile): array
+    private function payload(Submission $submission, Policy $profile): array
     {
         $redact = array_map('mb_strtolower', [
             ...self::ALWAYS_REDACTED,

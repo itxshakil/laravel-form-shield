@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
-use InvalidArgumentException;
 use Itxshakil\FormShield\Facades\FormShield;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Tests\TestCase;
 use PHPUnit\Framework\Attributes\Test;
 
@@ -135,13 +136,16 @@ final class MiddlewareTest extends TestCase
     }
 
     #[Test]
-    public function an_unknown_profile_fails_loudly(): void
+    public function an_unknown_profile_falls_back_to_default_and_warns(): void
     {
-        Route::post('/typo', static fn () => 'x')->middleware('form-shield:contcat');
+        Log::spy();
+        Policy::flushWarnings();
 
-        $this->withoutExceptionHandling();
-        $this->expectException(InvalidArgumentException::class);
+        Route::post('/typo', static fn (Request $request) => response()->json(['profile' => $request->spamVerdict()?->profile]))
+            ->middleware('form-shield:contcat');
 
-        $this->post('/typo', $this->humanPayload());
+        $this->post('/typo', $this->humanPayload(profile: 'contcat'))->assertOk()->assertJson(['profile' => 'contcat']);
+
+        Log::shouldHaveReceived('warning')->once();
     }
 }

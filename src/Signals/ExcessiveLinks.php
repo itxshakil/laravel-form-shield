@@ -6,7 +6,7 @@ namespace Itxshakil\FormShield\Signals;
 
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Finding;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\Content;
 use Itxshakil\FormShield\Support\Value;
@@ -23,12 +23,12 @@ final class ExcessiveLinks implements Evaluates
         return 'excessive_links';
     }
 
-    public function evaluate(Submission $submission, Profile $profile): ?Finding
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
     {
         return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
     }
 
-    private function fires(Submission $submission, Profile $profile): bool
+    private function fires(Submission $submission, Policy $profile): bool
     {
         return Content::links($profile->message($submission)) > Value::int($profile->option('excessive_links', 'max_links'), 2);
     }

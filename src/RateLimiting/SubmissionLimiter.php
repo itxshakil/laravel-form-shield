@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\RateLimiting;
 
 use Illuminate\Cache\RateLimiter;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
+use Itxshakil\FormShield\Support\CacheKey;
 use Itxshakil\FormShield\Support\Network;
 use Itxshakil\FormShield\Support\Value;
 use Symfony\Component\HttpFoundation\IpUtils;
@@ -28,7 +29,7 @@ final class SubmissionLimiter
     public function __construct(private readonly RateLimiter $limiter) {}
 
     /** Seconds until the sender may submit again, or null when under every cap. */
-    public function hit(Submission $submission, Profile $profile): ?int
+    public function hit(Submission $submission, Policy $profile): ?int
     {
         $ip = $submission->ip();
 
@@ -38,8 +39,8 @@ final class SubmissionLimiter
 
         // [key, cap or null, decay seconds, counted even without a cap]
         $counters = [
-            ['form-shield:day:'.$profile->name.':'.$ip, $this->cap($profile, 'per_ip_per_day'), self::DAY, false],
-            ['form-shield:hour:'.$ip, $this->cap($profile, 'global_per_ip_per_hour'), 3600, false],
+            [CacheKey::make('day', $profile->name, $ip), $this->cap($profile, 'per_ip_per_day'), self::DAY, false],
+            [CacheKey::make('hour', $ip), $this->cap($profile, 'global_per_ip_per_hour'), 3600, false],
             [$this->networkKey($ip, $profile), $this->cap($profile, 'per_network_per_day'), self::DAY, true],
         ];
 
@@ -70,7 +71,7 @@ final class SubmissionLimiter
     }
 
     /** Attempts from the sender's network for this profile in the current day. */
-    public function networkAttempts(Submission $submission, Profile $profile): int
+    public function networkAttempts(Submission $submission, Policy $profile): int
     {
         $ip = $submission->ip();
 
@@ -87,7 +88,7 @@ final class SubmissionLimiter
      * carry unlimited submissions past scoring. Unlimited without a cap or an
      * email.
      */
-    public function spendExemption(Submission $submission, Profile $profile): bool
+    public function spendExemption(Submission $submission, Policy $profile): bool
     {
         $max = Value::nullableInt($profile->get('exemption.max_per_day'));
         $email = $profile->email($submission);
@@ -101,7 +102,7 @@ final class SubmissionLimiter
         return $this->limiter->hit($this->exemptionKey($email, $profile), self::DAY) <= $max;
     }
 
-    public function isAllowlisted(string $ip, Profile $profile): bool
+    public function isAllowlisted(string $ip, Policy $profile): bool
     {
         $allowlist = array_values(array_filter(
             array_map(trim(...), $profile->strings('rate_limits.allowlist')),
@@ -111,36 +112,36 @@ final class SubmissionLimiter
         return $allowlist !== [] && IpUtils::checkIp($ip, $allowlist);
     }
 
-    public function clear(Submission $submission, Profile $profile): void
+    public function clear(Submission $submission, Policy $profile): void
     {
         $ip = (string) $submission->ip();
 
-        $this->limiter->clear('form-shield:day:'.$profile->name.':'.$ip);
-        $this->limiter->clear('form-shield:hour:'.$ip);
+        $this->limiter->clear(CacheKey::make('day', $profile->name, $ip));
+        $this->limiter->clear(CacheKey::make('hour', $ip));
         $this->limiter->clear($this->networkKey($ip, $profile));
     }
 
     /** A positive cap, or null when it is off. */
-    private function cap(Profile $profile, string $name): ?int
+    private function cap(Policy $profile, string $name): ?int
     {
         $cap = Value::nullableInt($profile->get('rate_limits.'.$name));
 
         return $cap !== null && $cap > 0 ? $cap : null;
     }
 
-    private function exemptionKey(string $email, Profile $profile): string
+    private function exemptionKey(string $email, Policy $profile): string
     {
-        return 'form-shield:exempt:'.$profile->name.':'.hash('xxh128', $email);
+        return CacheKey::make('exempt', $profile->name, hash('xxh128', $email));
     }
 
-    private function networkKey(string $ip, Profile $profile): string
+    private function networkKey(string $ip, Policy $profile): string
     {
         // Read key by key: `rate_limits` merges one level deep, so a profile
         // that sets only `ipv4` would otherwise lose the `ipv6` default.
-        return 'form-shield:net:'.$profile->name.':'.Network::of(
+        return CacheKey::make('net', $profile->name, Network::of(
             $ip,
             $profile->int('rate_limits.network_prefix.ipv4', 24),
             $profile->int('rate_limits.network_prefix.ipv6', 64),
-        );
+        ));
     }
 }

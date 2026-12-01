@@ -1,0 +1,542 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield;
+
+use Illuminate\Container\Container;
+use Illuminate\Support\Facades\Log;
+use Itxshakil\FormShield\Config\LegacyConfig;
+use Itxshakil\FormShield\Enums\SignalMode;
+use Itxshakil\FormShield\Support\Value;
+
+/**
+ * The effective settings for one named form, and the fluent builder for them.
+ *
+ *     FormShield::policy('contact')->threshold(6)->signal('no_js', weight: 3)->withoutSignal('duplicate');
+ *
+ * Settings resolve in this order, lowest to highest: the package defaults,
+ * the top-level config, the config profile of the same name, then whatever
+ * the builder set in code. A name no config profile defines starts from the
+ * `default` profile; the inspector logs a warning once per name when such a
+ * name is used without ever being declared with `FormShield::policy()`.
+ *
+ * Field names (`fields`) come only from the top-level config. A profile or a
+ * policy cannot rename them: one shield script serves every form on the page.
+ *
+ * The builder writes to the singleton PolicyRegistry. Define code policies in a
+ * service provider's `boot()`, as you do for `FormShield::extend()`, never
+ * while handling a request: under Octane the registry outlives the request.
+ */
+class Policy
+{
+    /** @var array<string, bool> Names already warned about, so a typo logs once per process. */
+    private static array $warned = [];
+
+    /** @var array<string, mixed> */
+    protected array $config = [];
+
+    /** @var array<string, array<string, mixed>> The resolved per-signal blocks. */
+    protected array $signals = [];
+
+    /** @var list<string>|null A 1.x `signals` list: the only soft signals this policy runs. */
+    protected ?array $only = null;
+
+    /** @var array<array-key, mixed> */
+    private array $source = [];
+
+    /** @var array<string, mixed>|null */
+    private ?array $overrides = null;
+
+    private ?PolicyRegistry $registry = null;
+
+    final protected function __construct(public readonly string $name) {}
+
+    /**
+     * @param  array<array-key, mixed>  $config  The full form-shield config array.
+     * @param  array<string, mixed>|null  $overrides  Code overrides; null when the name was never declared in code.
+     */
+    public static function resolve(string $name, array $config, ?array $overrides = null): static
+    {
+        $policy = new static($name);
+        $policy->source = $config;
+        $policy->overrides = $overrides;
+        $policy->build();
+
+        return $policy;
+    }
+
+    /** @internal Forgets which undefined names were warned about. */
+    public static function flushWarnings(): void
+    {
+        self::$warned = [];
+    }
+
+    /** @internal Ties the builder to the registry that resolves it per request. */
+    public function attachTo(PolicyRegistry $registry): static
+    {
+        $this->registry = $registry;
+
+        return $this;
+    }
+
+    /** A 1.x `Profile` copy of this policy, for the signals that type-hint it. */
+    public function toProfile(): Profile
+    {
+        if ($this instanceof Profile) {
+            return $this;
+        }
+
+        $profile = new Profile($this->name);
+        $profile->source = $this->source;
+        $profile->overrides = $this->overrides;
+        $profile->build();
+
+        return $profile;
+    }
+
+    /**
+     * Set the quarantine threshold, or read it when called with no argument.
+     *
+     * @return ($score is null ? int : static)
+     */
+    public function threshold(?int $score = null): int|static
+    {
+        return $score === null ? $this->int('threshold', 4) : $this->put(['threshold' => $score]);
+    }
+
+    /**
+     * Run a soft signal for this policy, with its weight, mode and options.
+     * Naming a signal enables it.
+     *
+     * @param  array<string, mixed>  $options
+     */
+    public function signal(string $name, ?int $weight = null, ?SignalMode $mode = null, array $options = []): static
+    {
+        $block = ['enabled' => true];
+
+        if ($weight !== null) {
+            $block['weight'] = $weight;
+        }
+
+        if ($mode !== null) {
+            $block['mode'] = $mode->value;
+        }
+
+        if ($options !== []) {
+            $block['options'] = $options;
+        }
+
+        return $this->put(['signals' => [$name => $block]]);
+    }
+
+    public function withoutSignal(string $name): static
+    {
+        return $this->put(['signals' => [$name => ['enabled' => false]]]);
+    }
+
+    public function maxAge(int $seconds): static
+    {
+        return $this->put(['max_age_seconds' => $seconds]);
+    }
+
+    public function minSeconds(int $seconds): static
+    {
+        return $this->put(['min_seconds' => $seconds]);
+    }
+
+    public function requiresToken(bool $requires = true): static
+    {
+        return $this->put(['requires_token' => $requires]);
+    }
+
+    /** Stored only for now: the challenge action arrives in a later release task. Read it with challengeThreshold(). */
+    public function challengeAbove(int $score): static
+    {
+        return $this->put(['challenge_above' => $score]);
+    }
+
+    /** Stored only for now: tiered actions arrive in a later release task. Read it with quarantineThreshold(). */
+    public function quarantineAbove(int $score): static
+    {
+        return $this->put(['quarantine_above' => $score]);
+    }
+
+    /** Stored only for now: bans arrive in a later release task. Read it with banRule(). */
+    public function banAfter(int $quarantines, int $windowSeconds): static
+    {
+        return $this->put(['ban_after' => ['quarantines' => $quarantines, 'window' => $windowSeconds]]);
+    }
+
+    /** Stored only for now: agent handling arrives in a later release task. Read it with agentMode(). */
+    public function allowAgents(bool $skipTiming = true): static
+    {
+        return $this->put(['agents' => ['mode' => 'allow', 'skip_timing' => $skipTiming]]);
+    }
+
+    /** Stored only for now: agent handling arrives in a later release task. */
+    public function scoreAgents(): static
+    {
+        return $this->put(['agents' => ['mode' => 'score', 'skip_timing' => false]]);
+    }
+
+    /** Stored only for now: agent handling arrives in a later release task. */
+    public function blockAgents(): static
+    {
+        return $this->put(['agents' => ['mode' => 'block', 'skip_timing' => false]]);
+    }
+
+    /** Stored only for now: threat classes arrive in a later release task. Read it with threatClass(). */
+    public function threat(string $oatClass): static
+    {
+        return $this->put(['threat' => $oatClass]);
+    }
+
+    public function challengeThreshold(): ?int
+    {
+        return Value::nullableInt($this->get('challenge_above'));
+    }
+
+    public function quarantineThreshold(): ?int
+    {
+        return Value::nullableInt($this->get('quarantine_above'));
+    }
+
+    /** @return array{quarantines: int, window: int}|null */
+    public function banRule(): ?array
+    {
+        $ban = Value::map($this->get('ban_after'));
+
+        return $ban === [] ? null : ['quarantines' => Value::int($ban['quarantines'] ?? null), 'window' => Value::int($ban['window'] ?? null)];
+    }
+
+    /** 'allow', 'score', 'block', or null when the policy says nothing about agents. */
+    public function agentMode(): ?string
+    {
+        $mode = Value::string($this->get('agents.mode'));
+
+        return $mode === '' ? null : $mode;
+    }
+
+    public function agentSkipsTiming(): bool
+    {
+        return $this->bool('agents.skip_timing');
+    }
+
+    public function threatClass(): ?string
+    {
+        $threat = Value::string($this->get('threat'));
+
+        return $threat === '' ? null : $threat;
+    }
+
+    /**
+     * Lay a patch over code overrides. Signal blocks merge field by field.
+     *
+     * @internal
+     *
+     * @param  array<string, mixed>  $current
+     * @param  array<string, mixed>  $patch
+     * @return array<string, mixed>
+     */
+    public static function mergeOverrides(array $current, array $patch): array
+    {
+        $signals = Value::map($current['signals'] ?? null);
+
+        foreach (Value::map($patch['signals'] ?? null) as $name => $block) {
+            $entry = Value::map($signals[$name] ?? null);
+            $block = Value::map($block);
+            $options = array_replace(Value::map($entry['options'] ?? null), Value::map($block['options'] ?? null));
+
+            $entry = array_replace($entry, $block);
+
+            if ($options !== []) {
+                $entry['options'] = $options;
+            }
+
+            $signals[$name] = $entry;
+        }
+
+        unset($patch['signals']);
+        $merged = array_replace($current, $patch);
+
+        if ($signals !== []) {
+            $merged['signals'] = $signals;
+        }
+
+        return $merged;
+    }
+
+    /** @param array<string, mixed> $patch */
+    private function put(array $patch): static
+    {
+        $this->overrides = $this->registry !== null
+            ? $this->registry->patch($this->name, $patch)
+            : self::mergeOverrides($this->overrides ?? [], $patch);
+
+        $this->build();
+
+        return $this;
+    }
+
+    private function build(): void
+    {
+        $config = Value::map($this->source);
+        $profiles = Value::map($config['profiles'] ?? []);
+        $code = $this->overrides ?? [];
+
+        if ($this->name !== 'default' && ! array_key_exists($this->name, $profiles) && $this->overrides === null) {
+            self::warnUndefined($this->name);
+        }
+
+        $profile = Value::map($profiles[$this->name] ?? $profiles['default'] ?? []);
+
+        // Field names are global: one shield script serves every form.
+        unset($profile['fields'], $code['fields']);
+
+        $overrides = $profile;
+
+        foreach (['inputs', 'exemption', 'rate_limits'] as $mergeable) {
+            if (isset($overrides[$mergeable]) && is_array($overrides[$mergeable])) {
+                $overrides[$mergeable] = array_replace(
+                    is_array($config[$mergeable] ?? null) ? $config[$mergeable] : [],
+                    $overrides[$mergeable],
+                );
+            }
+        }
+
+        $resolved = LegacyConfig::resolve($config, $profile);
+        $signals = $resolved['signals'];
+        $only = $resolved['only'];
+
+        foreach (Value::map($code['signals'] ?? null) as $name => $block) {
+            $name = (string) $name;
+            $block = Value::map($block);
+            $entry = $signals[$name] ?? [];
+
+            foreach (['enabled', 'weight', 'mode'] as $field) {
+                if (array_key_exists($field, $block)) {
+                    $entry[$field] = $block[$field];
+                }
+            }
+
+            $options = array_replace(Value::map($entry['options'] ?? null), Value::map($block['options'] ?? null));
+
+            if ($options !== []) {
+                $entry['options'] = $options;
+            }
+
+            $signals[$name] = $entry;
+
+            if ($only !== null && Value::bool($block['enabled'] ?? null) && ! in_array($name, $only, true)) {
+                $only[] = $name;
+            }
+        }
+
+        unset($config['profiles'], $config['signals'], $overrides['signals'], $code['signals']);
+
+        $this->config = array_replace($config, $overrides, $code);
+        $this->signals = $signals;
+        $this->only = $only;
+    }
+
+    private static function warnUndefined(string $name): void
+    {
+        if (isset(self::$warned[$name])) {
+            return;
+        }
+
+        self::$warned[$name] = true;
+
+        if (! Container::getInstance()->bound('log')) {
+            return;
+        }
+
+        Log::warning(sprintf(
+            "Form Shield policy [%s] is not defined, so the default policy applies. Define it with FormShield::policy('%s') in a service provider, or under 'profiles' in config/form-shield.php.",
+            $name,
+            $name,
+        ));
+    }
+
+    public function get(string $key, mixed $default = null): mixed
+    {
+        return data_get($this->config, $key, $default);
+    }
+
+    public function string(string $key, string $default = ''): string
+    {
+        return Value::string($this->get($key), $default);
+    }
+
+    public function int(string $key, int $default = 0): int
+    {
+        return Value::int($this->get($key), $default);
+    }
+
+    public function bool(string $key, bool $default = false): bool
+    {
+        return Value::bool($this->get($key), $default);
+    }
+
+    /** @return list<string> */
+    public function strings(string $key): array
+    {
+        return Value::strings($this->get($key));
+    }
+
+    /** The configured weight of a signal, or 0 when it has none. */
+    public function weight(string $signal): int
+    {
+        return $this->configuredWeight($signal) ?? 0;
+    }
+
+    /** The weight set in the config (the signal's block, or a 1.x `weights` entry), if any. */
+    public function configuredWeight(string $signal): ?int
+    {
+        return Value::nullableInt($this->signals[$signal]['weight'] ?? null);
+    }
+
+    /** @return array<string, int> */
+    public function weights(): array
+    {
+        $weights = [];
+
+        foreach ($this->signals as $signal => $block) {
+            $weight = Value::nullableInt($block['weight'] ?? null);
+
+            if ($weight !== null) {
+                $weights[$signal] = $weight;
+            }
+        }
+
+        return $weights;
+    }
+
+    /** Whether the signal's block has it enabled. A signal with no block is enabled. */
+    public function enabled(string $signal): bool
+    {
+        return Value::bool($this->signals[$signal]['enabled'] ?? true, true);
+    }
+
+    /** Whether a soft signal runs: enabled, and named by this profile's 1.x `signals` list when it has one. */
+    public function runsSignal(string $signal): bool
+    {
+        return $this->enabled($signal) && ($this->only === null || in_array($signal, $this->only, true));
+    }
+
+    public function mode(string $signal): SignalMode
+    {
+        return SignalMode::tryFrom(Value::string($this->signals[$signal]['mode'] ?? null, 'enforce')) ?? SignalMode::Enforce;
+    }
+
+    /** @return array<string, mixed> */
+    public function options(string $signal): array
+    {
+        return Value::map($this->signals[$signal]['options'] ?? null);
+    }
+
+    public function option(string $signal, string $key, mixed $default = null): mixed
+    {
+        return $this->options($signal)[$key] ?? $default;
+    }
+
+    /** @return list<string> */
+    public function inputKeys(string $input): array
+    {
+        $keys = $this->strings('inputs.'.$input);
+
+        return $keys === [] ? [$input] : $keys;
+    }
+
+    public function field(string $field): string
+    {
+        return $this->string('fields.'.$field);
+    }
+
+    /** The first email among the profile's email inputs: the one the log stores. */
+    public function email(Submission $submission): string
+    {
+        return $this->emails($submission)[0] ?? '';
+    }
+
+    /**
+     * Every distinct email posted under the profile's email inputs.
+     *
+     * A bot can post a decoy alias beside the one the app stores, e.g. a
+     * scraped customer's `email` beside the `email_address` the app saves, so
+     * checks look at all of them.
+     *
+     * @return list<string>
+     */
+    public function emails(Submission $submission): array
+    {
+        return array_values(array_unique(array_map(
+            static fn (string $email): string => mb_strtolower($email),
+            $this->texts($submission, 'email'),
+        )));
+    }
+
+    /** Every name input, joined. */
+    public function name(Submission $submission): string
+    {
+        return implode(' ', $this->texts($submission, 'name'));
+    }
+
+    /**
+     * Every message input, joined, so a clean decoy alias can't hide the one
+     * the app stores, and links split across aliases still add up.
+     */
+    public function message(Submission $submission): string
+    {
+        return implode("\n", $this->messages($submission));
+    }
+
+    /**
+     * Each message input on its own, for checks that measure a ratio, which
+     * a long clean decoy would otherwise dilute.
+     *
+     * @return list<string>
+     */
+    public function messages(Submission $submission): array
+    {
+        return $this->texts($submission, 'message');
+    }
+
+    /**
+     * The non-empty values of an input's keys, with invalid UTF-8 replaced:
+     * one bad byte makes a `/u` pattern fail, and a failing check fails open.
+     *
+     * @return list<string>
+     */
+    private function texts(Submission $submission, string $input): array
+    {
+        return array_map(
+            static fn (string $value): string => mb_scrub($value, 'UTF-8'),
+            $submission->values($this->inputKeys($input)),
+        );
+    }
+
+    /**
+     * Whether the shield script ran: it writes the token's marker into the JS field on
+     * the visitor's first interaction. Always false on a policy with
+     * `requires_token` off, which has no script.
+     */
+    public function scriptRan(Submission $submission): bool
+    {
+        if (! $this->bool('requires_token', true)) {
+            return false;
+        }
+
+        $marker = $submission->string($this->field('js'));
+        $token = $submission->string($this->field('timestamp'));
+
+        return $marker !== '' && $token !== '' && hash_equals(Token::marker($token), $marker);
+    }
+
+    /** @return array<string, mixed> */
+    public function toArray(): array
+    {
+        return [...$this->config, 'signals' => $this->signals];
+    }
+}

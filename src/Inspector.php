@@ -70,11 +70,12 @@ final class Inspector implements InspectorContract
         private readonly SubmissionLimiter $limiter,
         private readonly SenderExemption $exemption,
         private readonly Dispatcher $events,
+        private readonly PolicyRegistry $policies,
     ) {}
 
     public function inspect(Submission $submission, string $profile = 'default'): Verdict
     {
-        $resolved = Profile::resolve($profile, Value::map($this->config->get('form-shield')));
+        $resolved = $this->policies->resolve($profile, Value::map($this->config->get('form-shield')));
 
         $verdict = $this->decide($submission, $resolved);
 
@@ -89,7 +90,7 @@ final class Inspector implements InspectorContract
         return $verdict;
     }
 
-    private function decide(Submission $submission, Profile $profile): Verdict
+    private function decide(Submission $submission, Policy $profile): Verdict
     {
         $retryAfter = $submission->attemptCounted() ? null : $this->limiter->hit($submission, $profile);
 
@@ -209,7 +210,7 @@ final class Inspector implements InspectorContract
      *
      * @param  list<Finding>  $findings
      */
-    private function evaluate(string $name, Evaluates $signal, Submission $submission, Profile $profile, array &$findings, bool $hard = false): void
+    private function evaluate(string $name, Evaluates $signal, Submission $submission, Policy $profile, array &$findings, bool $hard = false): void
     {
         try {
             $finding = $signal->evaluate($submission, $profile);
@@ -229,7 +230,7 @@ final class Inspector implements InspectorContract
     }
 
     /** @param list<Finding> $findings */
-    private function failed(string $name, Throwable $error, Profile $profile, array &$findings): void
+    private function failed(string $name, Throwable $error, Policy $profile, array &$findings): void
     {
         report($error);
 

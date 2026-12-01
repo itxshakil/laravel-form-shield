@@ -40,6 +40,7 @@ final class FormShield
         private readonly Token $token,
         private readonly SubmissionLimiter $limiter,
         private readonly SubmissionRecorder $recorder,
+        private readonly PolicyRegistry $policies,
     ) {}
 
     /**
@@ -53,6 +54,7 @@ final class FormShield
     {
         if ($submission instanceof Request) {
             $request = $submission;
+            $profile = $this->policies->nameFor($request, $profile);
             $cached = $this->cachedVerdict($request);
 
             if ($cached !== null && $cached->profile === $profile) {
@@ -145,6 +147,7 @@ final class FormShield
      */
     public function throttle(Request $request, string $profile = 'default'): ?int
     {
+        $profile = $this->policies->nameFor($request, $profile);
         $retryAfter = $this->limiter->hit(Submission::fromRequest($request), $this->profile($profile));
 
         $request->attributes->set(self::COUNTED_ATTRIBUTE, true);
@@ -159,6 +162,7 @@ final class FormShield
     /** Whether the request carries a valid token older than the profile allows. */
     public function isExpired(Request $request, string $profile = 'default'): bool
     {
+        $profile = $this->policies->nameFor($request, $profile);
         $resolved = $this->profile($profile);
         $token = $this->token->verify(Submission::fromRequest($request)->string($resolved->field('timestamp')), $profile, consume: false);
 
@@ -209,7 +213,7 @@ final class FormShield
      * Register a soft signal. Its weight comes from `signals.<name>.weight` in
      * the config (or a profile), and falls back to the one you pass here.
      *
-     * @param  class-string<Evaluates|Signal>|Evaluates|Signal|Closure(Submission, Profile): (bool|Finding|null)  $signal
+     * @param  class-string<Evaluates|Signal>|Evaluates|Signal|Closure(Submission, Policy): (bool|Finding|null)  $signal
      */
     public function extend(string $name, string|Evaluates|Signal|Closure $signal, ?int $weight = null): void
     {
@@ -220,7 +224,7 @@ final class FormShield
      * Register a hard signal: it quarantines on its own and runs before the
      * known-sender exemption.
      *
-     * @param  class-string<Evaluates|Signal>|Evaluates|Signal|Closure(Submission, Profile): (bool|Finding|null)  $signal
+     * @param  class-string<Evaluates|Signal>|Evaluates|Signal|Closure(Submission, Policy): (bool|Finding|null)  $signal
      */
     public function extendHard(string $name, string|Evaluates|Signal|Closure $signal): void
     {
@@ -238,9 +242,55 @@ final class FormShield
         return $this->signals;
     }
 
-    public function profile(string $name = 'default'): Profile
+    /**
+     * The settings of a named policy: package defaults, config, config
+     * profile, then the code overrides set through policy().
+     */
+    public function profile(string $name = 'default'): Policy
     {
-        return Profile::resolve($name, Value::map($this->config->get('form-shield')));
+        return $this->policies->resolve($name, Value::map($this->config->get('form-shield')));
+    }
+
+    /**
+     * The fluent builder for one form's policy, starting from the config
+     * profile of the same name if there is one.
+     *
+     *     FormShield::policy('contact')->threshold(6)->signal('no_js', weight: 3);
+     *
+     * Call it in a service provider's `boot()`, like extend(): the registry is a
+     * singleton that outlives the request under Octane.
+     */
+    public function policy(string $name): Policy
+    {
+        return $this->policies->policy($name, Value::map($this->config->get('form-shield')));
+    }
+
+    /**
+     * Pick the policy per request, for requests that name none: `inspect()` and
+     * the middleware without a profile argument. An explicit name always wins.
+     *
+     * @param  Closure(Request): string  $resolver
+     */
+    public function policyUsing(Closure $resolver): void
+    {
+        $this->policies->usePolicy($resolver);
+    }
+
+    /**
+     * Prefix every cache key the package writes (rate limits, duplicate and MX
+     * caches, exemption counts, token nonces), to separate tenants.
+     *
+     * @param  Closure(): string  $resolver
+     */
+    public function cachePrefixUsing(Closure $resolver): void
+    {
+        $this->policies->useCachePrefix($resolver);
+    }
+
+    /** The policy name this request uses when it names none. */
+    public function policyName(Request $request, string $profile = 'default'): string
+    {
+        return $this->policies->nameFor($request, $profile);
     }
 
     /** Swap the inspector for a fake that records inspections and returns a fixed verdict. */

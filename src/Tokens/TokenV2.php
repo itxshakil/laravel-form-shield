@@ -7,6 +7,7 @@ namespace Itxshakil\FormShield\Tokens;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Carbon;
+use Itxshakil\FormShield\Support\CacheKey;
 use Itxshakil\FormShield\Support\Value;
 use RuntimeException;
 
@@ -115,7 +116,7 @@ final class TokenV2
         $profiles = Value::map($this->config->get('form-shield.profiles'));
         $maxAge = Value::int(Value::map($profiles[$profile] ?? [])['max_age_seconds'] ?? $this->config->get('form-shield.max_age_seconds'), 43200);
 
-        return $this->cache->store($store === '' ? null : $store)->add('form-shield:nonce:'.$nonce, 1, $maxAge);
+        return $this->cache->store($store === '' ? null : $store)->add(CacheKey::make('nonce', $nonce), 1, $maxAge);
     }
 
     /**

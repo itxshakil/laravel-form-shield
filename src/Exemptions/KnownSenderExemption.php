@@ -6,7 +6,7 @@ namespace Itxshakil\FormShield\Exemptions;
 
 use Illuminate\Database\Eloquent\Model;
 use Itxshakil\FormShield\Contracts\SenderExemption;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 
 /**
@@ -20,7 +20,7 @@ final class KnownSenderExemption implements SenderExemption
         return 'known_sender';
     }
 
-    public function exempts(Submission $submission, Profile $profile): bool
+    public function exempts(Submission $submission, Policy $profile): bool
     {
         if (! $profile->bool('exemption.enabled')) {
             return false;

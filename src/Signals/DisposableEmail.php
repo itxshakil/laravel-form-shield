@@ -6,7 +6,7 @@ namespace Itxshakil\FormShield\Signals;
 
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Finding;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\EmailDomain;
 use Itxshakil\FormShield\Support\Value;
@@ -22,12 +22,12 @@ final class DisposableEmail implements Evaluates
         return 'disposable_email';
     }
 
-    public function evaluate(Submission $submission, Profile $profile): ?Finding
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
     {
         return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
     }
 
-    private function fires(Submission $submission, Profile $profile): bool
+    private function fires(Submission $submission, Policy $profile): bool
     {
         $listed = null;
 
@@ -60,7 +60,7 @@ final class DisposableEmail implements Evaluates
     }
 
     /** @return array<string, true> */
-    private function domains(Profile $profile): array
+    private function domains(Policy $profile): array
     {
         $domains = array_fill_keys(array_map(
             static fn (string $domain): string => mb_strtolower(trim($domain)),

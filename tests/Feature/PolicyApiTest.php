@@ -1,0 +1,220 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\Tests\Feature;
+
+use Illuminate\Cache\RateLimiter;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
+use Itxshakil\FormShield\Enums\SignalMode;
+use Itxshakil\FormShield\Facades\FormShield;
+use Itxshakil\FormShield\Policy;
+use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Submission;
+use Itxshakil\FormShield\Tests\TestCase;
+use PHPUnit\Framework\Attributes\Test;
+
+final class PolicyApiTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Policy::flushWarnings();
+    }
+
+    private function bot(string $profile = 'default', string $message = 'Hello, I would like a quote for hosting my site.'): Submission
+    {
+        // No script marker: scores `no_js`.
+        return Submission::fromArray(
+            $this->humanPayload(['message' => $message], profile: $profile) + [],
+            '198.51.100.7',
+            'Mozilla/5.0',
+        );
+    }
+
+    #[Test]
+    public function a_code_defined_policy_is_used(): void
+    {
+        $names = FormShield::fieldNames();
+        $payload = $this->humanPayload(profile: 'strict');
+        $payload[$names['js']] = '';
+
+        $submit = function (string $message) use ($payload): bool {
+            $payload['message'] = $message;
+
+            return FormShield::inspect(Submission::fromArray($payload, '198.51.100.7', 'Mozilla/5.0'), 'strict')->passes();
+        };
+
+        self::assertTrue($submit('First enquiry about hosting.'));
+
+        $policy = FormShield::policy('strict')->threshold(1)->signal('no_js', weight: 5, mode: SignalMode::Enforce);
+
+        self::assertSame(1, $policy->threshold());
+        self::assertSame(5, FormShield::profile('strict')->weight('no_js'));
+        self::assertFalse($submit('Second enquiry about domains.'));
+
+        FormShield::policy('strict')->withoutSignal('no_js');
+
+        self::assertTrue($submit('Third enquiry about email.'));
+        self::assertInstanceOf(Profile::class, FormShield::profile('strict'));
+    }
+
+    #[Test]
+    public function code_overrides_beat_the_config_profile(): void
+    {
+        config()->set('form-shield.profiles.contact', ['threshold' => 9, 'max_age_seconds' => 100]);
+
+        $policy = FormShield::policy('contact');
+
+        self::assertSame(9, $policy->threshold());
+
+        $policy->threshold(2)->minSeconds(7)->requiresToken(false)->maxAge(50);
+
+        $resolved = FormShield::profile('contact');
+        self::assertSame(2, $resolved->threshold());
+        self::assertSame(7, $resolved->int('min_seconds'));
+        self::assertFalse($resolved->bool('requires_token', true));
+        self::assertSame(50, $resolved->int('max_age_seconds'));
+    }
+
+    #[Test]
+    public function later_task_settings_are_stored_with_getters(): void
+    {
+        $policy = FormShield::policy('later')
+            ->challengeAbove(2)->quarantineAbove(5)->banAfter(3, 600)->allowAgents(false)->threat('OAT-009');
+
+        self::assertSame(2, $policy->challengeThreshold());
+        self::assertSame(5, $policy->quarantineThreshold());
+        self::assertSame(['quarantines' => 3, 'window' => 600], $policy->banRule());
+        self::assertSame('allow', $policy->agentMode());
+        self::assertFalse($policy->agentSkipsTiming());
+        self::assertSame('OAT-009', $policy->threatClass());
+        self::assertSame('block', $policy->blockAgents()->agentMode());
+        self::assertSame('score', $policy->scoreAgents()->agentMode());
+    }
+
+    #[Test]
+    public function policy_using_picks_per_request(): void
+    {
+        FormShield::policy('strict')->threshold(1)->signal('no_js', weight: 5);
+
+        FormShield::policyUsing(static fn (Request $request): string => $request->header('X-Form') === 'strict' ? 'strict' : 'default');
+
+        Route::post('/pick', static fn (Request $request) => response()->json(['profile' => $request->spamVerdict()?->profile]))
+            ->middleware('form-shield');
+
+        $this->postJson('/pick', [], ['X-Form' => 'strict'])->assertJson(['profile' => 'strict']);
+        $this->postJson('/pick')->assertJson(['profile' => 'default']);
+
+        $request = Request::create('/x', 'POST');
+        $request->headers->set('X-Form', 'strict');
+
+        self::assertSame('strict', FormShield::inspect($request)->profile);
+        self::assertSame('default', FormShield::inspect(Request::create('/x', 'POST'))->profile);
+    }
+
+    #[Test]
+    public function an_explicit_profile_beats_policy_using(): void
+    {
+        FormShield::policyUsing(static fn (): string => 'strict');
+        FormShield::policy('strict');
+        FormShield::policy('contact');
+
+        $request = Request::create('/x', 'POST');
+
+        self::assertSame('contact', FormShield::inspect($request, 'contact')->profile);
+        self::assertSame('strict', FormShield::inspect(Request::create('/x', 'POST'))->profile);
+    }
+
+    #[Test]
+    public function cache_keys_carry_the_tenant_prefix(): void
+    {
+        config()->set('form-shield.rate_limits.per_ip_per_day', 5);
+        config()->set('form-shield.tokens.single_use', true);
+
+        $tenant = 'acme';
+        FormShield::cachePrefixUsing(static function () use (&$tenant): string {
+            return $tenant;
+        });
+
+        FormShield::inspect($this->bot());
+
+        $limiter = app(RateLimiter::class);
+
+        self::assertSame(1, $limiter->attempts('acme:form-shield:day:default:198.51.100.7'));
+        self::assertSame(1, $limiter->attempts('acme:form-shield:hour:198.51.100.7') + 1);
+        self::assertSame(0, $limiter->attempts('form-shield:day:default:198.51.100.7'));
+        self::assertTrue(Cache::has('acme:form-shield:dup:default:'.hash('xxh128', "jane@example.com\0Hello, I would like a quote for hosting my site.")));
+
+        $tenant = 'globex';
+        FormShield::inspect($this->bot(message: 'A different enquiry about domain names.'));
+
+        self::assertSame(1, $limiter->attempts('globex:form-shield:day:default:198.51.100.7'));
+    }
+
+    #[Test]
+    public function no_prefix_leaves_the_keys_as_they_were(): void
+    {
+        config()->set('form-shield.rate_limits.per_ip_per_day', 5);
+
+        FormShield::inspect($this->bot());
+
+        self::assertSame(1, app(RateLimiter::class)->attempts('form-shield:day:default:198.51.100.7'));
+    }
+
+    #[Test]
+    public function an_undefined_policy_falls_back_to_default_with_a_warning(): void
+    {
+        Log::spy();
+
+        $first = FormShield::inspect($this->bot('typo'), 'typo');
+        FormShield::inspect($this->bot('typo', 'Another message entirely, about domains.'), 'typo');
+
+        self::assertSame('typo', $first->profile);
+        self::assertSame(4, FormShield::profile('typo')->threshold());
+
+        Log::shouldHaveReceived('warning')->once();
+    }
+
+    #[Test]
+    public function a_declared_policy_does_not_warn(): void
+    {
+        Log::spy();
+
+        FormShield::policy('declared')->threshold(3);
+        FormShield::inspect($this->bot('declared'), 'declared');
+
+        Log::shouldNotHaveReceived('warning');
+    }
+
+    #[Test]
+    public function a_profile_cannot_rename_fields(): void
+    {
+        config()->set('form-shield.profiles.sneaky', ['fields' => ['honeypot' => 'other_name']]);
+
+        self::assertSame('form_reference', FormShield::profile('sneaky')->field('honeypot'));
+    }
+
+    #[Test]
+    public function a_one_x_signal_still_gets_a_profile(): void
+    {
+        FormShield::extend('legacy', new class implements \Itxshakil\FormShield\Contracts\Signal
+        {
+            public function name(): string
+            {
+                return 'legacy';
+            }
+
+            public function fires(Submission $submission, Profile $profile): bool
+            {
+                return true;
+            }
+        }, weight: 9);
+
+        self::assertTrue(FormShield::inspect($this->bot())->isSpam);
+    }
+}
