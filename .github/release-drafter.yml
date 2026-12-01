@@ -1,6 +1,10 @@
 name-template: "v$RESOLVED_VERSION"
 tag-template: "v$RESOLVED_VERSION"
 
+# Each branch keeps its own draft (see release-drafter-2x.yml for 2.x).
+filter-by-commitish: true
+commitish: main
+
 version-resolver:
     major:
         labels:

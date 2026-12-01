@@ -41,6 +41,17 @@ After that, Dependabot's monthly PRs for GitHub Actions and the npm test tooling
 4. The Release workflow checks that the tag installs cleanly without dev dependencies. Then publish the draft release that release-drafter prepared, or run `gh release create v1.0.0 --notes-from-tag`.
 5. First release only: submit the repository at <https://packagist.org/packages/submit>, then check the GitHub hook is active (Packagist → your package → Settings), so new tags appear automatically.
 
+## Two-branch flow (until 2.0 ships)
+
+- `main` is 1.x. Fixes for the current release go there and ship as `v1.x.y`.
+- `2.x` holds the 2.0 work. Open PRs against `2.x`, and CI runs on both branches.
+- Release drafter keeps a separate draft for each branch. The `2.x` draft uses `.github/release-drafter-2x.yml` and is marked as a pre-release.
+- Tag 2.x pre-releases from `2.x`, for example `v2.0.0-alpha.1`, and publish them as GitHub pre-releases.
+  A pre-release must never be marked Latest, so `v1.x` stays the Latest release until `v2.0.0` ships.
+- Merge fixes from `main` into `2.x` as needed, so 2.x does not fall behind.
+- When 2.0 ships, tag `v2.0.0` from `2.x` and mark it Latest.
+  Then make `2.x` the default branch, or merge it into `main`.
+
 ## Versioning
 
 - Patch: bug fixes, docs, new disposable domains.

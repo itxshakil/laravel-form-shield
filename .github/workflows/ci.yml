@@ -2,9 +2,9 @@ name: CI
 
 on:
     push:
-        branches: ["main"]
+        branches: ["main", "2.x"]
     pull_request:
-        branches: ["main"]
+        branches: ["main", "2.x"]
 
 concurrency:
     group: ci-${{ github.ref }}
@@ -58,19 +58,15 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                php: ["8.2", "8.3", "8.4", "8.5"]
+                php: ["8.3", "8.4", "8.5"]
                 laravel: ["12.*", "13.*"]
                 deps: [lowest, highest]
-                exclude:
-                    # Laravel 13 requires PHP 8.3+.
-                    - php: "8.2"
-                      laravel: "13.*"
         steps:
             - uses: actions/checkout@v7
             - uses: shivammathur/setup-php@v2
               with:
                   php-version: ${{ matrix.php }}
-                  extensions: dom, mbstring, intl, pdo_sqlite, sqlite3
+                  extensions: dom, mbstring, intl, pdo_sqlite, sqlite3, sodium
                   tools: composer
                   coverage: none
             - name: Pin Laravel version
