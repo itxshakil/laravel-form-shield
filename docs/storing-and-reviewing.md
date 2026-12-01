@@ -100,6 +100,15 @@ php artisan form-shield:install --log --migrate
 
 This creates `form_shield_submissions`, with columns for: profile, email, payload (encrypted), ip, user agent, an optional polymorphic `subject`, and the spam columns.
 
+If you created the table before 1.3, widen its payload column.
+It was `TEXT`, which MySQL caps at 64KB, and one long non-ASCII message, once encrypted, could exceed that and fail to save:
+
+```bash
+php artisan vendor:publish --tag=form-shield-payload-migration && php artisan migrate
+```
+
+Don't re-publish `form-shield-migrations` for this; it would add a second create migration.
+
 ```php
 $verdict = FormShield::inspect($request, 'contact');
 $record = FormShield::record($request, $verdict);

@@ -88,6 +88,11 @@ final class FormShieldServiceProvider extends ServiceProvider
             $this->publishesMigrations([
                 __DIR__.'/../database/migrations/create_form_shield_submissions_table.php.stub' => database_path('migrations/2026_01_01_000000_create_form_shield_submissions_table.php'),
             ], 'form-shield-migrations');
+            // For apps that published the log table before 1.3. A separate tag,
+            // because re-publishing the one above would add a second create migration.
+            $this->publishesMigrations([
+                __DIR__.'/../database/migrations/change_form_shield_submissions_payload_to_long_text.php.stub' => database_path('migrations/2026_01_01_000000_change_form_shield_submissions_payload_to_long_text.php'),
+            ], 'form-shield-payload-migration');
         }
     }
 
