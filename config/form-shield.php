@@ -179,6 +179,11 @@ return [
         // Look the sender up with the model's global scopes removed, so a
         // tenant or soft-delete scope cannot hide an existing customer.
         'without_global_scopes' => false,
+
+        // Exemptions per email address per profile per day. Customer addresses
+        // are cheap to scrape; past this, the address is scored like any
+        // other. Null for no limit.
+        'max_per_day' => 3,
     ],
 
     /*

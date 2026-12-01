@@ -22,7 +22,7 @@ Every key is documented inline in `config/form-shield.php`. The important ones:
 | `allowed_scripts` | `['Latin']` | Scripts your visitors write in. `null` turns off `foreign_script`. |
 | `email_dns_check` | `env('FORM_SHIELD_DNS_CHECK', true)` | Turns the MX lookup on or off. Turn it off in CI. |
 | `disposable_domains` / `disposable_domains_file` | small built-in list | Domains that fire `disposable_email`. |
-| `exemption` | `App\Models\User`, `email` | The known-sender exemption. |
+| `exemption` | `App\Models\User`, `email`, 3 a day | The known-sender exemption, and how many times a day one address may use it. |
 | `content` | 2 links, a few phrases | Settings for the `NoSpamContent` rule. |
 | `busy_network_after` | `5` | Attempts per network per day after which `busy_network` fires. |
 | `rate_limits` | off | Per-IP and per-network caps, network prefixes and an allowlist. See [rate limits](rate-limits.md). |
