@@ -270,6 +270,7 @@ final class InspectorTest extends TestCase
     #[Test]
     public function the_mx_lookup_is_skipped_once_the_verdict_is_decided(): void
     {
+        config()->set('form-shield.signals.no_mx.options.inline', true);
         $this->mx->deadDomains = ['nowhere.test'];
 
         // Under threshold: lookup runs and fires.
@@ -286,6 +287,7 @@ final class InspectorTest extends TestCase
     #[Test]
     public function mx_results_are_cached_per_domain(): void
     {
+        config()->set('form-shield.signals.no_mx.options.inline', true);
         $this->inspect($this->humanPayload(['email' => 'a@cached.test']));
         $this->inspect($this->humanPayload(['email' => 'b@cached.test', 'message' => 'A different message so no duplicate.']));
 
@@ -442,6 +444,8 @@ final class InspectorTest extends TestCase
                 return true;
             }
         }, weight: 1);
+
+        FormShield::policy('default')->signal('slow_lookup', options: ['inline' => true]);
 
         $this->inspect($this->humanPayload(['_fs_js' => '', 'name' => 'http://x.test']));
         self::assertSame(0, $calls);
@@ -731,6 +735,7 @@ final class InspectorTest extends TestCase
     #[Test]
     public function a_nul_byte_in_the_email_domain_skips_the_dns_lookup(): void
     {
+        config()->set('form-shield.signals.no_mx.options.inline', true);
         $verdict = $this->inspect($this->humanPayload(['email' => "a@exa\0mple.com"]));
 
         self::assertTrue($verdict->passes());
@@ -740,6 +745,7 @@ final class InspectorTest extends TestCase
     #[Test]
     public function an_overlong_email_domain_skips_the_dns_lookup(): void
     {
+        config()->set('form-shield.signals.no_mx.options.inline', true);
         $this->inspect($this->humanPayload(['email' => 'a@'.str_repeat('a', 300).'.test']));
 
         self::assertSame([], $this->mx->lookups);

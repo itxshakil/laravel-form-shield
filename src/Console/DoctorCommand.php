@@ -51,6 +51,7 @@ final class DoctorCommand extends Command
         $this->checkChallengeDrivers($config, $challenges);
         $this->checkExemptionModel($config);
         $this->checkLogTable($config, $recorder);
+        $this->checkDeferredSignals($config);
         $this->checkPcreJit();
 
         $this->newLine();
@@ -310,6 +311,28 @@ final class DoctorCommand extends Command
         }
 
         $this->reportPass(sprintf('Log table [%s]', $table));
+    }
+
+    /**
+     * Deferred signals run in a re-score queued when a verdict is saved on a
+     * record. With the log off they run only for the verdicts the app saves.
+     */
+    private function checkDeferredSignals(Config $config): void
+    {
+        if (Value::bool($config->get('form-shield.store.auto'))) {
+            return;
+        }
+
+        $profile = Profile::resolve('default', Value::map($config->get('form-shield')));
+
+        if (! $profile->runsSignal('no_mx') || Value::bool($profile->option('no_mx', 'inline'))) {
+            return;
+        }
+
+        $this->reportWarning(
+            'Deferred signal [no_mx]',
+            'store.auto is off, so it runs only for verdicts saved with createWithVerdict(), applyVerdict() or FormShield::record(). Turn store.auto on, or set signals.no_mx.options.inline to true to run it before the response as in 1.x.',
+        );
     }
 
     private function checkPcreJit(): void

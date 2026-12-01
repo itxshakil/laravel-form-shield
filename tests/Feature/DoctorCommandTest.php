@@ -73,6 +73,28 @@ final class DoctorCommandTest extends TestCase
     }
 
     #[Test]
+    public function no_mx_without_storage_or_inline_warns_that_it_may_never_run(): void
+    {
+        config()->set('form-shield.store.auto', false);
+
+        [$code, $output] = $this->doctor();
+
+        self::assertSame(0, $code);
+        self::assertStringContainsString('Deferred signal [no_mx]', $output);
+        self::assertStringContainsString('options.inline', $output);
+    }
+
+    #[Test]
+    public function no_mx_inline_does_not_warn(): void
+    {
+        config()->set('form-shield.signals.no_mx.options.inline', true);
+
+        [, $output] = $this->doctor();
+
+        self::assertStringNotContainsString('Deferred signal [no_mx]', $output);
+    }
+
+    #[Test]
     public function an_autofill_prone_honeypot_name_warns_without_failing(): void
     {
         config()->set('form-shield.fields.honeypot', 'fax_number');

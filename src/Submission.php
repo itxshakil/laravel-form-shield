@@ -23,7 +23,6 @@ final class Submission
         private readonly ?string $ip = null,
         private readonly ?string $userAgent = null,
         private readonly bool $attemptCounted = false,
-        private readonly bool $deferredQueued = false,
         private readonly bool $challengeSolved = false,
         private readonly bool $policyResolved = false,
     ) {}
@@ -110,16 +109,7 @@ final class Submission
      */
     public function withAttemptCounted(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, true, $this->deferredQueued, $this->challengeSolved, $this->policyResolved);
-    }
-
-    /**
-     * A copy marked as one whose deferred (networked) signals a queued
-     * re-score will run, so the inspector leaves them out of this pass.
-     */
-    public function withDeferredQueued(): self
-    {
-        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, true, $this->challengeSolved, $this->policyResolved);
+        return new self($this->data, $this->ip, $this->userAgent, true, $this->challengeSolved, $this->policyResolved);
     }
 
     /**
@@ -132,7 +122,7 @@ final class Submission
      */
     public function withChallengeSolved(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->deferredQueued, true, $this->policyResolved);
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, true, $this->policyResolved);
     }
 
     /**
@@ -144,7 +134,7 @@ final class Submission
      */
     public function withPolicyResolved(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->deferredQueued, $this->challengeSolved, true);
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->challengeSolved, true);
     }
 
     public function policyResolved(): bool
@@ -155,11 +145,6 @@ final class Submission
     public function challengeSolved(): bool
     {
         return $this->challengeSolved;
-    }
-
-    public function deferredQueued(): bool
-    {
-        return $this->deferredQueued;
     }
 
     public function attemptCounted(): bool

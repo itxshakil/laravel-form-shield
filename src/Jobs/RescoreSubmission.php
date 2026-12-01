@@ -13,9 +13,9 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Itxshakil\FormShield\Events\SubmissionRescored;
-use Itxshakil\FormShield\FormShield;
 use Itxshakil\FormShield\Inspector;
 use Itxshakil\FormShield\Submission;
+use Itxshakil\FormShield\SubmissionSnapshot;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Verdict;
 use LogicException;
@@ -24,9 +24,14 @@ use LogicException;
  * Runs the deferred (networked) signals after the response, on a stored record,
  * and saves the result onto it. The record may move into or out of quarantine.
  *
- * The job holds the record, the policy name and the email domains the deferred
- * signals check. It never keeps the raw input. Without a stored record the
- * deferred signals run inline during inspection, as in 1.x.
+ * The job holds the record, the policy name and a SubmissionSnapshot: the
+ * input redacted as the log stores it (strings capped), the keyed IP hash and
+ * the user agent. Never the raw address, so a deferred signal sees no IP and
+ * a quarantine found here is not a strike toward a ban. A custom
+ * DeferredSignal gets the snapshot's fields only.
+ *
+ * A row a reviewer already decided is left alone: the person's call stands.
+ * Without a stored record, deferred signals don't run (see `options.inline`).
  */
 final class RescoreSubmission implements ShouldQueue
 {
@@ -37,37 +42,29 @@ final class RescoreSubmission implements ShouldQueue
 
     public bool $deleteWhenMissingModels = true;
 
-    /**
-     * @param  Model  $record  A model using HasSpamVerdict.
-     * @param  list<string>  $domains
-     */
+    /** @param  Model  $record  A model using HasSpamVerdict. */
     public function __construct(
         public readonly Model $record,
-        public readonly string $policy = 'default',
-        public readonly array $domains = [],
+        public readonly string $policy,
+        public readonly SubmissionSnapshot $snapshot,
     ) {}
 
-    public function handle(Inspector $inspector, Config $config, Dispatcher $events, FormShield $shield): void
+    public function handle(Inspector $inspector, Config $config, Dispatcher $events): void
     {
-        $record = $this->record;
+        if (! method_exists($this->record, 'applyVerdict')) {
+            throw new LogicException(sprintf('%s must use the HasSpamVerdict trait to be re-scored.', $this->record::class));
+        }
 
-        if (! method_exists($record, 'applyVerdict')) {
-            throw new LogicException(sprintf('%s must use the HasSpamVerdict trait to be re-scored.', $record::class));
+        // Read the row as it is now: a reviewer may have decided it since.
+        $record = $this->record->fresh();
+
+        if ($record === null || $record->getAttribute('reviewed_at') !== null || ! method_exists($record, 'applyVerdict')) {
+            return;
         }
 
         $before = Verdict::fromRecord($record);
-        $policy = $shield->profile($this->policy);
-
-        $keys = $policy->inputKeys('email');
-        $data = [];
-
-        foreach ($this->domains as $i => $domain) {
-            if (isset($keys[$i])) {
-                $data[$keys[$i]] = 'rescore@'.$domain;
-            }
-        }
-
-        $after = $inspector->rescore(Submission::fromArray($data), $before);
+        $submission = Submission::fromArray($this->snapshot->input, null, $this->snapshot->userAgent);
+        $after = $inspector->rescore($submission, $before, $this->policy);
 
         $record->applyVerdict($after);
         $record->save();

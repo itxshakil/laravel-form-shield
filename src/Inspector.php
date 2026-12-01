@@ -17,7 +17,6 @@ use Itxshakil\FormShield\Events\SignalFailed;
 use Itxshakil\FormShield\Events\SubmissionThrottled;
 use Itxshakil\FormShield\RateLimiting\BanList;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
-use Itxshakil\FormShield\Support\EmailDomain;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Tokens\TokenFailure;
@@ -47,10 +46,11 @@ use Throwable;
  *      bot with a scraped address would skip every check. For the same
  *      reason each address gets `exemption.max_per_day` exemptions a day;
  *      after that, its submissions are scored like anyone else's.
- *   4. Soft signals add their weights. Deferred (networked) signals run only
- *      while the score is still under the threshold. When the submission is
- *      marked `withDeferredQueued()`, they are left out and the verdict
- *      carries the email domains for the queued re-score (see rescore()).
+ *   4. Soft signals add their weights. Deferred (networked) signals never run
+ *      before the response: while the score is still under the threshold,
+ *      the verdict carries a redacted snapshot for the queued re-score that
+ *      runs them once it is saved on a record (see rescore()). A deferred
+ *      signal with `options.inline` on runs here instead, as in 1.x.
  *
  * A submission marked `withChallengeSolved()` (the replay of a challenge the
  * sender solved) skips the token checks, which its first pass already made,
@@ -227,15 +227,11 @@ final class Inspector implements InspectorContract
             }
         }
 
-        $deferredDomains = null;
+        $this->runDeferred($submission, $profile, $findings, $hard, inline: true);
 
-        if ($submission->deferredQueued()) {
-            if (! $hard && $this->score($findings) < $threshold && $this->pendingDeferred($profile) !== []) {
-                $deferredDomains = $this->domains($submission, $profile);
-            }
-        } else {
-            $this->runDeferred($submission, $profile, $findings, $hard);
-        }
+        $pending = ! $hard && $this->score($findings) < $threshold && $this->pendingDeferred($profile) !== []
+            ? SubmissionSnapshot::fromSubmission($submission, $profile)
+            : null;
 
         $action = $profile->actionFor($this->score($findings), $hard);
 
@@ -246,47 +242,38 @@ final class Inspector implements InspectorContract
 
         $would = [...$would, ...$this->wouldChallenge($profile, $this->score($findings), $hard)];
 
-        return Verdict::make($action, $actor, [...$findings, ...$would], $profile->name, threshold: $threshold, deferredDomains: $deferredDomains);
+        return Verdict::make($action, $actor, [...$findings, ...$would], $profile->name, threshold: $threshold, pending: $pending);
     }
 
     /**
      * Run the deferred signals a first pass left out, and fold their findings
-     * into the verdict. Used by the queued re-score.
+     * into the verdict. Used by the queued re-score, whose submission is
+     * rebuilt from a redacted snapshot without the address: a quarantine
+     * found here is no strike toward a ban.
      *
      * @param  Verdict  $before  The stored verdict, from `Verdict::fromRecord()`.
+     * @param  string  $policy  The policy the re-score was queued for.
      */
-    public function rescore(Submission $submission, Verdict $before): Verdict
+    public function rescore(Submission $submission, Verdict $before, string $policy): Verdict
     {
-        $profile = $this->policies->resolve($before->profile, Value::map($this->config->get('form-shield')));
+        $profile = $this->policies->resolve($policy, Value::map($this->config->get('form-shield')));
         // The first pass judged the band on a partial score: judge it again.
         $findings = array_values(array_filter(
             $before->findings,
             static fn (Finding $finding): bool => $finding->signal !== Finding::WOULD_CHALLENGE,
         ));
-        $this->runDeferred($submission, $profile, $findings, $this->hasEnforcedHard($findings));
-        $threshold = $profile->quarantineThreshold();
+        $this->runDeferred($submission, $profile, $findings, $this->hasEnforcedHard($findings), inline: false);
         $hard = $this->hasEnforcedHard($findings);
 
-        $verdict = Verdict::make(
+        return Verdict::make(
             $profile->actionFor($this->score($findings), $hard),
             $before->actor,
             [...$findings, ...$this->wouldChallenge($profile, $this->score($findings), $hard)],
-            $before->profile,
+            $profile->name,
             campaign: $before->campaign,
             threat: $before->threat,
-            threshold: $threshold,
+            threshold: $profile->quarantineThreshold(),
         );
-
-        // The first pass let it through, so this is the quarantine's first strike.
-        if ($before->action !== Action::Quarantine) {
-            $struck = $this->strike($submission, $profile, $verdict);
-
-            if ($struck !== null) {
-                return $verdict->withFindings($struck);
-            }
-        }
-
-        return $verdict;
     }
 
     /** Seconds left on the sender's ban, or null when it is not banned. An allowlisted address is never banned. */
@@ -345,11 +332,12 @@ final class Inspector implements InspectorContract
 
     /**
      * Deferred signals run after the soft ones, and only while the score is
-     * still under the threshold.
+     * still under the threshold. `$inline` picks the ones that opted in with
+     * `options.inline` (during inspection) or the others (the re-score).
      *
      * @param  list<Finding>  $findings
      */
-    private function runDeferred(Submission $submission, Policy $profile, array &$findings, bool $hard): void
+    private function runDeferred(Submission $submission, Policy $profile, array &$findings, bool $hard, bool $inline): void
     {
         $threshold = $profile->quarantineThreshold();
 
@@ -358,40 +346,25 @@ final class Inspector implements InspectorContract
                 break;
             }
 
-            if ($profile->runsSignal($name)) {
+            if ($profile->runsSignal($name) && self::inline($profile, $name) === $inline) {
                 $this->evaluate($name, $signal, $submission, $profile, $findings);
             }
         }
     }
 
-    /** @return list<string> The deferred signals that would run for this policy. */
+    /** @return list<string> The deferred signals left for the re-score: enabled, and not inline. */
     private function pendingDeferred(Policy $profile): array
     {
         return array_values(array_filter(
             array_keys($this->signals->deferred()),
-            static fn (string $name): bool => $profile->runsSignal($name),
+            static fn (string $name): bool => $profile->runsSignal($name) && ! self::inline($profile, $name),
         ));
     }
 
-    /**
-     * The distinct email domains in the submission: all a queued re-score needs
-     * to remember, so the job never holds the raw input.
-     *
-     * @return list<string>
-     */
-    private function domains(Submission $submission, Policy $profile): array
+    /** Whether a deferred signal opted in to run before the response, as in 1.x. */
+    private static function inline(Policy $profile, string $name): bool
     {
-        $domains = [];
-
-        foreach ($profile->emails($submission) as $email) {
-            $domain = EmailDomain::of($email);
-
-            if ($domain !== null) {
-                $domains[$domain] = true;
-            }
-        }
-
-        return array_map(strval(...), array_keys($domains));
+        return Value::bool($profile->option($name, 'inline'));
     }
 
     /** @param list<Finding> $findings */

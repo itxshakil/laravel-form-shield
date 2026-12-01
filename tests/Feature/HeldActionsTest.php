@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Event;
@@ -204,6 +205,41 @@ final class HeldActionsTest extends TestCase
         $record->fresh()->markAsHam();
 
         self::assertSame(['logged'], self::$ran);
+    }
+
+    #[Test]
+    public function record_on_an_auto_stored_request_keeps_the_held_action(): void
+    {
+        config()->set('form-shield.store.auto', true);
+        $request = Request::create('/contact', 'POST', ['email' => 'jane@example.com', 'message' => 'Hello there, a quote please.'], server: ['REMOTE_ADDR' => '198.51.100.7']);
+
+        $verdict = FormShield::inspect($request)->unlessSpam(static function (): void {
+            self::$ran[] = 'released';
+        });
+
+        $row = FormShield::record($request, $verdict);
+
+        self::assertSame(Action::Quarantine, $verdict->action);
+        self::assertSame(1, ShieldSubmission::query()->count());
+        self::assertCount(1, ShieldSubmission::query()->firstOrFail()->spam_held);
+
+        $row->markAsHam();
+        self::assertSame(['released'], self::$ran);
+    }
+
+    #[Test]
+    public function a_held_action_lives_on_the_subject_not_twice(): void
+    {
+        $request = Request::create('/contact', 'POST', ['email' => 'jane@example.com', 'message' => 'Hello there, a quote please.'], server: ['REMOTE_ADDR' => '198.51.100.7']);
+        $verdict = FormShield::inspect($request)->unlessSpam(static function (): void {
+            self::$ran[] = 'released';
+        });
+
+        $inquiry = Inquiry::createWithVerdict(['name' => 'Jane'], $verdict);
+        $row = FormShield::record($request, $verdict, $inquiry);
+
+        self::assertNull($row->fresh()->spam_held);
+        self::assertCount(1, $inquiry->fresh()->spam_held);
     }
 
     #[Test]

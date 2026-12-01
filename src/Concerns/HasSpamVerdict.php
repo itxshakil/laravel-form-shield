@@ -15,6 +15,7 @@ use Itxshakil\FormShield\Events\SubmissionReleased;
 use Itxshakil\FormShield\Events\SubmissionReviewed;
 use Itxshakil\FormShield\HeldActions;
 use Itxshakil\FormShield\Jobs\RescoreSubmission;
+use Itxshakil\FormShield\SubmissionSnapshot;
 use Itxshakil\FormShield\Verdict;
 use Throwable;
 
@@ -50,9 +51,14 @@ use Throwable;
  */
 trait HasSpamVerdict
 {
-    /** @var array{policy: string, domains: list<string>}|null A re-score to queue once the model is saved. */
+    /** @var array{policy: string, snapshot: SubmissionSnapshot}|null A re-score to queue once the model is saved. */
     private ?array $pendingRescore = null;
 
+    /**
+     * The one place a re-score is queued: when a model holding a verdict
+     * with deferred signals pending is saved. The built-in log goes through
+     * here too.
+     */
     public static function bootHasSpamVerdict(): void
     {
         static::saved(static function (self $model): void {
@@ -60,7 +66,7 @@ trait HasSpamVerdict
             $model->pendingRescore = null;
 
             if ($pending !== null) {
-                RescoreSubmission::dispatch($model, $pending['policy'], $pending['domains']);
+                RescoreSubmission::dispatch($model, $pending['policy'], $pending['snapshot']);
             }
         });
     }
@@ -104,9 +110,9 @@ trait HasSpamVerdict
 
         // The deferred (networked) signals still wait for a queued re-score;
         // it is dispatched when the model is saved.
-        $this->pendingRescore = $verdict->deferredDomains === null
+        $this->pendingRescore = $verdict->pending === null
             ? null
-            : ['policy' => $verdict->profile, 'domains' => $verdict->deferredDomains];
+            : ['policy' => $verdict->profile, 'snapshot' => $verdict->pending];
 
         // Apps that haven't run the 2.0 upgrade migration keep saving: the new
         // columns are only written once the table has them.

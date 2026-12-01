@@ -9,7 +9,6 @@ use Illuminate\Database\Eloquent\Model;
 use Itxshakil\FormShield\Contracts\Recorder;
 use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\Action;
-use Itxshakil\FormShield\HeldActions;
 use Itxshakil\FormShield\Models\ShieldSubmission;
 use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
@@ -47,12 +46,12 @@ class SubmissionRecorder implements Recorder
             'payload' => Redactor::payload($submission, $policy),
             'ip' => $raw ? $ip : null,
             'user_agent' => mb_substr((string) $submission->userAgent(), 0, 512) ?: null,
-            ...$verdict->toAttributes(),
         ]);
 
-        if (ColumnProbe::has($record, 'spam_action')) {
-            $record->forceFill($verdict->toV2Attributes());
-        }
+        // The verdict columns, held actions and any pending re-score, the same
+        // way an app model gets them. With a subject, the held actions are
+        // the subject's: createWithVerdict() keeps them there.
+        $record->applyVerdict($subject === null ? $verdict : $verdict->withoutHeldActions());
 
         if (ColumnProbe::has($record, 'ip_hash')) {
             $record->forceFill([
@@ -61,8 +60,6 @@ class SubmissionRecorder implements Recorder
                 'email_hash' => $email !== '' ? Hasher::email($email) : null,
             ]);
         }
-
-        HeldActions::attach($record, $verdict);
 
         if ($subject !== null) {
             $record->subject()->associate($subject);

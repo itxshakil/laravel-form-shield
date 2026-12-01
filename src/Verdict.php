@@ -72,7 +72,7 @@ final class Verdict implements JsonSerializable
 
     /**
      * @param  list<Finding>  $findings
-     * @param  list<string>|null  $deferredDomains  Null when nothing is waiting for a re-score; otherwise the email domains the deferred signals will check.
+     * @param  SubmissionSnapshot|null  $pending  Null when no deferred signal is waiting; otherwise what the queued re-score checks.
      */
     private function __construct(
         public readonly Action $action,
@@ -84,7 +84,7 @@ final class Verdict implements JsonSerializable
         public readonly ?string $threat,
         int $score,
         private readonly int $threshold,
-        public readonly ?array $deferredDomains = null,
+        public readonly ?SubmissionSnapshot $pending = null,
     ) {
         $signals = [];
         $hard = null;
@@ -124,7 +124,7 @@ final class Verdict implements JsonSerializable
     /**
      * @param  list<Finding>  $findings
      * @param  int  $threshold  The profile's score threshold, which `confidence` is measured against.
-     * @param  list<string>|null  $deferredDomains  Set by the inspector when deferred signals were left for a queued re-score.
+     * @param  SubmissionSnapshot|null  $pending  Set by the inspector when deferred signals were left for a queued re-score.
      */
     public static function make(
         Action $action,
@@ -135,7 +135,7 @@ final class Verdict implements JsonSerializable
         ?string $campaign = null,
         ?string $threat = null,
         int $threshold = 4,
-        ?array $deferredDomains = null,
+        ?SubmissionSnapshot $pending = null,
     ): self {
         $score = 0;
 
@@ -145,7 +145,7 @@ final class Verdict implements JsonSerializable
             }
         }
 
-        return new self($action, $actor, $findings, $profile, $retryAfter, $campaign, $threat, $score, $threshold, $deferredDomains);
+        return new self($action, $actor, $findings, $profile, $retryAfter, $campaign, $threat, $score, $threshold, $pending);
     }
 
     /**
@@ -155,8 +155,22 @@ final class Verdict implements JsonSerializable
      */
     public function withFindings(Finding ...$extra): self
     {
-        $copy = new self($this->action, $this->actor, array_values([...$this->findings, ...$extra]), $this->profile, $this->retryAfter, $this->campaign, $this->threat, $this->score, $this->threshold, $this->deferredDomains);
+        $copy = new self($this->action, $this->actor, array_values([...$this->findings, ...$extra]), $this->profile, $this->retryAfter, $this->campaign, $this->threat, $this->score, $this->threshold, $this->pending);
         $copy->heldActions = $this->heldActions;
+
+        return $copy;
+    }
+
+    /**
+     * The same verdict without its held actions, for a second record of one
+     * submission: the actions belong to the record the app created.
+     *
+     * @internal
+     */
+    public function withoutHeldActions(): self
+    {
+        $copy = clone $this;
+        $copy->heldActions = [];
 
         return $copy;
     }
@@ -223,10 +237,14 @@ final class Verdict implements JsonSerializable
         return $findings;
     }
 
-    /** Whether deferred signals are still waiting for a queued re-score. */
+    /**
+     * Whether deferred signals are still waiting. They run in a queued
+     * re-score once the verdict is saved on a record; without one, they
+     * don't run (unless a signal opted in with `options.inline`).
+     */
     public function hasDeferredPending(): bool
     {
-        return $this->deferredDomains !== null;
+        return $this->pending !== null;
     }
 
     /**

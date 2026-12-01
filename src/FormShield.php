@@ -20,7 +20,6 @@ use Itxshakil\FormShield\Events\SubmissionInspected;
 use Itxshakil\FormShield\Events\SubmissionQuarantined;
 use Itxshakil\FormShield\Events\SubmissionThrottled;
 use Itxshakil\FormShield\Http\Responder;
-use Itxshakil\FormShield\Jobs\RescoreSubmission;
 use Itxshakil\FormShield\Models\ShieldSubmission;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Support\Hasher;
@@ -97,12 +96,6 @@ final class FormShield
             }
         }
 
-        // With auto-store on, a row will exist: the networked checks run in a
-        // queued re-score on it, not inline. Otherwise they run now, as in 1.x.
-        if (Value::bool($this->config->get('form-shield.store.auto'))) {
-            $submission = $submission->withDeferredQueued();
-        }
-
         $inspector = $this->container->make(InspectorContract::class);
         $verdict = $inspector->inspect($submission, $profile);
 
@@ -126,8 +119,6 @@ final class FormShield
             if (isset($request) && $record !== null) {
                 $request->attributes->set(self::RECORD_ATTRIBUTE, $record);
             }
-
-            $this->queueRescore($record, $verdict);
         }
 
         if (! $inspector instanceof FormShieldFake && Value::bool($this->config->get('form-shield.events', true))) {
@@ -156,14 +147,27 @@ final class FormShield
      * you want every form's verdicts in one place for the report.
      *
      * With `store.auto` on, inspect() records for you; then use recorded().
+     *
+     * Actions held with `unlessSpam()` are kept on the subject when there is
+     * one (it gets them from `createWithVerdict()`), else on the log row.
      */
     public function record(Request|Submission $submission, Verdict $verdict, ?Model $subject = null): ?Model
     {
         $request = $submission instanceof Request ? $submission : null;
         $existing = $request !== null ? $this->recorded($request) : null;
 
+        if ($existing !== null && $subject !== null) {
+            return $existing instanceof ShieldSubmission ? $existing->attachTo($subject) : $existing;
+        }
+
+        // The row inspect() stored has no held actions yet: they were added after.
         if ($existing !== null) {
-            return $subject !== null && $existing instanceof ShieldSubmission ? $existing->attachTo($subject) : $existing;
+            if ($verdict->heldActions() !== []) {
+                HeldActions::attach($existing, $verdict);
+                $existing->save();
+            }
+
+            return $existing;
         }
 
         $record = $this->recorder->record(
@@ -177,17 +181,7 @@ final class FormShield
             $request->attributes->set(self::RECORD_ATTRIBUTE, $record);
         }
 
-        $this->queueRescore($record, $verdict);
-
         return $record;
-    }
-
-    /** Queue the deferred signals for a stored record, when the verdict left them pending. */
-    private function queueRescore(?Model $record, Verdict $verdict): void
-    {
-        if ($record !== null && $verdict->deferredDomains !== null) {
-            RescoreSubmission::dispatch($record, $verdict->profile, $verdict->deferredDomains);
-        }
     }
 
     /**
