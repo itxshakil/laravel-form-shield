@@ -6,7 +6,8 @@ Every inspection runs the same steps, in this order:
 
 1. **Rate caps.** If the sender's IP is over a cap, the verdict is `rate_limited` and nothing else runs. See [rate limits](rate-limits.md).
 2. **Hard signals.** Each one decides the verdict on its own:
-   - `honeypot`: the hidden field was filled. No person fills a field they can't see.
+   - `honeypot`: the hidden field was filled and the shield script didn't run.
+     When the script did run, browser or password-manager autofill is the likelier cause, so the fill scores as the soft signal `honeypot_with_js` in step 4 instead.
    - `no_token`: the encrypted start timestamp is missing or forged.
    - **expired**: the form was open longer than `max_age_seconds`. This isn't spam; see below.
    - `too_fast`: submitted less than `min_seconds` after the form rendered.
@@ -17,7 +18,7 @@ Every inspection runs the same steps, in this order:
 
 ## Why the exemption comes after the hard signals
 
-Customer email addresses are easy to scrape. If the exemption ran first, any bot with one customer's address would skip every check at once. A filled honeypot or a forged token is unambiguous no matter whose email is attached.
+Customer email addresses are easy to scrape. If the exemption ran first, any bot with one customer's address would skip every check at once. A forged token, or a filled honeypot with no script, is unambiguous no matter whose email is attached.
 
 ## Why no single soft signal can quarantine
 

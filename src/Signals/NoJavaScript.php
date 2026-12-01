@@ -26,12 +26,6 @@ final class NoJavaScript implements Signal
 
     public function fires(Submission $submission, Profile $profile): bool
     {
-        if (! $profile->bool('requires_token', true)) {
-            return false;
-        }
-
-        $marker = $submission->string($profile->field('js'));
-
-        return $marker === '' || $marker !== $submission->string($profile->field('timestamp'));
+        return $profile->bool('requires_token', true) && ! $profile->scriptRan($submission);
     }
 }

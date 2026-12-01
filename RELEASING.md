@@ -28,7 +28,9 @@ After that, Dependabot's monthly PRs for GitHub Actions and the npm test tooling
 ## Each release
 
 1. Make sure CI on `main` is green.
-2. Move `## [Unreleased]` entries in `CHANGELOG.md` under a dated version heading and commit.
+2. Move `## [Unreleased]` entries in `CHANGELOG.md` under a dated version heading, update the compare links at the bottom, and commit.
+   Every PR that changes behaviour adds its own `Unreleased` entry, so this step only dates them.
+   It stays manual: `main` requires the `CI passed` check, so a workflow can't commit the changelog after a release without a personal token or a bypass rule.
 3. Tag and push:
 
     ```bash

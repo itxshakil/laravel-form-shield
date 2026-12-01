@@ -26,8 +26,8 @@ return Inertia::render('Contact', ['formShield' => FormShield::fields()]);
 
 ```json
 {
-  "names":  { "honeypot": "fax_number", "timestamp": "_fs_started", "js": "_fs_js" },
-  "fields": { "fax_number": "", "_fs_started": "eyJpdiI6...", "_fs_js": "" }
+  "names":  { "honeypot": "form_reference", "timestamp": "_fs_started", "js": "_fs_js" },
+  "fields": { "form_reference": "", "_fs_started": "eyJpdiI6...", "_fs_js": "" }
 }
 ```
 
@@ -52,11 +52,13 @@ const names = fieldNamesFrom(props.formShield);
 
 <template>
   <form @focusin.once="armShield(form, names)" @submit.prevent="form.post('/contact')">
-    <!-- keep the honeypot in the DOM so bots can find it -->
-    <div aria-hidden="true" style="position:absolute;left:-9999px">
-      <input :name="names.honeypot" v-model="form[names.honeypot]" tabindex="-1" autocomplete="off">
-    </div>
     ...
+    <!-- last, before the submit button, so password managers don't take it for the username -->
+    <div aria-hidden="true" style="position:absolute;left:-9999px">
+      <input :name="names.honeypot" v-model="form[names.honeypot]" tabindex="-1" autocomplete="off"
+             data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other">
+    </div>
+    <button>Send</button>
   </form>
 </template>
 ```

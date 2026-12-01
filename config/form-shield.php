@@ -11,14 +11,16 @@ return [
     |
     | The three inputs <x-form-shield /> renders.
     |
-    | Name the honeypot after something your forms will never really ask for.
-    | Bots fill it anyway, and a developer can't later add a real field with
-    | the same name and start quarantining real leads by accident.
+    | Give the honeypot a name that means nothing to browser autofill or
+    | password managers: no email, name, phone, fax, address, company or
+    | website. They ignore autocomplete="off" and fill fields whose name
+    | looks familiar. Also avoid any name your forms really use, so a
+    | developer can't later add a real field with the same name.
     |
     */
 
     'fields' => [
-        'honeypot' => 'fax_number',
+        'honeypot' => 'form_reference',
         'timestamp' => '_fs_started',
         'js' => '_fs_js',
     ],
@@ -70,6 +72,10 @@ return [
     'threshold' => 4,
 
     'weights' => [
+        // A filled honeypot is hard (quarantined on its own) when the shield
+        // script didn't run. When it did, autofill is the likelier cause, so
+        // it scores this weight instead.
+        'honeypot_with_js' => 3,
         'no_js' => 2,
         'duplicate' => 3,
         'disposable_email' => 2,

@@ -17,7 +17,7 @@ final class ComponentTest extends TestCase
     {
         $html = Blade::render('<form><x-form-shield /></form>');
 
-        self::assertStringContainsString('name="fax_number"', $html);
+        self::assertStringContainsString('name="form_reference"', $html);
         self::assertStringContainsString('tabindex="-1"', $html);
         self::assertStringContainsString('aria-hidden="true"', $html);
         self::assertStringContainsString('autocomplete="off"', $html);
@@ -30,11 +30,24 @@ final class ComponentTest extends TestCase
     }
 
     #[Test]
+    public function the_honeypot_opts_out_of_password_manager_autofill(): void
+    {
+        $html = Blade::render('<x-form-shield />');
+
+        preg_match('/<input\s[^>]*name="form_reference"[^>]*>/', $html, $input);
+        self::assertNotEmpty($input[0] ?? null);
+
+        foreach (['data-1p-ignore', 'data-lpignore="true"', 'data-bwignore', 'data-form-type="other"'] as $attribute) {
+            self::assertStringContainsString($attribute, $input[0]);
+        }
+    }
+
+    #[Test]
     public function the_label_points_at_the_honeypot_and_ids_are_unique_per_render(): void
     {
         $html = Blade::render('<x-form-shield /><x-form-shield />');
 
-        preg_match_all('/id="(fax_number-[a-z0-9]+)"/', $html, $ids);
+        preg_match_all('/id="(form_reference-[a-z0-9]+)"/', $html, $ids);
         self::assertCount(2, array_unique($ids[1]));
 
         foreach ($ids[1] as $id) {
@@ -60,7 +73,7 @@ final class ComponentTest extends TestCase
 
         self::assertStringContainsString('wire:model="formShield._fs_started"', $html);
         self::assertStringContainsString('wire:model="formShield._fs_js"', $html);
-        self::assertStringContainsString('wire:model="formShield.fax_number"', $html);
+        self::assertStringContainsString('wire:model="formShield.form_reference"', $html);
         self::assertDoesNotMatchRegularExpression('/name="_fs_started" value=/', $html);
     }
 

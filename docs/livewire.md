@@ -37,8 +37,9 @@ class ContactForm extends Component
 
 ```blade
 <form wire:submit="save">
-    <x-form-shield wire />
     <input wire:model="name"> ...
+    <x-form-shield wire />
+    <button>Send</button>
 </form>
 ```
 

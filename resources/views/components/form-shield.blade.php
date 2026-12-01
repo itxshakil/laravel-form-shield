@@ -4,6 +4,12 @@
     cosmetic: a screen-reader user who tabbed in and filled it would be
     quarantined with no feedback, because quarantine is designed to look
     exactly like success.
+
+    Browsers and password managers ignore autocomplete="off". The data-*
+    attributes are the opt-outs 1Password, LastPass, Bitwarden and Dashlane
+    honour, so they don't autofill the honeypot. Render the component last,
+    just before the submit button, so the honeypot is never the first text
+    input, the one password managers take as the username.
 --}}
 <div @if ($honeypotClass) class="{{ $honeypotClass }}" @else style="position:absolute!important;left:-9999px!important;top:auto;width:1px;height:1px;overflow:hidden;" @endif aria-hidden="true">
     <label for="{{ $honeypotId }}">{{ __('form-shield::messages.leave_empty') }}</label>
@@ -14,6 +20,10 @@
         value=""
         tabindex="-1"
         autocomplete="off"
+        data-1p-ignore
+        data-lpignore="true"
+        data-bwignore
+        data-form-type="other"
         @if ($wire) wire:model="{{ $wireProperty }}.{{ $honeypotField }}" @endif
     />
 </div>

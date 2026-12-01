@@ -130,6 +130,22 @@ final class Profile
         return $submission->first($this->inputKeys('message'));
     }
 
+    /**
+     * Whether the shield script ran: it copies the token into the JS field on
+     * the visitor's first interaction. Always false on a profile with
+     * `requires_token` off, which has no script.
+     */
+    public function scriptRan(Submission $submission): bool
+    {
+        if (! $this->bool('requires_token', true)) {
+            return false;
+        }
+
+        $marker = $submission->string($this->field('js'));
+
+        return $marker !== '' && $marker === $submission->string($this->field('timestamp'));
+    }
+
     /** @return array<string, mixed> */
     public function toArray(): array
     {

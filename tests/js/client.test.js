@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { armShield, fetchShield, fieldNamesFrom } from '../../resources/js/client.js';
 
-const names = { honeypot: 'fax_number', timestamp: '_fs_started', js: '_fs_js' };
+const names = { honeypot: 'form_reference', timestamp: '_fs_started', js: '_fs_js' };
 
 test('armShield copies the token into the js field once', () => {
-    const data = { email: '', fax_number: '', _fs_started: 'TOKEN', _fs_js: '' };
+    const data = { email: '', form_reference: '', _fs_started: 'TOKEN', _fs_js: '' };
 
     assert.equal(armShield(data, names), data);
     assert.equal(data._fs_js, 'TOKEN');
@@ -24,11 +24,11 @@ test('armShield is a no-op without a token', () => {
 });
 
 test('fieldNamesFrom reads FormShield::fields() order', () => {
-    assert.deepEqual(fieldNamesFrom({ fax_number: '', _fs_started: 'x', _fs_js: '' }), names);
+    assert.deepEqual(fieldNamesFrom({ form_reference: '', _fs_started: 'x', _fs_js: '' }), names);
 });
 
 test('fetchShield returns the JSON payload and throws on errors', async () => {
-    const payload = { names, fields: { fax_number: '', _fs_started: 'T', _fs_js: '' } };
+    const payload = { names, fields: { form_reference: '', _fs_started: 'T', _fs_js: '' } };
 
     globalThis.fetch = async (url, init) => {
         assert.equal(url, '/form-shield/fields');

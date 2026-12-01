@@ -103,7 +103,7 @@ final class SubmissionLogTest extends TestCase
         );
 
         $submit();
-        $submit(['fax_number' => 'bot', 'message' => 'different']);
+        $submit(['form_reference' => 'bot', '_fs_js' => '', 'message' => 'different']);
         self::assertTrue($submit(['message' => 'third'])->isRateLimited);
 
         config()->set('form-shield.rate_limits.per_ip_per_day', null);

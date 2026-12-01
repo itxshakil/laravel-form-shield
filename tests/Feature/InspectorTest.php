@@ -50,16 +50,68 @@ final class InspectorTest extends TestCase
     #[Test]
     public function a_filled_honeypot_is_a_hard_flag(): void
     {
-        $verdict = $this->inspect($this->humanPayload(['fax_number' => '555-0100']));
+        $verdict = $this->inspect($this->humanPayload(['form_reference' => '555-0100', '_fs_js' => '']));
 
         self::assertTrue($verdict->isSpam);
         self::assertSame('honeypot', $verdict->reason);
     }
 
     #[Test]
+    public function an_autofilled_honeypot_from_a_scripted_browser_is_not_dropped(): void
+    {
+        // A person's password manager copied their email into the honeypot,
+        // but the shield script ran and the timing passed.
+        $verdict = $this->inspect($this->humanPayload(['form_reference' => 'jane@example.com']));
+
+        self::assertTrue($verdict->passes());
+        self::assertSame(['honeypot_with_js' => 3], $verdict->signals);
+    }
+
+    #[Test]
+    public function a_scripted_honeypot_fill_plus_one_more_signal_is_quarantined(): void
+    {
+        $verdict = $this->inspect($this->humanPayload(['form_reference' => 'jane@example.com']), userAgent: null);
+
+        self::assertTrue($verdict->isSpam);
+        self::assertSame('score', $verdict->reason);
+        self::assertSame(['honeypot_with_js' => 3, 'no_user_agent' => 2], $verdict->signals);
+    }
+
+    #[Test]
+    public function a_honeypot_with_a_forged_marker_stays_hard(): void
+    {
+        self::assertSame('honeypot', $this->inspect($this->humanPayload(['form_reference' => 'x', '_fs_js' => 'forged']))->reason);
+    }
+
+    #[Test]
+    public function a_scripted_honeypot_fill_still_goes_through_the_timing_checks(): void
+    {
+        self::assertSame('too_fast', $this->inspect($this->humanPayload(['form_reference' => 'x'], secondsAgo: 1))->reason);
+    }
+
+    #[Test]
+    public function the_scripted_honeypot_weight_falls_back_when_a_published_config_lacks_it(): void
+    {
+        config()->set('form-shield.weights', ['no_js' => 2]);
+
+        self::assertSame(['honeypot_with_js' => 3], $this->inspect($this->humanPayload(['form_reference' => 'x']))->signals);
+    }
+
+    #[Test]
+    public function a_known_sender_whose_password_manager_fills_the_honeypot_is_exempt(): void
+    {
+        User::query()->create(['email' => 'customer@example.com']);
+
+        $verdict = $this->inspect($this->humanPayload(['email' => 'customer@example.com', 'form_reference' => 'customer@example.com']));
+
+        self::assertTrue($verdict->passes());
+        self::assertSame(['known_sender' => 0], $verdict->signals);
+    }
+
+    #[Test]
     public function an_array_in_the_honeypot_still_counts_as_filled(): void
     {
-        self::assertSame('honeypot', $this->inspect($this->humanPayload(['fax_number' => ['x']]))->reason);
+        self::assertSame('honeypot', $this->inspect($this->humanPayload(['form_reference' => ['x'], '_fs_js' => '']))->reason);
     }
 
     #[Test]
@@ -235,7 +287,7 @@ final class InspectorTest extends TestCase
     {
         User::query()->create(['email' => 'customer@example.com']);
 
-        $verdict = $this->inspect($this->humanPayload(['email' => 'customer@example.com', 'fax_number' => 'gotcha']));
+        $verdict = $this->inspect($this->humanPayload(['email' => 'customer@example.com', 'form_reference' => 'gotcha', '_fs_js' => '']));
 
         self::assertSame('honeypot', $verdict->reason);
     }
@@ -335,7 +387,7 @@ final class InspectorTest extends TestCase
         Event::assertDispatchedTimes(SubmissionInspected::class, 1);
         Event::assertNotDispatched(SubmissionQuarantined::class);
 
-        $this->inspect($this->humanPayload(['fax_number' => 'x']));
+        $this->inspect($this->humanPayload(['form_reference' => 'x', '_fs_js' => '']));
         Event::assertDispatched(SubmissionQuarantined::class, static fn (SubmissionQuarantined $e): bool => $e->verdict->reason === 'honeypot');
     }
 
@@ -345,7 +397,7 @@ final class InspectorTest extends TestCase
         Event::fake();
         config()->set('form-shield.events', false);
 
-        $this->inspect($this->humanPayload(['fax_number' => 'x']));
+        $this->inspect($this->humanPayload(['form_reference' => 'x', '_fs_js' => '']));
 
         Event::assertNothingDispatched();
     }
@@ -372,7 +424,7 @@ final class InspectorTest extends TestCase
     {
         config()->set('form-shield.profiles.embedded', ['requires_token' => false]);
 
-        $verdict = $this->inspect($this->tokenlessPayload() + ['fax_number' => '555-0100'], 'embedded');
+        $verdict = $this->inspect($this->tokenlessPayload() + ['form_reference' => '555-0100'], 'embedded');
 
         self::assertTrue($verdict->isSpam);
         self::assertSame('honeypot', $verdict->reason);
