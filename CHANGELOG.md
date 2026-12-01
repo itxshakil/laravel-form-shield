@@ -6,11 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-- Browser and password-manager autofill could fill the honeypot, so a real person was quarantined silently.
-  A filled honeypot is now hard only when the shield script didn't run.
-  When it did, the fill scores as the new soft signal `honeypot_with_js` (weight 3, below the threshold), so it takes one more signal to quarantine, and a known sender is exempt.
-- The honeypot input carries the password-manager opt-outs `data-1p-ignore`, `data-lpignore="true"`, `data-bwignore` and `data-form-type="other"`.
+## [1.2.0] - 2026-12-01
+
+### Added
+- Attempts are counted per network as well as per IP (`rate_limits.network_prefix`, /24 and /64 by default), because bot networks rotate through addresses in one /24 to stay under per-IP caps.
+- `rate_limits.per_network_per_day`: an optional per-profile cap on that count. Off by default.
+- `busy_network` soft signal (weight 2): fires once the sender's network passes `busy_network_after` (default 5) attempts on the profile today, hard-flagged ones included. On its own it can't quarantine; with `no_js` it does.
 
 ### Changed
 - The default honeypot name is `form_reference` instead of `fax_number`, which autofill can recognise. A published config keeps its own name.
@@ -18,6 +19,17 @@ All notable changes to this project are documented here. The format follows
   Forms rendered before the rename post the old name until they expire, which fires `unexpected_fields` where `allowed_fields` is set.
 - Docs place `<x-form-shield />` last in the form, just before the submit button, so the honeypot is never the first text input that password managers fill.
 - A test that posts a filled honeypot to prove quarantine must now send no script marker: `$this->formShieldFields(withJs: false)`.
+
+### Fixed
+- Browser and password-manager autofill could fill the honeypot, so a real person was quarantined silently.
+  A filled honeypot is now hard only when the shield script didn't run.
+  When it did, the fill scores as the new soft signal `honeypot_with_js` (weight 3, below the threshold), so it takes one more signal to quarantine, and a known sender is exempt.
+- The honeypot input carries the password-manager opt-outs `data-1p-ignore`, `data-lpignore="true"`, `data-bwignore` and `data-form-type="other"`.
+
+### Upgrading
+- A published config has no weights for the new signals; add `'honeypot_with_js' => 3` and `'busy_network' => 2` to `weights` (`honeypot_with_js` falls back to 3 on its own).
+- Misconfigured trusted proxies now matter even with every cap off: every visitor would count against one network.
+- See the README's "Upgrading to 1.2" for the honeypot rename, published views and test changes.
 
 ## [1.1.0] - 2026-11-03
 
@@ -80,7 +92,8 @@ First release. It ships what was planned as 1.0, 1.1 and 1.2 in a single version
 - Per-profile daily and global hourly caps per IP, with an IPv4/IPv6 CIDR allowlist and a `rate_limited` verdict (a 429 from the middleware).
 - Events: `SubmissionInspected`, `SubmissionQuarantined`, `SubmissionReviewed`.
 
-[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/itxshakil/laravel-form-shield/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/itxshakil/laravel-form-shield/releases/tag/v1.0.0

@@ -30,6 +30,7 @@ Each one adds its weight when it fires. Default threshold: **4**. The names are 
 | `unexpected_fields` | 2 | The submission has keys outside `allowed_fields`. Off unless that list is set. | Browser extensions that inject fields. |
 | `excessive_links` | 2 | The message holds more than `content.max_links` links. Off unless `content.signals` is true. | Someone pasting their own pages. |
 | `link_markup` | 3 | The message holds `<a href`, `[url` or `[link`. Off unless `content.signals` is true. | Someone pasting HTML from their own site. |
+| `busy_network` | 2 | The sender's network (`rate_limits.network_prefix`, /24 or /64 by default) made more than `busy_network_after` (default 5) attempts on this profile today, hard-flagged ones included. See [rate limits](rate-limits.md#per-network). | An office, campus or mobile carrier behind one network; trusted proxies not configured, so every visitor shares one IP. |
 | `blocked_phrase` | 3 | The message holds a phrase from `content.phrases`, case-insensitive. Off unless `content.signals` is true. | A phrase that is too general; keep the list to multi-word phrases. |
 
 `no_js` never fires on a profile with `requires_token` off, because such a form has no script to run.
