@@ -1,6 +1,6 @@
 {
   "name": "@itxshakil/form-shield",
-  "version": "2.0.0-alpha.0",
+  "version": "2.0.0-alpha.1",
   "description": "Client helpers for Laravel Form Shield: arm shield fields from JavaScript-rendered forms.",
   "license": "MIT",
   "type": "module",
@@ -16,13 +16,17 @@
       "default": "./resources/js/client.js"
     },
     "./form-shield.js": "./resources/js/form-shield.js",
-    "./challenge.js": "./resources/js/challenge.js"
+    "./challenge.js": {
+      "types": "./resources/js/challenge.d.ts",
+      "default": "./resources/js/challenge.js"
+    }
   },
   "files": [
     "resources/js/client.js",
     "resources/js/form-shield.js",
     "resources/js/challenge.js",
-    "resources/js/index.d.ts"
+    "resources/js/index.d.ts",
+    "resources/js/challenge.d.ts"
   ],
   "sideEffects": [
     "./resources/js/form-shield.js"

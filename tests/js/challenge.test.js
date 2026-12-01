@@ -120,3 +120,66 @@ test('the solver runs in a Web Worker built from a Blob URL when Worker exists',
 
     assert.equal(created, 1);
 });
+
+test('the solver falls back to solving inline when the worker cannot be built', async () => {
+    class BlockedWorker {
+        constructor() {
+            throw new Error('Refused to create a worker: worker-src');
+        }
+    }
+
+    await withGlobals(
+        { Worker: BlockedWorker, Blob: class {}, URL: Object.assign(function () {}, { createObjectURL: () => 'blob:fake', revokeObjectURL() {} }) },
+        async () => {
+            assert.equal((await solve(payloadFor(55))).number, 55);
+        },
+    );
+});
+
+test('the solver falls back to solving inline when the worker fails while running', async () => {
+    let terminated = 0;
+
+    class FailingWorker {
+        postMessage() {
+            queueMicrotask(() => this.onerror?.({ message: 'blocked' }));
+        }
+
+        terminate() {
+            terminated++;
+        }
+    }
+
+    await withGlobals(
+        { Worker: FailingWorker, Blob: class {}, URL: Object.assign(function () {}, { createObjectURL: () => 'blob:fake', revokeObjectURL() {} }) },
+        async () => {
+            assert.equal((await solve(payloadFor(56))).number, 56);
+        },
+    );
+
+    assert.equal(terminated, 1);
+});
+
+test('the worker solves with the pure-JS hash when it has no crypto.subtle', async () => {
+    let blobText = '';
+
+    class BareWorker {
+        constructor() {
+            const self = { postMessage: (data) => this.onmessage?.({ data }) };
+            this.context = vm.createContext({ self, Math, unescape, encodeURIComponent, Array, Object });
+        }
+
+        postMessage(message) {
+            vm.runInContext(blobText, this.context);
+            queueMicrotask(() => this.context.self.onmessage({ data: message }));
+        }
+
+        terminate() {}
+    }
+
+    await withGlobals(
+        { Worker: BareWorker, Blob: class { constructor(parts) { blobText = parts.join(''); } }, URL: Object.assign(function () {}, { createObjectURL: () => 'blob:fake', revokeObjectURL() {} }) },
+        async () => {
+            assert.equal((await solve(payloadFor(21))).number, 21);
+        },
+    );
+});

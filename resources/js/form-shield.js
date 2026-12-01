@@ -17,6 +17,8 @@
     window.__formShieldArmed = true;
 
     // Synchronous SHA-256. crypto.subtle is async and missing on plain-HTTP origins.
+    // The same function as sha256() in client.js, copied because this script
+    // is inlined rather than imported: change both together.
     var K = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
         0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -168,6 +170,8 @@
     var LEAD_MS = 60000;
     var MAX_DELAY = 2147483647;
     var timers = typeof Map === 'function' ? new Map() : null;
+    // Forms whose fields are being fetched, so a second trigger waits for that answer.
+    var fetching = typeof WeakSet === 'function' ? new WeakSet() : null;
 
     function tokenOf(form) {
         return form.querySelector('[data-form-shield-token][data-form-shield-refresh]');
@@ -286,27 +290,51 @@
         // visibility change.
         timers.set(form, null);
 
+        if (fetching) {
+            if (fetching.has(form)) {
+                return;
+            }
+
+            fetching.add(form);
+        }
+
+        function settled() {
+            if (fetching) {
+                fetching.delete(form);
+            }
+        }
+
         fetch(token.getAttribute('data-form-shield-refresh'), {
             credentials: 'same-origin',
             headers: { Accept: 'application/json' }
         }).then(function (response) {
             return response.ok ? response.json() : null;
         }).then(function (data) {
+            settled();
+
             if (form.isConnected) {
                 apply(form, token, data);
             }
-        }).catch(function () {});
+        }).catch(settled);
+    }
+
+    function track(token) {
+        var form = token.form || token.closest('form');
+
+        if (form && !timers.has(form)) {
+            schedule(form);
+        }
     }
 
     function scan(root) {
+        if (root.nodeType === 1 && root.matches('[data-form-shield-refresh]')) {
+            track(root);
+        }
+
         var tokens = root.querySelectorAll ? root.querySelectorAll('[data-form-shield-refresh]') : [];
 
         for (var i = 0; i < tokens.length; i++) {
-            var form = tokens[i].form || tokens[i].closest('form');
-
-            if (form && !timers.has(form)) {
-                schedule(form);
-            }
+            track(tokens[i]);
         }
     }
 
@@ -322,9 +350,18 @@
     if (timers && typeof MutationObserver === 'function') {
         scan(document);
 
-        new MutationObserver(function () {
+        new MutationObserver(function (mutations) {
             sweep();
-            scan(document);
+
+            // Only what was added can hold a new form: a large page with frequent
+            // updates (Livewire, htmx) isn't searched whole on each one.
+            for (var i = 0; i < mutations.length; i++) {
+                for (var j = 0; j < mutations[i].addedNodes.length; j++) {
+                    if (mutations[i].addedNodes[j].nodeType === 1) {
+                        scan(mutations[i].addedNodes[j]);
+                    }
+                }
+            }
         }).observe(document.documentElement, { childList: true, subtree: true });
 
         document.addEventListener('visibilitychange', function () {
@@ -465,17 +502,28 @@
     // Livewire, and any script that dispatches `form-shield:challenge` with
     // {parkedId, payload, url}: solve, post the solution, then submit the
     // form again. The server lets that second run through.
+    //
+    // The form to submit again is the shielded form submitted last, and only
+    // for the first challenge after that submit: a plain form submitted since,
+    // or a later challenge with no new submit, never resubmits it.
     var lastSubmitted = null;
 
     document.addEventListener('submit', function (event) {
-        lastSubmitted = event.target;
+        var target = event.target;
+
+        if (target && target.querySelector && target.querySelector('[data-form-shield-token]')) {
+            lastSubmitted = target;
+        }
     }, true);
 
     function formFor(event) {
         var root = event.target && event.target.nodeType === 1 ? event.target : null;
+        var submitted = lastSubmitted;
 
-        if (lastSubmitted && lastSubmitted.isConnected && (!root || root === lastSubmitted || root.contains(lastSubmitted))) {
-            return lastSubmitted;
+        lastSubmitted = null;
+
+        if (submitted && submitted.isConnected && (!root || root === submitted || root.contains(submitted))) {
+            return submitted;
         }
 
         var token = root && root.querySelector('[data-form-shield-token]');

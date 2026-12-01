@@ -58,3 +58,13 @@ test('fetchShield returns the JSON payload and throws on errors', async () => {
     globalThis.fetch = async () => ({ ok: false, status: 429 });
     await assert.rejects(fetchShield('/form-shield/fields'), /429/);
 });
+
+test('sha256 carries everything it needs, so its source runs on its own in a worker', async () => {
+    const { sha256 } = await import('../../resources/js/client.js');
+    const vm = await import('node:vm');
+    const source = '(' + sha256.toString().replace(/^function\s+\w+/, 'function') + ')';
+
+    const digest = vm.runInNewContext(source + '("abc")', { unescape, encodeURIComponent });
+
+    assert.equal(digest, createHash('sha256').update('abc').digest('hex'));
+});

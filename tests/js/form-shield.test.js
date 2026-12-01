@@ -485,3 +485,81 @@ test('a hosted provider challenge is not solved in the background', async () => 
     assert.equal(requests.length, 0);
     assert.equal(resubmits(), 0);
 });
+
+test('a visibility change while a refresh is in flight does not fetch twice', async () => {
+    const { window, requests, fire } = refreshPage(refreshForm('OLD', NOW + 3600), () => new Promise(() => {}));
+    let hidden = true;
+    Object.defineProperty(window.document, 'hidden', { get: () => hidden, configurable: true });
+
+    fire();
+    hidden = false;
+    window.Date.now = () => (NOW + 3600 - 30) * 1000;
+    window.document.dispatchEvent(new window.Event('visibilitychange'));
+    await flush();
+    window.document.dispatchEvent(new window.Event('visibilitychange'));
+    await flush();
+
+    assert.equal(requests.length, 1);
+});
+
+test('a page change only looks at the nodes that were added', async () => {
+    const { window, live } = refreshPage(refreshForm(), () => fresh());
+    // Past the page's own load, which looks for challenge pages once.
+    await flush();
+    let documentScans = 0;
+    const original = window.document.querySelectorAll.bind(window.document);
+    window.document.querySelectorAll = (selector) => {
+        documentScans++;
+
+        return original(selector);
+    };
+
+    window.document.body.insertAdjacentHTML('beforeend', '<p>unrelated</p>' + refreshForm('SECOND'));
+    await flush();
+
+    assert.equal(documentScans, 0);
+    assert.equal(live().length, 2);
+});
+
+function twoFormPage() {
+    const window = page(`${form('A')}<form id="plain"><input name="q"></form>${form('B')}`);
+    const resubmitted = [];
+
+    window.fetch = async () => ({ ok: true, status: 200 });
+    window.HTMLFormElement.prototype.requestSubmit = function () { resubmitted.push(this.querySelector('[data-form-shield-token]')?.value ?? this.id); };
+
+    const submit = (element) => {
+        element.addEventListener('submit', (e) => e.preventDefault());
+        element.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    };
+
+    const challenge = () => window.dispatchEvent(new window.CustomEvent('form-shield:challenge', {
+        detail: { parkedId: 'P', payload: challengePayload(2), url: '/form-shield/challenge/P', driver: 'pow' },
+    }));
+
+    return { window, resubmitted, submit, challenge };
+}
+
+test('a challenge resubmits the shielded form that was submitted, not a later plain one', async () => {
+    const { window, resubmitted, submit, challenge } = twoFormPage();
+    const [first, plain] = window.document.querySelectorAll('form');
+
+    submit(first);
+    submit(plain);
+    challenge();
+    await flush();
+
+    assert.deepEqual(resubmitted, ['A']);
+});
+
+test('a form is resubmitted for one challenge only', async () => {
+    const { window, resubmitted, submit, challenge } = twoFormPage();
+
+    submit(window.document.querySelector('form'));
+    challenge();
+    await flush();
+    challenge();
+    await flush();
+
+    assert.deepEqual(resubmitted, ['A']);
+});

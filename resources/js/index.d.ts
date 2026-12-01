@@ -18,3 +18,6 @@ export function markerFor(token: string): string;
 export function armShield<T extends Record<string, any>>(data: T, names: Pick<ShieldNames, 'timestamp' | 'js'>): T;
 
 export function fieldNamesFrom(fields: { names: ShieldNames } | Record<string, string>): ShieldNames;
+
+/** Synchronous SHA-256 of a UTF-8 string, as lowercase hex. */
+export function sha256(text: string): string;

@@ -6,6 +6,10 @@
  *
  *   const { solution } = await solve(payload, { onProgress: (n) => ... });
  *   // post `solution` back with the form
+ *
+ * The search runs in a Web Worker built from a Blob URL, so the page stays
+ * responsive. A Content-Security-Policy needs `worker-src blob:` for that;
+ * where the worker can't be built or fails, the search runs on the page.
  */
 import { sha256 } from './client.js';
 
@@ -66,7 +70,18 @@ function workerSource() {
 function solveInWorker(payload, onProgress) {
     return new Promise((resolve, reject) => {
         const url = URL.createObjectURL(new Blob([workerSource()], { type: 'text/javascript' }));
-        const worker = new Worker(url);
+        let worker;
+
+        try {
+            worker = new Worker(url);
+        } catch (error) {
+            // A CSP without `worker-src blob:` refuses the worker here.
+            URL.revokeObjectURL(url);
+            reject(error);
+
+            return;
+        }
+
         const done = () => {
             worker.terminate();
             URL.revokeObjectURL(url);
@@ -113,9 +128,18 @@ async function solveInline(payload, onProgress) {
  * @returns {Promise<{number: number, solution: string}>}
  */
 export async function solve(payload, { onProgress } = {}) {
-    const number = typeof Worker === 'function'
-        ? await solveInWorker(payload, onProgress)
-        : await solveInline(payload, onProgress);
+    let number;
+
+    if (typeof Worker === 'function') {
+        try {
+            number = await solveInWorker(payload, onProgress);
+        } catch {
+            // The worker was refused or failed: search on the page instead.
+            number = await solveInline(payload, onProgress);
+        }
+    } else {
+        number = await solveInline(payload, onProgress);
+    }
 
     if (number < 0) {
         throw new Error('Form Shield: no solution found for the challenge');
