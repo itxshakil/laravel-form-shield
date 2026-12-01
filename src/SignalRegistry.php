@@ -14,6 +14,8 @@ use Itxshakil\FormShield\Contracts\Signal;
 use Itxshakil\FormShield\Enums\SignalKind;
 use Itxshakil\FormShield\Signals\ClosureSignal;
 use Itxshakil\FormShield\Signals\LegacySignal;
+use Itxshakil\FormShield\Signals\UnresolvedSignal;
+use Throwable;
 
 /**
  * Every signal the inspector knows about, built-in and custom. Entries are
@@ -119,10 +121,19 @@ final class SignalRegistry
         return $matching;
     }
 
-    /** @param class-string<Evaluates|Signal>|Evaluates|Signal $signal */
+    /**
+     * A signal that can't be built fails open like one that throws: it is
+     * stood in for by one that rethrows when evaluated.
+     *
+     * @param  class-string<Evaluates|Signal>|Evaluates|Signal  $signal
+     */
     private function resolve(string $name, string|Evaluates|Signal $signal): Evaluates
     {
-        $instance = is_string($signal) ? $this->container->make($signal) : $signal;
+        try {
+            $instance = is_string($signal) ? $this->container->make($signal) : $signal;
+        } catch (Throwable $e) {
+            return new UnresolvedSignal($name, $e);
+        }
 
         if ($instance instanceof Evaluates) {
             return $instance;

@@ -81,6 +81,17 @@ final class InspectorTest extends TestCase
     }
 
     #[Test]
+    public function honeypot_with_js_can_be_switched_off(): void
+    {
+        config()->set('form-shield.signals.honeypot_with_js.enabled', false);
+
+        $verdict = $this->inspect($this->humanPayload(['form_reference' => 'jane@example.com']));
+
+        self::assertTrue($verdict->passes());
+        self::assertSame([], $verdict->signals);
+    }
+
+    #[Test]
     public function a_honeypot_with_a_forged_marker_stays_hard(): void
     {
         self::assertSame('honeypot', $this->inspect($this->humanPayload(['form_reference' => 'x', '_fs_js' => 'forged']))->reason);

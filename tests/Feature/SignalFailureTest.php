@@ -265,4 +265,52 @@ final class SignalFailureTest extends TestCase
         self::assertSame(3, $finding->weight);
         self::assertSame(['why' => 'because'], $finding->evidence);
     }
+
+    #[Test]
+    public function a_signal_that_cannot_be_built_fails_open(): void
+    {
+        Event::fake([SignalFailed::class]);
+        FormShield::extend('unbuildable', UnbuildableSignal::class, weight: 5);
+
+        $verdict = $this->inspect($this->humanPayload());
+
+        self::assertTrue($verdict->passes());
+        self::assertSame('unbuildable', $this->finding($verdict, 'signal_failed')?->evidence['signal']);
+        Event::assertDispatched(SignalFailed::class);
+    }
+
+    #[Test]
+    public function an_exempt_known_sender_keeps_the_findings_already_made(): void
+    {
+        config()->set('form-shield.exemption.enabled', true);
+        \Itxshakil\FormShield\Tests\Fixtures\User::query()->create(['email' => 'jane@example.com']);
+        FormShield::extendHard('flaky_hard', static fn (): bool => throw new RuntimeException('down'));
+        FormShield::extendHard('watched', static fn (): bool => true);
+        FormShield::policy('default')->signal('watched', mode: \Itxshakil\FormShield\Enums\SignalMode::Report);
+
+        $verdict = $this->inspect($this->humanPayload());
+
+        self::assertTrue($verdict->passes());
+        self::assertNotNull($this->finding($verdict, 'known_sender'));
+        self::assertNotNull($this->finding($verdict, 'signal_failed'));
+        self::assertSame(Finding::REPORT, $this->finding($verdict, 'watched')?->mode);
+    }
+}
+
+final class UnbuildableSignal implements Evaluates
+{
+    public function __construct()
+    {
+        throw new RuntimeException('missing dependency');
+    }
+
+    public function name(): string
+    {
+        return 'unbuildable';
+    }
+
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
+    {
+        return null;
+    }
 }

@@ -38,7 +38,8 @@ final class ProfileTest extends TestCase
         $profile = Profile::resolve('default', $this->config());
 
         self::assertSame(4, $profile->threshold());
-        self::assertSame(['no_js' => 2, 'duplicate' => 3], $profile->weights());
+        // A 1.x weights map: every built-in it leaves out weighs 0.
+        self::assertSame(['no_js' => 2, 'duplicate' => 3], array_filter($profile->weights()));
         self::assertTrue($profile->runsSignal('anything'));
     }
 
@@ -48,7 +49,7 @@ final class ProfileTest extends TestCase
         $profile = Profile::resolve('booking', $this->config());
 
         self::assertSame(6, $profile->threshold());
-        self::assertSame(['no_js' => 1, 'duplicate' => 3], $profile->weights());
+        self::assertSame(['no_js' => 1, 'duplicate' => 3], array_filter($profile->weights()));
         self::assertSame(['email'], $profile->inputKeys('email'));
         self::assertSame(['remarks'], $profile->inputKeys('message'));
         self::assertSame(5, $profile->get('rate_limits.per_ip_per_day'));
@@ -64,7 +65,8 @@ final class ProfileTest extends TestCase
 
         self::assertSame('typo', $profile->name);
         self::assertSame(4, $profile->threshold());
-        self::assertSame(['no_js' => 2, 'duplicate' => 3], $profile->weights());
+        // A 1.x weights map: every built-in it leaves out weighs 0.
+        self::assertSame(['no_js' => 2, 'duplicate' => 3], array_filter($profile->weights()));
     }
 
     #[Test]

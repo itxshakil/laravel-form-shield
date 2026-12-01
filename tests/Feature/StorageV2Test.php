@@ -19,6 +19,7 @@ use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Facades\FormShield;
 use Itxshakil\FormShield\Finding;
+use Itxshakil\FormShield\Models\ShieldSubmission;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
@@ -247,6 +248,61 @@ final class StorageV2Test extends TestCase
             'created_at' => Carbon::now(), 'updated_at' => Carbon::now(),
         ]);
         self::assertSame(2, DB::table('form_shield_submissions')->count());
+    }
+
+    #[Test]
+    public function upgraded_rows_keep_their_1x_outcome_and_profile(): void
+    {
+        $this->legacyLogTable();
+        DB::table('form_shield_submissions')->insert([
+            ['profile' => 'contact', 'is_spam' => true, 'spam_reason' => 'score', 'spam_score' => 5, 'created_at' => Carbon::now(), 'updated_at' => Carbon::now()],
+            ['profile' => 'signup', 'is_spam' => false, 'spam_reason' => null, 'spam_score' => 0, 'created_at' => Carbon::now(), 'updated_at' => Carbon::now()],
+        ]);
+
+        (require __DIR__.'/../../database/migrations/upgrade_form_shield_to_v2.php.stub')->up();
+        ColumnProbe::flush();
+
+        $spam = ShieldSubmission::query()->where('profile', 'contact')->firstOrFail();
+        $clean = ShieldSubmission::query()->where('profile', 'signup')->firstOrFail();
+
+        self::assertSame(Action::Quarantine, Verdict::fromRecord($spam)->action);
+        self::assertSame(Action::Allow, Verdict::fromRecord($clean)->action);
+        self::assertSame('contact', $spam->spam_profile);
+        self::assertSame('signup', $clean->spam_profile);
+    }
+
+    #[Test]
+    public function the_upgrade_macro_checks_the_table_on_its_own_connection(): void
+    {
+        config()->set('database.connections.second', ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']);
+        Schema::connection('second')->create('leads', static function (Blueprint $table): void {
+            $table->id();
+            $table->spamColumns();
+        });
+
+        Schema::connection('second')->table('leads', static fn (Blueprint $table) => $table->upgradeSpamColumns());
+
+        self::assertTrue(Schema::connection('second')->hasColumn('leads', 'spam_held'));
+    }
+
+    #[Test]
+    public function the_drop_macro_works_on_a_table_without_the_v2_columns(): void
+    {
+        Schema::create('old_table', static function (Blueprint $table): void {
+            $table->id();
+            $table->boolean('is_spam')->default(false)->index();
+            $table->string('spam_reason', 64)->nullable();
+            $table->unsignedSmallInteger('spam_score')->default(0);
+            $table->json('spam_signals')->nullable();
+            $table->string('spam_source', 16)->default('detector');
+            $table->timestamp('reviewed_at')->nullable();
+            $table->string('reviewed_by')->nullable();
+        });
+
+        Schema::table('old_table', static fn (Blueprint $table) => $table->dropSpamColumns());
+
+        self::assertFalse(Schema::hasColumn('old_table', 'is_spam'));
+        self::assertTrue(Schema::hasColumn('old_table', 'id'));
     }
 
     #[Test]

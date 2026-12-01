@@ -205,15 +205,16 @@ final class Inspector implements InspectorContract
         $hard = $this->hasEnforcedHard($findings);
 
         if (! $hard && $this->exemption->exempts($submission, $profile) && $this->limiter->spendExemption($submission, $profile)) {
-            // Weight zero: a bypass marker, kept out of the report's precision table.
-            return Verdict::make(Action::Allow, $actor, [new Finding($this->exemption->name(), 0), ...$would], $profile->name, threshold: $profile->quarantineThreshold());
+            // Weight zero: a bypass marker, kept out of the report's precision
+            // table. The findings so far (report-mode hard signals, failures) stay.
+            return Verdict::make(Action::Allow, $actor, [...$findings, new Finding($this->exemption->name(), 0), ...$would], $profile->name, threshold: $profile->quarantineThreshold());
         }
 
         $threshold = $profile->quarantineThreshold();
 
         // The fallback covers a published config whose `weights` predate this
         // signal: the published array replaces the package's, key and all.
-        if ($honeypotFilled && $scriptRan) {
+        if ($honeypotFilled && $scriptRan && $profile->runsSignal(self::HONEYPOT_WITH_JS)) {
             $findings[] = new Finding(
                 self::HONEYPOT_WITH_JS,
                 $profile->configuredWeight(self::HONEYPOT_WITH_JS) ?? 3,
