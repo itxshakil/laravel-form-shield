@@ -115,19 +115,67 @@ final class Profile
         return $this->string('fields.'.$field);
     }
 
+    /** The first email among the profile's email inputs: the one the log stores. */
     public function email(Submission $submission): string
     {
-        return mb_strtolower($submission->first($this->inputKeys('email')));
+        return $this->emails($submission)[0] ?? '';
     }
 
+    /**
+     * Every distinct email posted under the profile's email inputs.
+     *
+     * A bot can post a decoy alias beside the one the app stores, e.g. a
+     * scraped customer's `email` beside the `email_address` the app saves, so
+     * checks look at all of them.
+     *
+     * @return list<string>
+     */
+    public function emails(Submission $submission): array
+    {
+        return array_values(array_unique(array_map(
+            static fn (string $email): string => mb_strtolower($email),
+            $this->texts($submission, 'email'),
+        )));
+    }
+
+    /** Every name input, joined. */
     public function name(Submission $submission): string
     {
-        return $submission->first($this->inputKeys('name'));
+        return implode(' ', $this->texts($submission, 'name'));
     }
 
+    /**
+     * Every message input, joined, so a clean decoy alias can't hide the one
+     * the app stores, and links split across aliases still add up.
+     */
     public function message(Submission $submission): string
     {
-        return $submission->first($this->inputKeys('message'));
+        return implode("\n", $this->messages($submission));
+    }
+
+    /**
+     * Each message input on its own, for checks that measure a ratio, which
+     * a long clean decoy would otherwise dilute.
+     *
+     * @return list<string>
+     */
+    public function messages(Submission $submission): array
+    {
+        return $this->texts($submission, 'message');
+    }
+
+    /**
+     * The non-empty values of an input's keys, with invalid UTF-8 replaced:
+     * one bad byte makes a `/u` pattern fail, and a failing check fails open.
+     *
+     * @return list<string>
+     */
+    private function texts(Submission $submission, string $input): array
+    {
+        return array_map(
+            static fn (string $value): string => mb_scrub($value, 'UTF-8'),
+            $submission->values($this->inputKeys($input)),
+        );
     }
 
     /**

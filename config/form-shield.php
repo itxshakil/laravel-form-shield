@@ -96,9 +96,11 @@ return [
     | Input Names
     |--------------------------------------------------------------------------
     |
-    | Which request keys hold the email, name and free text. The first
-    | non-empty key in each list wins, so one profile can serve forms with
-    | different field names.
+    | Which request keys hold the email, name and free text, so one profile
+    | can serve forms with different field names. Every key present is
+    | checked, not only the first, because a bot can post a clean decoy key
+    | beside the one your app stores. Two different emails turn off the
+    | known-sender exemption. List the keys your forms really store.
     |
     */
 

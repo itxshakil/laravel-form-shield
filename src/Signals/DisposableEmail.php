@@ -22,14 +22,22 @@ final class DisposableEmail implements Signal
 
     public function fires(Submission $submission, Profile $profile): bool
     {
-        $domain = EmailDomain::of($profile->email($submission));
+        $listed = null;
 
-        if ($domain === null) {
-            return false;
+        foreach ($profile->emails($submission) as $email) {
+            $domain = EmailDomain::of($email);
+
+            if ($domain !== null && $this->isListed($domain, $listed ??= $this->domains($profile))) {
+                return true;
+            }
         }
 
-        $listed = $this->domains($profile);
+        return false;
+    }
 
+    /** @param array<string, true> $listed */
+    private function isListed(string $domain, array $listed): bool
+    {
         // mail.mailinator.com is as disposable as mailinator.com.
         $parts = explode('.', $domain);
 

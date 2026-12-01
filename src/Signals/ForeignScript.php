@@ -32,17 +32,29 @@ final class ForeignScript implements Signal
             return false;
         }
 
-        $letters = preg_replace('/[^\p{L}]/u', '', $profile->message($submission)) ?? '';
+        $class = implode('', array_map(
+            static fn (string $script): string => '\p{'.preg_replace('/[^A-Za-z_]/', '', $script).'}',
+            $scripts,
+        ));
+
+        // Each input on its own: a long clean decoy alias mustn't dilute the ratio.
+        foreach ($profile->messages($submission) as $message) {
+            if ($this->isForeign($message, $class)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function isForeign(string $message, string $class): bool
+    {
+        $letters = preg_replace('/[^\p{L}]/u', '', $message) ?? '';
         $total = mb_strlen($letters);
 
         if ($total < self::MIN_LETTERS) {
             return false;
         }
-
-        $class = implode('', array_map(
-            static fn (string $script): string => '\p{'.preg_replace('/[^A-Za-z_]/', '', $script).'}',
-            $scripts,
-        ));
 
         $allowed = preg_replace('/[^'.$class.']/u', '', $letters);
 

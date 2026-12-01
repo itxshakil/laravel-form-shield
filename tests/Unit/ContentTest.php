@@ -33,6 +33,21 @@ final class ContentTest extends TestCase
     }
 
     #[Test]
+    public function markup_detection_stays_fast_without_the_pcre_jit(): void
+    {
+        $jit = ini_get('pcre.jit');
+        ini_set('pcre.jit', '0');
+
+        try {
+            $started = microtime(true);
+            self::assertFalse(Content::hasMarkup(str_repeat('<a ', 20000)));
+            self::assertLessThan(0.5, microtime(true) - $started);
+        } finally {
+            ini_set('pcre.jit', (string) $jit);
+        }
+    }
+
+    #[Test]
     public function a_phrase_match_is_case_insensitive_and_returns_the_phrase(): void
     {
         $phrases = ['Quality Backlinks', 'rank your website'];
