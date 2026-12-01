@@ -16,21 +16,21 @@
 
     window.__formShieldArmed = true;
 
-    var armed = new WeakSet();
-
     function arm(form) {
-        if (!form || armed.has(form)) {
+        if (!form) {
             return;
         }
 
         var token = form.querySelector('[data-form-shield-token]');
         var marker = form.querySelector('[data-form-shield-js]');
 
-        if (!token || !marker || !token.value) {
+        // Compare values rather than remember the form: Livewire's
+        // resetFormShield() puts a new token and an empty marker into the same
+        // <form> element, and that form must arm again.
+        if (!token || !marker || !token.value || marker.value === token.value) {
             return;
         }
 
-        armed.add(form);
         marker.value = token.value;
         marker.dispatchEvent(new Event('input', { bubbles: true }));
     }
@@ -39,7 +39,7 @@
         var target = event.target;
 
         // .form exists on every form control, so the common case (every keystroke
-        // after the first) costs one property read and one WeakSet lookup.
+        // after the first) costs a property read and two querySelector calls.
         arm(target && (target.form || (target.closest && target.closest('form'))));
     }
 
