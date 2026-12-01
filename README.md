@@ -60,6 +60,8 @@ It fails on problems that weaken the shield without any error: a missing `APP_KE
 It warns about a honeypot name autofill recognises, a weight at or over the threshold, and the PCRE JIT being off.
 `php artisan about` also lists the main settings.
 
+Using [Laravel Boost](https://github.com/laravel/boost)? The package ships Boost guidelines, so `php artisan boost:install` teaches your AI agent where the shield goes and how to inspect, store and test.
+
 ## Quick start
 
 **1. Add the shield to your form, and the script once in your layout.**
