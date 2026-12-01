@@ -35,6 +35,8 @@ final class SubmissionLogTest extends TestCase
     #[Test]
     public function record_stores_the_verdict_and_a_cleaned_payload(): void
     {
+        config()->set('form-shield.store.raw_identifiers', true);
+
         $request = Request::create('/contact', 'POST', $this->humanPayload([
             '_token' => 'csrf',
             'password' => 'hunter2',

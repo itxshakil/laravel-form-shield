@@ -6,7 +6,9 @@ namespace Itxshakil\FormShield\Tests;
 
 use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Contracts\MxResolver;
+use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\FormShieldServiceProvider;
+use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Testing\InteractsWithFormShield;
 use Itxshakil\FormShield\Tests\Fixtures\FakeMxResolver;
 use Orchestra\Testbench\TestCase as Orchestra;
@@ -21,6 +23,8 @@ abstract class TestCase extends Orchestra
     {
         parent::setUp();
 
+        ColumnProbe::flush();
+        Hasher::flush();
         Carbon::setTestNow('2026-10-03 12:00:00');
 
         $this->mx = new FakeMxResolver;

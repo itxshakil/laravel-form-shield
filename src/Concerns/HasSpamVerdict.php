@@ -8,6 +8,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SpamSource;
 use Itxshakil\FormShield\Events\SubmissionReviewed;
@@ -15,7 +16,8 @@ use Itxshakil\FormShield\Verdict;
 
 /**
  * For models that store form submissions. Add the columns with
- * `$table->spamColumns()` in a migration.
+ * `$table->spamColumns()` in a migration, or upgrade a 1.x table with
+ * `php artisan form-shield:columns {table} --upgrade`.
  *
  * Two different facts live on the row, and they're kept apart on purpose:
  *
@@ -34,6 +36,11 @@ use Itxshakil\FormShield\Verdict;
  * @property SpamSource $spam_source
  * @property Carbon|null $reviewed_at
  * @property string|null $reviewed_by
+ * @property string|null $spam_action
+ * @property string|null $spam_actor
+ * @property string|null $spam_profile
+ * @property string|null $spam_campaign
+ * @property array<string, mixed>|null $spam_held
  *
  * @mixin Model
  */
@@ -47,6 +54,7 @@ trait HasSpamVerdict
             'spam_signals' => 'array',
             'spam_source' => SpamSource::class,
             'reviewed_at' => 'datetime',
+            'spam_held' => 'array',
         ]);
     }
 
@@ -74,6 +82,12 @@ trait HasSpamVerdict
     public function applyVerdict(Verdict $verdict): static
     {
         $this->forceFill($verdict->toAttributes());
+
+        // Apps that haven't run the 2.0 upgrade migration keep saving: the new
+        // columns are only written once the table has them.
+        if (ColumnProbe::has($this, 'spam_action')) {
+            $this->forceFill($verdict->toV2Attributes());
+        }
 
         return $this;
     }

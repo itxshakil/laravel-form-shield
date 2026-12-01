@@ -25,6 +25,8 @@ final class InstallCommandTest extends TestCase
 
         $this->database = sys_get_temp_dir().'/form-shield-'.bin2hex(random_bytes(4));
         $this->app->useDatabasePath($this->database);
+        mkdir($this->database);
+        $this->app->useEnvironmentPath($this->database);
 
         Schema::create('inquiries', static function (Blueprint $table): void {
             $table->id();

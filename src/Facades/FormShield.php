@@ -10,8 +10,8 @@ use Itxshakil\FormShield\FormShield as Manager;
 /**
  * @method static \Itxshakil\FormShield\Verdict inspect(\Illuminate\Http\Request|\Itxshakil\FormShield\Submission $submission, string $profile = 'default')
  * @method static \Itxshakil\FormShield\Verdict|null verdict(\Illuminate\Http\Request $request)
- * @method static \Itxshakil\FormShield\Models\ShieldSubmission record(\Illuminate\Http\Request|\Itxshakil\FormShield\Submission $submission, \Itxshakil\FormShield\Verdict $verdict, ?\Illuminate\Database\Eloquent\Model $subject = null)
- * @method static \Itxshakil\FormShield\Models\ShieldSubmission|null recorded(\Illuminate\Http\Request $request)
+ * @method static \Illuminate\Database\Eloquent\Model|null record(\Illuminate\Http\Request|\Itxshakil\FormShield\Submission $submission, \Itxshakil\FormShield\Verdict $verdict, ?\Illuminate\Database\Eloquent\Model $subject = null)
+ * @method static \Illuminate\Database\Eloquent\Model|null recorded(\Illuminate\Http\Request $request)
  * @method static int|null throttle(\Illuminate\Http\Request $request, string $profile = 'default')
  * @method static bool isExpired(\Illuminate\Http\Request $request, string $profile = 'default')
  * @method static array<string, string> fields(string $profile = 'default')

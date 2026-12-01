@@ -233,6 +233,12 @@ return [
     // Cache store for duplicate tracking and MX results. Null = default store.
     'cache_store' => null,
 
+    // Secret for the hashed identifiers in the submissions log (ip_hash,
+    // network_hash, email_hash). Keep it apart from APP_KEY so rotating that
+    // doesn't change every stored hash. `form-shield:install` generates one.
+    // While unset, a key derived from APP_KEY is used and a warning is logged.
+    'hash_key' => env('FORM_SHIELD_HASH_KEY'),
+
     /*
     |--------------------------------------------------------------------------
     | Known Sender Exemption
@@ -345,6 +351,10 @@ return [
 
         // Must extend Itxshakil\FormShield\Models\ShieldSubmission.
         'model' => Itxshakil\FormShield\Models\ShieldSubmission::class,
+
+        // Also store the raw ip and email, beside their hashes. Off by default:
+        // the log then holds keyed hashes only, enough to group by sender.
+        'raw_identifiers' => false,
 
         // Encrypt the logged payload with your app key.
         'encrypt_payload' => true,

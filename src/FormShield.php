@@ -12,10 +12,10 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
+use Itxshakil\FormShield\Contracts\Recorder;
 use Itxshakil\FormShield\Contracts\Signal;
 use Itxshakil\FormShield\Models\ShieldSubmission;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
-use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Testing\FormShieldFake;
 use Itxshakil\FormShield\Tokens\TokenFailure;
@@ -39,7 +39,7 @@ final class FormShield
         private readonly SignalRegistry $signals,
         private readonly Token $token,
         private readonly SubmissionLimiter $limiter,
-        private readonly SubmissionRecorder $recorder,
+        private readonly Recorder $recorder,
         private readonly PolicyRegistry $policies,
     ) {}
 
@@ -77,7 +77,7 @@ final class FormShield
         if (Value::bool($this->config->get('form-shield.store.auto')) && $this->recorder->shouldRecord($verdict)) {
             $record = $this->recorder->record($submission, $verdict, $this->profile($profile));
 
-            if (isset($request)) {
+            if (isset($request) && $record !== null) {
                 $request->attributes->set(self::RECORD_ATTRIBUTE, $record);
             }
         }
@@ -93,13 +93,13 @@ final class FormShield
      *
      * With `store.auto` on, inspect() records for you; then use recorded().
      */
-    public function record(Request|Submission $submission, Verdict $verdict, ?Model $subject = null): ShieldSubmission
+    public function record(Request|Submission $submission, Verdict $verdict, ?Model $subject = null): ?Model
     {
         $request = $submission instanceof Request ? $submission : null;
         $existing = $request !== null ? $this->recorded($request) : null;
 
         if ($existing !== null) {
-            return $subject !== null ? $existing->attachTo($subject) : $existing;
+            return $subject !== null && $existing instanceof ShieldSubmission ? $existing->attachTo($subject) : $existing;
         }
 
         $record = $this->recorder->record(
@@ -109,17 +109,19 @@ final class FormShield
             $subject,
         );
 
-        $request?->attributes->set(self::RECORD_ATTRIBUTE, $record);
+        if ($request !== null && $record !== null) {
+            $request->attributes->set(self::RECORD_ATTRIBUTE, $record);
+        }
 
         return $record;
     }
 
     /** The log row written for this request, if any. */
-    public function recorded(Request $request): ?ShieldSubmission
+    public function recorded(Request $request): ?Model
     {
         $record = $request->attributes->get(self::RECORD_ATTRIBUTE);
 
-        return $record instanceof ShieldSubmission ? $record : null;
+        return $record instanceof Model ? $record : null;
     }
 
     /**

@@ -1,0 +1,48 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Upgrades the 1.x built-in submissions log to 2.0: the hashed identifier
+ * columns, the v2 verdict columns and their indexes.
+ *
+ * Every step checks first, so it is safe to run on a table that is already
+ * partly or fully upgraded. Existing rows are kept. Their raw `ip` and
+ * `email` values are left in place; clear them yourself once you no longer
+ * need them, and leave `store.raw_identifiers` off for new rows.
+ */
+return new class extends Migration
+{
+    private const TABLE = 'form_shield_submissions';
+
+    public function up(): void
+    {
+        Schema::table(self::TABLE, function (Blueprint $table) {
+            foreach (['ip_hash', 'network_hash', 'email_hash'] as $column) {
+                if (! Schema::hasColumn(self::TABLE, $column)) {
+                    $table->string($column, 64)->nullable();
+                }
+            }
+
+            foreach (['network_hash', 'email_hash'] as $column) {
+                if (! Schema::hasColumn(self::TABLE, $column) || ! Schema::hasIndex(self::TABLE, [$column])) {
+                    $table->index($column);
+                }
+            }
+
+            if (! Schema::hasIndex(self::TABLE, ['created_at'])) {
+                $table->index('created_at');
+            }
+
+            $table->upgradeSpamColumns();
+        });
+    }
+
+    public function down(): void
+    {
+        // Not reversible: the columns were re-typed in place, and dropping the
+        // new ones would lose the hashes.
+    }
+};

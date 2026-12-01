@@ -22,6 +22,7 @@ use Itxshakil\FormShield\Console\InstallCommand;
 use Itxshakil\FormShield\Console\ReportCommand;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\MxResolver;
+use Itxshakil\FormShield\Contracts\Recorder;
 use Itxshakil\FormShield\Contracts\SenderExemption;
 use Itxshakil\FormShield\Database\SpamColumns;
 use Itxshakil\FormShield\Dns\NativeMxResolver;
@@ -29,6 +30,7 @@ use Itxshakil\FormShield\Enums\BuiltInSignal;
 use Itxshakil\FormShield\Exemptions\KnownSenderExemption;
 use Itxshakil\FormShield\Http\Controllers\FieldsController;
 use Itxshakil\FormShield\Http\Middleware\InspectSubmission;
+use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\View\Components\FormShield as FormShieldComponent;
 
@@ -44,6 +46,7 @@ final class FormShieldServiceProvider extends ServiceProvider
         $this->app->bindIf(MxResolver::class, NativeMxResolver::class);
         $this->app->bindIf(SenderExemption::class, KnownSenderExemption::class);
         $this->app->bindIf(InspectorContract::class, Inspector::class);
+        $this->app->bindIf(Recorder::class, SubmissionRecorder::class);
 
         $this->app->singleton(SignalRegistry::class, function (Application $app): SignalRegistry {
             $registry = new SignalRegistry($app);
@@ -100,6 +103,10 @@ final class FormShieldServiceProvider extends ServiceProvider
             $this->publishesMigrations([
                 __DIR__.'/../database/migrations/change_form_shield_submissions_payload_to_long_text.php.stub' => database_path('migrations/2026_01_01_000000_change_form_shield_submissions_payload_to_long_text.php'),
             ], 'form-shield-payload-migration');
+            // For apps that published the log table before 2.0: hashed identifiers and the v2 verdict columns.
+            $this->publishesMigrations([
+                __DIR__.'/../database/migrations/upgrade_form_shield_to_v2.php.stub' => database_path('migrations/2026_01_01_000000_upgrade_form_shield_to_v2.php'),
+            ], 'form-shield-v2-migration');
         }
     }
 

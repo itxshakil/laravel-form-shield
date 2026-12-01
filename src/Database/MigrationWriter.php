@@ -55,6 +55,41 @@ final class MigrationWriter
             : new ColumnsResult(ColumnsOutcome::Written, $table, $exists, $path);
     }
 
+    /**
+     * Write the migration that upgrades an existing table's 1.x spam columns
+     * to 2.0. Refuses a table that already has every 2.0 column.
+     */
+    public function upgradeSpamColumns(string $table, ?string $directory = null): ColumnsResult
+    {
+        if (! self::isValidTableName($table)) {
+            return new ColumnsResult(ColumnsOutcome::InvalidName, $table);
+        }
+
+        $exists = Schema::hasTable($table);
+
+        if ($exists) {
+            $existing = array_values(array_filter(
+                SpamColumns::V2_COLUMNS,
+                static fn (string $column): bool => Schema::hasColumn($table, $column),
+            ));
+
+            if (count($existing) === count(SpamColumns::V2_COLUMNS)) {
+                return new ColumnsResult(ColumnsOutcome::AlreadyHasColumns, $table, true, existingColumns: $existing);
+            }
+        }
+
+        $path = $this->write(
+            'add_spam_v2_columns_to_'.$table.'_table',
+            __DIR__.'/../../stubs/upgrade_spam_columns.php.stub',
+            ['{{ table }}' => $table],
+            $directory,
+        );
+
+        return $path === null
+            ? new ColumnsResult(ColumnsOutcome::AlreadyWritten, $table, $exists)
+            : new ColumnsResult(ColumnsOutcome::Written, $table, $exists, $path);
+    }
+
     public static function isValidTableName(string $table): bool
     {
         return preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $table) === 1;

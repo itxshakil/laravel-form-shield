@@ -40,6 +40,7 @@ final class DoctorCommand extends Command
     public function handle(Config $config, SubmissionRecorder $recorder): int
     {
         $this->checkAppKey($config);
+        $this->checkHashKey($config);
         $this->checkHoneypotName($config);
         $this->checkCacheStores($config);
         $this->checkProfiles($config);
@@ -69,6 +70,17 @@ final class DoctorCommand extends Command
         }
 
         $this->reportPass('APP_KEY');
+    }
+
+    private function checkHashKey(Config $config): void
+    {
+        if (Value::string($config->get('form-shield.hash_key')) === '') {
+            $this->reportWarning('FORM_SHIELD_HASH_KEY', 'Not set, so identifier hashes are derived from APP_KEY and change when it is rotated. Run: php artisan form-shield:install');
+
+            return;
+        }
+
+        $this->reportPass('FORM_SHIELD_HASH_KEY');
     }
 
     private function checkHoneypotName(Config $config): void
@@ -187,6 +199,15 @@ final class DoctorCommand extends Command
             $this->reportFailure(
                 sprintf('Log table [%s]', $table),
                 'store.auto is on, but the table does not exist, so every inspection throws. Run: php artisan form-shield:install --log --migrate',
+            );
+
+            return;
+        }
+
+        if (! Schema::hasColumn($table, 'ip_hash')) {
+            $this->reportWarning(
+                sprintf('Log table [%s]', $table),
+                'Still on the 1.x schema, so identifier hashes are not stored. Run: php artisan vendor:publish --tag=form-shield-v2-migration && php artisan migrate',
             );
 
             return;

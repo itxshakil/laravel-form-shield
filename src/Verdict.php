@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield;
 
+use Illuminate\Database\Eloquent\Model;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SpamSource;
 use Itxshakil\FormShield\Enums\VerdictStatus;
+use Itxshakil\FormShield\Support\Value;
 use JsonSerializable;
 
 /**
@@ -230,6 +232,66 @@ final class Verdict implements JsonSerializable
             'spam_signals' => $this->signals,
             'spam_source' => SpamSource::Detector->value,
         ];
+    }
+
+    /**
+     * Column values for the v2 spam columns. Written beside `toAttributes()`
+     * only when the table has them.
+     *
+     * @return array{spam_action: string, spam_actor: string, spam_profile: string, spam_campaign: ?string}
+     */
+    public function toV2Attributes(): array
+    {
+        return [
+            'spam_action' => $this->action->value,
+            'spam_actor' => mb_substr((string) $this->actor, 0, 128),
+            'spam_profile' => mb_substr($this->profile, 0, 64),
+            'spam_campaign' => $this->campaign === null ? null : mb_substr($this->campaign, 0, 32),
+        ];
+    }
+
+    /**
+     * Rebuild a verdict from the columns of a stored row.
+     *
+     * The stored columns hold the enforced findings only: the soft signals
+     * and the hard reason that decided. Report-mode findings and evidence
+     * aren't kept, so they don't come back.
+     */
+    public static function fromRecord(Model $record): self
+    {
+        $isSpam = (bool) $record->getAttribute('is_spam');
+        $action = Action::tryFrom(Value::string($record->getAttribute('spam_action')))
+            ?? ($isSpam ? Action::Quarantine : Action::Allow);
+
+        $signals = $record->getAttribute('spam_signals');
+
+        if (is_string($signals)) {
+            $signals = json_decode($signals, true);
+        }
+
+        $findings = [];
+
+        foreach (is_array($signals) ? $signals : [] as $name => $weight) {
+            $findings[] = new Finding((string) $name, Value::int($weight));
+        }
+
+        $reason = Value::string($record->getAttribute('spam_reason'));
+
+        if ($reason !== '' && $reason !== Reason::Score->value && Reason::flagsSpam($reason)) {
+            array_unshift($findings, new Finding($reason, 0, true));
+        }
+
+        $profile = Value::string($record->getAttribute('spam_profile'))
+            ?: Value::string($record->getAttribute('profile'), 'default');
+        $campaign = Value::string($record->getAttribute('spam_campaign'));
+
+        return self::make(
+            $action,
+            Actor::fromString(Value::string($record->getAttribute('spam_actor')) ?: null),
+            $findings,
+            $profile,
+            campaign: $campaign === '' ? null : $campaign,
+        );
     }
 
     /** @return array<string, mixed> */

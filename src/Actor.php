@@ -29,6 +29,16 @@ final class Actor implements Stringable
         return new self('unknown');
     }
 
+    /** The inverse of `__toString()`: 'human', 'unknown' or 'agent:<identity>'. Null and anything else is unknown. */
+    public static function fromString(?string $value): self
+    {
+        return match (true) {
+            $value === 'human' => self::human(),
+            is_string($value) && str_starts_with($value, 'agent:') && strlen($value) > 6 => self::agent(substr($value, 6)),
+            default => self::unknown(),
+        };
+    }
+
     public function __toString(): string
     {
         return $this->identity === null ? $this->kind : $this->kind.':'.$this->identity;

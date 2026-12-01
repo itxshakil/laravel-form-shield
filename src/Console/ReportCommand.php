@@ -8,6 +8,7 @@ use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Console\Concerns\ResolvesVerdictModel;
+use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SpamSource;
 use Itxshakil\FormShield\FormShield;
@@ -33,7 +34,7 @@ final class ReportCommand extends Command
     protected $signature = 'form-shield:report
         {model? : The Eloquent model that stores submissions (uses HasSpamVerdict). Defaults to the built-in log}
         {--days=30 : How far back to measure}
-        {--profile=default : Profile whose weights are shown}
+        {--profile= : Only count rows recorded under this profile, and show its weights (default: every row, default profile weights)}
         {--without-global-scopes : Read every row, even ones a global scope on the model hides}
         {--json : Print the report as JSON, for CI and dashboards}';
 
@@ -60,6 +61,9 @@ final class ReportCommand extends Command
 
     public function handle(FormShield $shield): int
     {
+        $this->fired = $this->firedOnReviewed = $this->firedOnHam = [];
+        $this->total = $this->quarantined = $this->reviewed = $this->falsePositives = $this->missed = 0;
+
         $model = $this->verdictModel();
 
         if ($model === null) {
@@ -69,9 +73,23 @@ final class ReportCommand extends Command
         $days = max(1, (int) $this->option('days'));
         $since = Carbon::now()->subDays($days);
         $profile = $this->option('profile');
-        $weights = $shield->profile(is_string($profile) && $profile !== '' ? $profile : 'default')->weights();
+        $profile = is_string($profile) && $profile !== '' ? $profile : null;
+        $weights = $shield->profile($profile ?? 'default')->weights();
 
         $instance = new $model;
+        $filterByProfile = false;
+
+        if ($profile !== null) {
+            $filterByProfile = ColumnProbe::has($instance, 'spam_profile');
+
+            if (! $filterByProfile && ! $this->option('json')) {
+                $this->line(sprintf(
+                    'Note: [%s] has no spam_profile column, so every row is counted. Add it with: php artisan form-shield:columns %s --upgrade',
+                    $instance->getTable(),
+                    $instance->getTable(),
+                ));
+            }
+        }
 
         // Chunked, not get(): every submission writes a row and nothing prunes
         // by default, so the window has no upper bound. One pass fills every tally.
@@ -79,6 +97,7 @@ final class ReportCommand extends Command
         // rows: without it, the report would see only the clean ones.
         $model::query()
             ->when((bool) $this->option('without-global-scopes'), static fn ($query) => $query->withoutGlobalScopes())
+            ->when($filterByProfile, static fn ($query) => $query->where($instance->qualifyColumn('spam_profile'), $profile))
             ->where($instance->qualifyColumn($instance->getCreatedAtColumn() ?? 'created_at'), '>=', $since)
             ->select([$instance->getKeyName(), 'is_spam', 'spam_reason', 'spam_score', 'spam_signals', 'spam_source', 'reviewed_at'])
             ->chunkById(1000, function ($rows): void {
