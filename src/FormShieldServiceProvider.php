@@ -21,6 +21,7 @@ use Itxshakil\FormShield\Console\DigestCommand;
 use Itxshakil\FormShield\Console\DoctorCommand;
 use Itxshakil\FormShield\Console\InstallCommand;
 use Itxshakil\FormShield\Console\ReportCommand;
+use Itxshakil\FormShield\Console\UpgradeCommand;
 use Itxshakil\FormShield\Contracts\ChallengeDriver;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\MxResolver;
@@ -95,7 +96,7 @@ final class FormShieldServiceProvider extends ServiceProvider
         }
 
         if ($this->app->runningInConsole()) {
-            $this->commands([ReportCommand::class, InstallCommand::class, ColumnsCommand::class, DoctorCommand::class, DigestCommand::class]);
+            $this->commands([ReportCommand::class, InstallCommand::class, ColumnsCommand::class, DoctorCommand::class, DigestCommand::class, UpgradeCommand::class]);
 
             $this->registerAboutSection();
 

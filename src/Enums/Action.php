@@ -23,4 +23,10 @@ enum Action: string
     case Ban = 'ban';
     case RateLimited = 'rate_limited';
     case Expired = 'expired';
+
+    /** What the 1.x `isSpam` flag meant: held back, or banned. */
+    public function isQuarantinedOrBanned(): bool
+    {
+        return $this === self::Quarantine || $this === self::Ban;
+    }
 }

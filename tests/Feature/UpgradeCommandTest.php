@@ -1,0 +1,266 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\Tests\Feature;
+
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schema;
+use Itxshakil\FormShield\Tests\TestCase;
+use PHPUnit\Framework\Attributes\Test;
+
+final class UpgradeCommandTest extends TestCase
+{
+    private string $root;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->root = sys_get_temp_dir().'/form-shield-upgrade-'.bin2hex(random_bytes(4));
+
+        foreach (['config', 'app/Models', 'routes', 'resources/views', 'database/migrations'] as $directory) {
+            mkdir($this->root.'/'.$directory, 0777, true);
+        }
+
+        $this->app->setBasePath($this->root);
+        $this->app->useEnvironmentPath($this->root);
+
+        file_put_contents($this->root.'/config/form-shield.php', <<<'PHP'
+<?php
+
+return [
+    'threshold' => 6,
+    'min_seconds' => env('FORM_SHIELD_MIN_SECONDS', 5),
+    'max_age_seconds' => 7200,
+    'weights' => ['no_js' => 1, 'honeypot' => 9],
+    'allowed_scripts' => ['Latin', 'Cyrillic'],
+    'email_dns_check' => false,
+    'content' => ['max_links' => 4],
+    'profiles' => [
+        'default' => [],
+        'newsletter' => ['threshold' => 3],
+    ],
+];
+PHP);
+    }
+
+    protected function tearDown(): void
+    {
+        (new Filesystem)->deleteDirectory($this->root);
+
+        parent::tearDown();
+    }
+
+    /** @return array<string, mixed> */
+    private function loadV2(): array
+    {
+        $config = require $this->root.'/config/form-shield.php';
+        self::assertIsArray($config);
+
+        return $config;
+    }
+
+    /** @return list<string> */
+    private function migrations(): array
+    {
+        return array_map(basename(...), glob($this->root.'/database/migrations/*.php') ?: []);
+    }
+
+    private function upgrade(array $options = []): string
+    {
+        Artisan::call('form-shield:upgrade', $options + ['--no-interaction' => true]);
+
+        return Artisan::output();
+    }
+
+    #[Test]
+    public function the_config_is_backed_up_and_rewritten(): void
+    {
+        $before = (string) file_get_contents($this->root.'/config/form-shield.php');
+        $start = time();
+
+        $this->upgrade();
+
+        self::assertSame($before, file_get_contents($this->root.'/config/form-shield.v1.php'));
+        self::assertFileExists($this->root.'/config/form-shield.v1-overrides.php');
+
+        $config = $this->loadV2();
+
+        self::assertSame(6, $config['threshold']);
+        self::assertSame(7200, $config['max_age_seconds']);
+        self::assertSame(['Latin', 'Cyrillic'], $config['signals']['foreign_script']['options']['scripts']);
+        self::assertSame(1, $config['signals']['no_js']['weight']);
+        self::assertSame(9, $config['signals']['honeypot']['weight']);
+        self::assertFalse($config['signals']['no_mx']['enabled']);
+        self::assertSame(4, $config['signals']['excessive_links']['options']['max_links']);
+        self::assertArrayNotHasKey('weights', $config);
+        self::assertSame(3, $config['profiles']['newsletter']['threshold']);
+        self::assertArrayHasKey('no_js', $config['signals']);
+        self::assertIsInt($config['tokens']['legacy_until']);
+        self::assertGreaterThanOrEqual($start + 7200, $config['tokens']['legacy_until']);
+        self::assertLessThanOrEqual(time() + 7200, $config['tokens']['legacy_until']);
+        self::assertFalse($config['tokens']['single_use']);
+    }
+
+    #[Test]
+    public function env_calls_survive_the_rewrite(): void
+    {
+        $this->upgrade();
+
+        self::assertStringContainsString("env('FORM_SHIELD_MIN_SECONDS', 5)", (string) file_get_contents($this->root.'/config/form-shield.v1-overrides.php'));
+        self::assertSame(5, $this->loadV2()['min_seconds']);
+    }
+
+    #[Test]
+    public function an_existing_backup_is_not_overwritten_without_force(): void
+    {
+        file_put_contents($this->root.'/config/form-shield.v1.php', 'KEEP');
+        $config = (string) file_get_contents($this->root.'/config/form-shield.php');
+
+        $output = $this->upgrade();
+
+        self::assertStringContainsString('form-shield.v1.php already exists', $output);
+        self::assertSame('KEEP', file_get_contents($this->root.'/config/form-shield.v1.php'));
+        self::assertSame($config, file_get_contents($this->root.'/config/form-shield.php'));
+
+        $this->upgrade(['--force' => true]);
+
+        self::assertSame($config, file_get_contents($this->root.'/config/form-shield.v1.php'));
+    }
+
+    #[Test]
+    public function dry_run_changes_nothing(): void
+    {
+        Schema::create('form_shield_submissions', static function (Blueprint $table): void {
+            $table->id();
+        });
+        $this->writeModel('Inquiry');
+        Schema::create('inquiries', static function (Blueprint $table): void {
+            $table->id();
+        });
+        file_put_contents($this->root.'/routes/web.php', "<?php\nif (\$verdict->isSpam) {}\n");
+        $config = (string) file_get_contents($this->root.'/config/form-shield.php');
+
+        $output = $this->upgrade(['--dry-run' => true]);
+
+        self::assertSame($config, file_get_contents($this->root.'/config/form-shield.php'));
+        self::assertFileDoesNotExist($this->root.'/config/form-shield.v1.php');
+        self::assertFileDoesNotExist($this->root.'/config/form-shield.v1-overrides.php');
+        self::assertFileDoesNotExist($this->root.'/.env');
+        self::assertSame([], $this->migrations());
+        self::assertStringContainsString('routes/web.php:2', $output);
+        self::assertStringContainsString('form_shield_submissions', $output);
+        self::assertStringContainsString('inquiries', $output);
+        self::assertStringContainsString('dry run', strtolower($output));
+    }
+
+    #[Test]
+    public function migrations_are_written_once(): void
+    {
+        Schema::create('form_shield_submissions', static function (Blueprint $table): void {
+            $table->id();
+        });
+        Schema::create('inquiries', static function (Blueprint $table): void {
+            $table->id();
+        });
+        $this->writeModel('Inquiry');
+        $this->writeModel('Duplicate', table: 'inquiries');
+
+        $this->upgrade();
+        $this->upgrade();
+
+        $names = $this->migrations();
+
+        self::assertCount(2, $names, implode(', ', $names));
+        self::assertCount(1, array_filter($names, static fn (string $n): bool => str_ends_with($n, '_upgrade_form_shield_to_v2.php')));
+        self::assertCount(1, array_filter($names, static fn (string $n): bool => str_ends_with($n, '_add_spam_v2_columns_to_inquiries_table.php')));
+    }
+
+    #[Test]
+    public function no_log_migration_without_the_log_table(): void
+    {
+        $this->upgrade();
+
+        self::assertSame([], $this->migrations());
+    }
+
+    #[Test]
+    public function the_hash_key_is_generated(): void
+    {
+        $this->upgrade();
+
+        self::assertMatchesRegularExpression('/^FORM_SHIELD_HASH_KEY=base64:\S{20,}$/m', (string) file_get_contents($this->root.'/.env'));
+    }
+
+    #[Test]
+    public function an_existing_hash_key_is_kept(): void
+    {
+        file_put_contents($this->root.'/.env', "FORM_SHIELD_HASH_KEY=keepme\n");
+
+        $this->upgrade();
+
+        self::assertSame("FORM_SHIELD_HASH_KEY=keepme\n", file_get_contents($this->root.'/.env'));
+    }
+
+    #[Test]
+    public function code_that_needs_changes_is_reported_with_file_and_line(): void
+    {
+        file_put_contents($this->root.'/app/Listener.php', <<<'PHP'
+<?php
+
+use Itxshakil\FormShield\Events\SubmissionQuarantined;
+use Itxshakil\FormShield\Profile;
+
+class Listener
+{
+    public function handle(SubmissionQuarantined $event): void
+    {
+        logger($event->submission->email());
+    }
+}
+
+FormShield::extend('x', fn ($s, Profile $p) => true, 3);
+PHP);
+        file_put_contents($this->root.'/resources/views/page.blade.php', "<p>\n@if(\$verdict->isSpam)\nx\n@endif\n");
+        file_put_contents($this->root.'/routes/web.php', "<?php\n\$a = \$v->isExpired;\n\$b = \$v->isRateLimited;\n\$c = VerdictStatus::Spam;\n");
+
+        $output = $this->upgrade();
+
+        foreach (['app/Listener.php:10', 'app/Listener.php:14', 'app/Listener.php:4', 'resources/views/page.blade.php:2', 'routes/web.php:2', 'routes/web.php:3', 'routes/web.php:4'] as $location) {
+            self::assertStringContainsString($location, $output);
+        }
+    }
+
+    #[Test]
+    public function it_stops_when_there_is_no_config_to_upgrade(): void
+    {
+        unlink($this->root.'/config/form-shield.php');
+
+        $output = $this->upgrade();
+
+        self::assertStringContainsString('config/form-shield.php', $output);
+        self::assertFileDoesNotExist($this->root.'/config/form-shield.v1.php');
+    }
+
+    private function writeModel(string $name, ?string $table = null): void
+    {
+        $property = $table === null ? '' : "    protected \$table = '{$table}';\n";
+
+        file_put_contents($this->root."/app/Models/{$name}.php", <<<PHP
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Itxshakil\FormShield\Concerns\HasSpamVerdict;
+
+class {$name} extends Model
+{
+    use HasSpamVerdict;
+{$property}}
+PHP);
+    }
+}

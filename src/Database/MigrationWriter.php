@@ -107,6 +107,21 @@ final class MigrationWriter
     }
 
     /**
+     * The migration that upgrades the 1.x built-in log to 2.0. Returns null
+     * when it's already been written. Every step in it checks first, so it is
+     * safe on a table that is partly upgraded.
+     */
+    public function upgradeSubmissionsTable(?string $directory = null): ?string
+    {
+        return $this->write(
+            'upgrade_form_shield_to_v2',
+            __DIR__.'/../../database/migrations/upgrade_form_shield_to_v2.php.stub',
+            [],
+            $directory,
+        );
+    }
+
+    /**
      * @param  array<string, string>  $replacements
      */
     private function write(string $name, string $stub, array $replacements, ?string $directory): ?string

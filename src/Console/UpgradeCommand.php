@@ -1,0 +1,208 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\Console;
+
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Schema;
+use Itxshakil\FormShield\Console\Concerns\InteractsWithSetup;
+use Itxshakil\FormShield\Database\MigrationWriter;
+use Itxshakil\FormShield\Database\SpamColumns;
+use Itxshakil\FormShield\Enums\ColumnsOutcome;
+use Itxshakil\FormShield\Upgrade\CodeScanner;
+use Itxshakil\FormShield\Upgrade\ConfigUpgrader;
+use Throwable;
+use UnexpectedValueException;
+
+/**
+ * php artisan form-shield:upgrade
+ *
+ * Moves a 1.x app to 2.0: the config, the hash key, the migrations, and a
+ * list of the code that still uses 1.x names.
+ */
+final class UpgradeCommand extends Command
+{
+    use InteractsWithSetup;
+
+    protected $signature = 'form-shield:upgrade
+        {--dry-run : Print everything this would do, and write nothing}
+        {--migrate : Run migrations at the end}
+        {--force : Overwrite an existing config/form-shield.v1.php backup}';
+
+    protected $description = 'Upgrade a Form Shield 1.x app: config, migrations, hash key, and a list of code to change';
+
+    public function handle(MigrationWriter $writer, ConfigUpgrader $config, CodeScanner $scanner): int
+    {
+        $dry = (bool) $this->option('dry-run');
+
+        if ($dry) {
+            $this->components->warn('Dry run: nothing will be written.');
+        }
+
+        if (! $this->upgradeConfig($config, $dry)) {
+            return self::FAILURE;
+        }
+
+        $this->ensureHashKey($dry);
+        $wrote = $this->writeMigrations($writer, $scanner, $dry);
+
+        if (! $dry && $this->maybeMigrate($wrote) !== self::SUCCESS) {
+            return self::FAILURE;
+        }
+
+        $this->reportCode($scanner);
+
+        $this->newLine();
+        $this->components->info($dry ? 'Dry run finished.' : 'Upgrade finished. Run `php artisan migrate`, then `php artisan form-shield:doctor`.');
+
+        return self::SUCCESS;
+    }
+
+    private function upgradeConfig(ConfigUpgrader $upgrader, bool $dry): bool
+    {
+        $path = config_path('form-shield.php');
+        $backup = config_path('form-shield.v1.php');
+        $overridesPath = config_path(ConfigUpgrader::OVERRIDES);
+
+        if (! is_file($path)) {
+            $this->components->error('There is no config/form-shield.php to upgrade. Publish it first with `php artisan form-shield:install`.');
+
+            return false;
+        }
+
+        $source = (string) file_get_contents($path);
+
+        if (ConfigUpgrader::isUpgraded($source)) {
+            $this->components->warn('config/form-shield.php is already upgraded, skipped.');
+
+            return true;
+        }
+
+        if (is_file($backup) && ! $this->option('force')) {
+            $this->components->error('config/form-shield.v1.php already exists. Use --force to overwrite that backup.');
+
+            return false;
+        }
+
+        try {
+            $v1 = $this->evaluate($path);
+            $defaults = $this->evaluate(__DIR__.'/../../config/form-shield.php');
+            $overrides = $upgrader->overrides($v1, $source, $defaults, time());
+            $overridesSource = $upgrader->renderOverrides($overrides, $source);
+            $configSource = $upgrader->renderConfig((string) file_get_contents(__DIR__.'/../../config/form-shield.php'));
+        } catch (Throwable $e) {
+            $this->components->error('Could not read config/form-shield.php: '.$e->getMessage());
+
+            return false;
+        }
+
+        foreach ($upgrader->warnings() as $warning) {
+            $this->components->warn($warning);
+        }
+
+        if ($dry) {
+            $this->components->info('Would back up config/form-shield.php to config/form-shield.v1.php.');
+            $this->components->info('Would write the 2.0 config/form-shield.php and config/'.ConfigUpgrader::OVERRIDES.':');
+            $this->line($overridesSource);
+
+            return true;
+        }
+
+        if (file_put_contents($backup, $source) === false
+            || file_put_contents($overridesPath, $overridesSource) === false
+            || file_put_contents($path, $configSource) === false) {
+            $this->components->error('Could not write the config files. Check the permissions on config/.');
+
+            return false;
+        }
+
+        $this->components->info('Backed up the 1.x config to [config/form-shield.v1.php].');
+        $this->components->info('Wrote the 2.0 config with your 1.x settings in [config/'.ConfigUpgrader::OVERRIDES.'].');
+        $this->line('  Profiles keep their 1.x keys, which still work.');
+
+        return true;
+    }
+
+    /** @return array<array-key, mixed> */
+    private function evaluate(string $path): array
+    {
+        $value = (static fn (): mixed => require $path)();
+
+        if (! is_array($value)) {
+            throw new UnexpectedValueException($path.' does not return an array.');
+        }
+
+        return $value;
+    }
+
+    private function writeMigrations(MigrationWriter $writer, CodeScanner $scanner, bool $dry): bool
+    {
+        $wrote = false;
+
+        if (Schema::hasTable(MigrationWriter::SUBMISSIONS_TABLE)) {
+            if ($dry) {
+                $this->components->info('Would write the upgrade migration for [form_shield_submissions].');
+            } elseif (($path = $writer->upgradeSubmissionsTable()) === null) {
+                $this->components->warn('The form_shield_submissions upgrade migration is already in database/migrations.');
+            } else {
+                $wrote = true;
+                $this->components->info(sprintf('Created migration [%s].', $this->relativePath($path)));
+            }
+        }
+
+        $written = [];
+
+        foreach ($scanner->modelTables(app_path()) as $model => $table) {
+            if (isset($written[$table])) {
+                continue;
+            }
+
+            $written[$table] = true;
+
+            if (! Schema::hasTable($table)) {
+                $this->components->warn(sprintf('[%s] uses HasSpamVerdict, but table [%s] does not exist, so no migration was written.', $model, $table));
+
+                continue;
+            }
+
+            if ($dry) {
+                $this->components->info(sprintf('Would write the 2.0 columns migration for [%s] (%s).', $table, $model));
+
+                continue;
+            }
+
+            $result = $writer->upgradeSpamColumns($table);
+
+            $wrote = $wrote || $result->outcome === ColumnsOutcome::Written;
+
+            match ($result->outcome) {
+                ColumnsOutcome::Written => $this->components->info(sprintf('Created migration [%s] (%s).', $this->relativePath((string) $result->path), $model)),
+                ColumnsOutcome::AlreadyWritten => $this->components->warn(sprintf('The 2.0 columns migration for [%s] is already in database/migrations.', $table)),
+                ColumnsOutcome::AlreadyHasColumns => $this->components->info(sprintf('[%s] already has the %d 2.0 columns.', $table, count(SpamColumns::V2_COLUMNS))),
+                ColumnsOutcome::InvalidName => $this->components->error(sprintf('[%s] is not a valid table name.', $table)),
+            };
+        }
+
+        return $wrote;
+    }
+
+    private function reportCode(CodeScanner $scanner): void
+    {
+        $found = $scanner->scan(base_path().'/', [app_path(), base_path('routes'), resource_path('views')]);
+
+        $this->newLine();
+
+        if ($found === []) {
+            $this->components->info('No 1.x code found that needs changing.');
+
+            return;
+        }
+
+        $this->components->warn(sprintf('%d place(s) in your code use 1.x names (or run `vendor/bin/rector` with FormShieldSetList::V2):', count($found)));
+
+        foreach ($found as $item) {
+            $this->line(sprintf('  <comment>%s:%d</comment>  %s', $item['file'], $item['line'], $item['hint']));
+        }
+    }
+}

@@ -98,35 +98,6 @@ final class InstallCommand extends Command
         $this->components->info(sprintf('%s config [config/form-shield.php].', $exists ? 'Overwrote' : 'Published'));
     }
 
-    /**
-     * Write FORM_SHIELD_HASH_KEY into .env the way `key:generate` writes
-     * APP_KEY, and only when it is missing or empty: replacing a key would
-     * orphan every stored hash.
-     */
-    private function ensureHashKey(): void
-    {
-        $path = $this->laravel->environmentFilePath();
-        $env = is_file($path) ? (string) file_get_contents($path) : '';
-
-        if (preg_match('/^FORM_SHIELD_HASH_KEY=\s*\S/m', $env) === 1) {
-            return;
-        }
-
-        $line = 'FORM_SHIELD_HASH_KEY=base64:'.base64_encode(random_bytes(32));
-
-        $env = preg_match('/^FORM_SHIELD_HASH_KEY=\s*$/m', $env) === 1
-            ? (string) preg_replace('/^FORM_SHIELD_HASH_KEY=\s*$/m', $line, $env, 1)
-            : $env.($env === '' || str_ends_with($env, "\n") ? '' : "\n").$line."\n";
-
-        if (file_put_contents($path, $env) === false) {
-            $this->components->warn('Could not write FORM_SHIELD_HASH_KEY to .env. Add it yourself: '.$line);
-
-            return;
-        }
-
-        $this->components->info('Generated FORM_SHIELD_HASH_KEY in .env.');
-    }
-
     /** @return array{0: string|null, 1: bool} */
     private function resolveStorage(): array
     {

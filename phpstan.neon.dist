@@ -5,6 +5,7 @@ parameters:
     level: max
     paths:
         - src
+        - rector
         - tests/Fixtures
         - tests/TestCase.php
     tmpDir: build/phpstan
