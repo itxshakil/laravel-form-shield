@@ -47,13 +47,16 @@ final class SolvedChallenges
     public function consume(string $policy, string $inputHash, ?string $sessionId): bool
     {
         $key = $this->key($policy, $inputHash, $sessionId);
+        $parkedId = $this->store()->get($key);
 
-        if (! is_string($this->store()->get($key))) {
+        if (! is_string($parkedId)) {
             return false;
         }
 
-        // add() is atomic in every shared store: of two racing requests, one wins.
-        if (! $this->store()->add($key.':spent', 1, $this->ttl())) {
+        // add() is atomic in every shared store: of two racing requests, one
+        // wins. Spent per pass, so a later challenge for the same input, once
+        // solved, earns a pass of its own.
+        if (! $this->store()->add($key.':spent:'.hash('sha256', $parkedId), 1, $this->ttl())) {
             return false;
         }
 

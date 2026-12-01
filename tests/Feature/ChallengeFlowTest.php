@@ -546,6 +546,57 @@ final class ChallengeFlowTest extends TestCase
     }
 
     #[Test]
+    public function the_same_input_can_be_challenged_and_solved_twice_in_a_row(): void
+    {
+        // Without `duplicate`, the same message scores the same each time.
+        FormShield::policy('contact')->withoutSignal('duplicate');
+        $component = new class
+        {
+            use WithFormShield;
+
+            public string $name = 'Jane';
+
+            public string $message = 'Please send a quote for the hosting plan for my shop.';
+
+            /** @var list<array{0: string, 1: array<string, mixed>}> */
+            public array $dispatched = [];
+
+            public function all(): array
+            {
+                return ['name' => $this->name, 'message' => $this->message];
+            }
+
+            protected function formShieldProfile(): string
+            {
+                return 'contact';
+            }
+
+            public function save(): Verdict
+            {
+                return $this->inspectFormShield();
+            }
+
+            public function dispatch(string $event, mixed ...$params): void
+            {
+                $this->dispatched[] = [$event, $params];
+            }
+        };
+        $component->formShield = FormShield::fields('contact');
+        $this->travel(20)->seconds();
+        $livewire = fn () => $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0', 'HTTP_X_LIVEWIRE' => 'true']));
+
+        foreach ([1, 2] as $round) {
+            $livewire();
+            self::assertSame(Action::Challenge, $component->save()->action, "round {$round} is challenged");
+            $params = end($component->dispatched)[1];
+            $this->postJson($params['url'], ['solution' => $this->solveFormShieldChallenge($params['payload'])])->assertOk();
+
+            $livewire();
+            self::assertTrue($component->save()->passes(), "round {$round} passes once solved");
+        }
+    }
+
+    #[Test]
     public function a_solved_livewire_pass_does_not_carry_to_another_component_in_the_batch(): void
     {
         $make = fn (string $message): object => new class($message)
