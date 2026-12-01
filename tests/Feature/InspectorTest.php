@@ -394,12 +394,13 @@ final class InspectorTest extends TestCase
     #[Test]
     public function events_can_be_disabled(): void
     {
-        Event::fake();
+        Event::fake([SubmissionInspected::class, SubmissionQuarantined::class]);
         config()->set('form-shield.events', false);
 
         $this->inspect($this->humanPayload(['form_reference' => 'x', '_fs_js' => '']));
 
-        Event::assertNothingDispatched();
+        Event::assertNotDispatched(SubmissionInspected::class);
+        Event::assertNotDispatched(SubmissionQuarantined::class);
     }
 
     /** @return array<string, mixed> */
@@ -417,6 +418,72 @@ final class InspectorTest extends TestCase
 
         self::assertTrue($verdict->passes());
         self::assertSame([], $verdict->signals);
+    }
+
+    #[Test]
+    public function busy_network_fires_from_the_sixth_attempt_by_a_network(): void
+    {
+        for ($i = 1; $i <= 5; $i++) {
+            $verdict = $this->inspect($this->humanPayload(['message' => "Quote request number {$i} for hosting."]), ip: '198.51.100.'.$i);
+            self::assertArrayNotHasKey('busy_network', $verdict->signals, "Attempt {$i} is within busy_network_after.");
+        }
+
+        $verdict = $this->inspect($this->humanPayload(['message' => 'Quote request number 6 for hosting.']), ip: '198.51.100.6');
+
+        self::assertSame(['busy_network' => 2], $verdict->signals);
+        self::assertTrue($verdict->passes(), 'On its own it leaves a submission clean.');
+
+        self::assertSame([], $this->inspect($this->humanPayload(['message' => 'From elsewhere.']), ip: '203.0.113.9')->signals);
+    }
+
+    #[Test]
+    public function hard_flagged_attempts_count_towards_busy_network(): void
+    {
+        for ($i = 1; $i <= 5; $i++) {
+            self::assertSame('too_fast', $this->inspect($this->humanPayload([], secondsAgo: 1), ip: '198.51.100.'.$i)->reason);
+        }
+
+        self::assertArrayHasKey('busy_network', $this->inspect($this->humanPayload(), ip: '198.51.100.99')->signals);
+    }
+
+    #[Test]
+    public function busy_network_after_can_be_tuned_per_profile(): void
+    {
+        config()->set('form-shield.profiles.strict', ['busy_network_after' => 1]);
+
+        $this->inspect($this->humanPayload(['message' => 'First message about hosting.']), 'strict', ip: '198.51.100.1');
+
+        self::assertArrayHasKey('busy_network', $this->inspect($this->humanPayload(), 'strict', ip: '198.51.100.2')->signals);
+    }
+
+    #[Test]
+    public function a_bot_network_rotating_addresses_without_script_is_quarantined(): void
+    {
+        // The flood from issue #7: one /24, six addresses, `Test` / `Test`
+        // from a new gmail address each time, no script marker, slow enough
+        // to pass min_seconds. gmail has MX records, so `no_mx` stays quiet.
+        config()->set('form-shield.email_dns_check', false);
+
+        $verdicts = [];
+
+        for ($i = 1; $i <= 12; $i++) {
+            $verdicts[] = $this->inspect($this->humanPayload([
+                'name' => 'Test',
+                'message' => 'Test',
+                'email' => "rotating{$i}@gmail.com",
+                '_fs_js' => '',
+            ]), ip: '198.51.100.'.(($i % 6) + 1));
+        }
+
+        foreach (array_slice($verdicts, 0, 5) as $verdict) {
+            self::assertSame(['no_js' => 2], $verdict->signals);
+            self::assertTrue($verdict->passes());
+        }
+
+        foreach (array_slice($verdicts, 5) as $verdict) {
+            self::assertSame(['no_js' => 2, 'busy_network' => 2], $verdict->signals);
+            self::assertTrue($verdict->isSpam);
+        }
     }
 
     #[Test]

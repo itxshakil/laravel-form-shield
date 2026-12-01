@@ -6,6 +6,7 @@ namespace Itxshakil\FormShield\Enums;
 
 use Itxshakil\FormShield\Contracts\Signal;
 use Itxshakil\FormShield\Signals\BlockedPhrase;
+use Itxshakil\FormShield\Signals\BusyNetwork;
 use Itxshakil\FormShield\Signals\DisposableEmail;
 use Itxshakil\FormShield\Signals\DuplicatePayload;
 use Itxshakil\FormShield\Signals\ExcessiveLinks;
@@ -38,6 +39,7 @@ enum BuiltInSignal: string
     case ExcessiveLinks = 'excessive_links';
     case LinkMarkup = 'link_markup';
     case BlockedPhrase = 'blocked_phrase';
+    case BusyNetwork = 'busy_network';
 
     /** @return class-string<Signal> */
     public function signalClass(): string
@@ -55,6 +57,7 @@ enum BuiltInSignal: string
             self::ExcessiveLinks => ExcessiveLinks::class,
             self::LinkMarkup => LinkMarkup::class,
             self::BlockedPhrase => BlockedPhrase::class,
+            self::BusyNetwork => BusyNetwork::class,
         };
     }
 }

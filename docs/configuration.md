@@ -24,7 +24,8 @@ Every key is documented inline in `config/form-shield.php`. The important ones:
 | `disposable_domains` / `disposable_domains_file` | small built-in list | Domains that fire `disposable_email`. |
 | `exemption` | `App\Models\User`, `email` | The known-sender exemption. |
 | `content` | 2 links, a few phrases | Settings for the `NoSpamContent` rule. |
-| `rate_limits` | off | Per-IP caps and an allowlist. See [rate limits](rate-limits.md). |
+| `busy_network_after` | `5` | Attempts per network per day after which `busy_network` fires. |
+| `rate_limits` | off | Per-IP and per-network caps, network prefixes and an allowlist. See [rate limits](rate-limits.md). |
 | `middleware` | reject 429, pass expired | What the middleware rejects. |
 | `events` | `true` | Whether the package dispatches its events. |
 | `route` | disabled | The JSON fields endpoint. |

@@ -101,6 +101,11 @@ See [Content signals](docs/signals.md#content-signals).
   With `allowed_fields` set, each of those posts fires `unexpected_fields` (+2) in that window.
 - Move `<x-form-shield />` to the end of each form, just before the submit button.
 
+**Upgrading to 1.2.** Every attempt now also counts against the sender's network (/24 or /64), and the new soft signal `busy_network` (weight 2) fires after `busy_network_after` (5) attempts a day from one network.
+- A published config has no `busy_network` weight, so the signal scores 0 until you add `'busy_network' => 2` to `weights`.
+- Check your [trusted proxies](docs/rate-limits.md#behind-a-proxy) first: if every visitor shares the proxy's IP, every visitor counts against one network.
+- A test that inspects more than five times from one network (127.0.0.1 in HTTP tests) will see the signal. Vary the IP, or leave `busy_network` out of that profile's `signals`.
+
 Add `--no-index` if you build the `is_spam` index yourself, for example concurrently.
 
 Then add the trait to the model:

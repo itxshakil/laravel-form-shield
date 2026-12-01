@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Attempts are counted per network as well as per IP (`rate_limits.network_prefix`, /24 and /64 by default), because bot networks rotate through addresses in one /24 to stay under per-IP caps.
+- `rate_limits.per_network_per_day`: an optional per-profile cap on that count. Off by default.
+- `busy_network` soft signal (weight 2): fires once the sender's network passes `busy_network_after` (default 5) attempts on the profile today, hard-flagged ones included. On its own it can't quarantine; with `no_js` it does.
+
+### Upgrading
+- A published config has no `busy_network` weight, so the signal scores 0 until you add it.
+- Misconfigured trusted proxies now matter even with every cap off: every visitor would count against one network.
+
 ### Fixed
 - Browser and password-manager autofill could fill the honeypot, so a real person was quarantined silently.
   A filled honeypot is now hard only when the shield script didn't run.

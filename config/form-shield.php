@@ -88,6 +88,7 @@ return [
         'excessive_links' => 2,
         'link_markup' => 3,
         'blocked_phrase' => 3,
+        'busy_network' => 2,
     ],
 
     /*
@@ -128,6 +129,11 @@ return [
 
     // How long a repeated email+message pair counts as a duplicate.
     'duplicate_window_seconds' => 3600,
+
+    // `busy_network` fires once the sender's network (see
+    // rate_limits.network_prefix) has made more than this many attempts on
+    // the profile today, hard-flagged ones included.
+    'busy_network_after' => 5,
 
     // Cache store for duplicate tracking and MX results. Null = default store.
     'cache_store' => null,
@@ -205,16 +211,23 @@ return [
     | Rate Limits
     |--------------------------------------------------------------------------
     |
-    | per_ip_per_day applies per profile. global_per_ip_per_hour counts across
-    | every profile. A request over either cap gets a `rate_limited` verdict.
-    | The middleware answers it with a 429 when reject_rate_limited is true.
-    | Allowlisted IPs and CIDR ranges skip both caps.
+    | per_ip_per_day and per_network_per_day apply per profile.
+    | global_per_ip_per_hour counts across every profile. A request over any
+    | cap gets a `rate_limited` verdict. The middleware answers it with a 429
+    | when reject_rate_limited is true. Allowlisted IPs and CIDR ranges skip
+    | every cap.
+    |
+    | Attempts per network are counted even with no cap set, for the
+    | `busy_network` signal: bots rotating through addresses in one /24 stay
+    | under per-IP caps. Mind carrier NAT and offices before capping it.
     |
     */
 
     'rate_limits' => [
         'per_ip_per_day' => null,
         'global_per_ip_per_hour' => null,
+        'per_network_per_day' => null,
+        'network_prefix' => ['ipv4' => 24, 'ipv6' => 64],
         'allowlist' => array_values(array_filter(array_map(
             trim(...),
             explode(',', (string) env('FORM_SHIELD_IP_ALLOWLIST', '')),
@@ -308,6 +321,7 @@ return [
     | Per-form overrides. Any top-level key above that shapes a verdict can be
     | overridden: threshold, weights (merged), inputs (merged), min_seconds,
     | max_age_seconds, requires_token, allowed_fields, allowed_scripts,
+    | busy_network_after,
     | exemption (merged), content (merged), rate_limits (merged) and `signals` (a list of the soft signals to run;
     | omit to run all of them).
     |
