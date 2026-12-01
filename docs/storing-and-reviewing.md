@@ -50,12 +50,22 @@ The drop takes the same flag instead of asking the database, so the two calls st
 | Column | Type |
 |---|---|
 | `is_spam` | boolean, indexed (unless you pass `false`), default false |
-| `spam_reason` | string(64), nullable |
-| `spam_score` | unsigned small int, default 0 |
+| `spam_reason` | string(128), nullable |
+| `spam_score` | small int (signed), default 0 |
 | `spam_signals` | json, nullable |
 | `spam_source` | string(16), default `detector` |
 | `reviewed_at` | timestamp, nullable |
 | `reviewed_by` | string, nullable |
+| `spam_action` | string(16), default `allow`: the verdict's `Action` |
+| `spam_actor` | string(128), nullable: `human`, `unknown` or `agent:<name>` |
+| `spam_profile` | string(64), indexed, default `default`: the policy that judged it |
+| `spam_campaign` | string(32), nullable, indexed |
+| `spam_held` | json, nullable: work held until a reviewer releases the row, see [held actions](held-actions.md) |
+
+The 2.0 columns are written only when the table has them, so a table you have not upgraded keeps working.
+To add them to a table that has the 1.x columns, run `php artisan form-shield:columns inquiries --upgrade`, or `php artisan form-shield:upgrade` for every table at once.
+
+A row you read back can be turned into the verdict it came from with `Verdict::fromRecord($row)`.
 
 ### The model
 
@@ -90,6 +100,7 @@ $inquiry->isMissedSpam();         // reviewed spam, detector passed it
 Don't spread `$verdict->toAttributes()` into `create()`. If the model has a `$fillable` list (most do), Laravel silently drops the spam columns, and the row is saved as "not spam". Under `Model::shouldBeStrict()` you get an exception instead. `createWithVerdict()` and `applyVerdict()` force-fill only the verdict columns; your own `$data` still goes through `$fillable`.
 
 `markAsSpam()` and `markAsHam()` never touch `spam_reason`, `spam_score` or `spam_signals`, and they dispatch `SubmissionReviewed`.
+`markAsHam()` also runs the [held actions](held-actions.md) of the row, and `markAsSpam()` discards them.
 
 ## Option 2: the built-in log
 
@@ -98,7 +109,14 @@ php artisan form-shield:install --log --migrate
 # or: php artisan vendor:publish --tag=form-shield-migrations && php artisan migrate
 ```
 
-This creates `form_shield_submissions`, with columns for: profile, email, payload (encrypted), ip, user agent, an optional polymorphic `subject`, and the spam columns.
+This creates `form_shield_submissions`, with columns for: profile, payload (encrypted), user agent, an optional polymorphic `subject`, three keyed hashes (`ip_hash`, `network_hash` and `email_hash`), and the spam columns.
+
+The log stores hashes, not the raw IP address and email.
+They are enough to group submissions by sender and to see which network a flood came from, and the log holds no address that a breach could leak.
+The hashes are keyed with `FORM_SHIELD_HASH_KEY`, which the installer generates.
+Keep that key apart from `APP_KEY`, so rotating the app key does not change every stored hash.
+To store the raw `ip` and `email` as well, set `store.raw_identifiers` to `true`.
+Upgrading a 1.x log adds the hash columns and leaves the raw values it already has.
 
 If you created the table before 1.3, widen its payload column.
 It was `TEXT`, which MySQL caps at 64KB, and one long non-ASCII message, once encrypted, could exceed that and fail to save:
@@ -124,7 +142,9 @@ What gets stored:
 
 - **The payload**, minus `_token`, `_method`, the shield fields and every key in `store.redact` (passwords and card fields by default), at any depth, so `user[password]` is dropped too. Uploaded files become a `[Illuminate\Http\UploadedFile]` placeholder, and long strings are capped at 10,000 characters.
 - **Encrypted at rest** with your app key (`store.encrypt_payload`). Rotating `APP_KEY` makes old payloads unreadable; the verdict columns are unaffected.
-- **Not stored:** rate-limited and expired submissions. Logging floods would let a bot fill your table.
+- **Hashed:** the sender's IP, network and email, as above.
+- **Not stored:** rate-limited and expired submissions, and submissions from a banned sender.
+  Logging floods would let a bot fill your table.
 
 `ShieldSubmission` uses `HasSpamVerdict`, so everything below (scopes, `markAsHam()`, `markAsSpam()`, events) works the same.
 

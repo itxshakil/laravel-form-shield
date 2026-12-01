@@ -28,12 +28,20 @@ No CAPTCHA means no puzzle, no audio challenge, and no time pressure for anyone.
 
 ## Privacy
 
-- **No third parties.** Nothing is sent outside your app. There's no external script, cookie or fingerprinting.
+- **No third parties by default.** Nothing is sent outside your app.
+  There's no external script, cookie or fingerprinting.
+  The exception is a challenge driver you choose: with Turnstile, hCaptcha or Friendly Captcha, a visitor in the grey zone loads that provider's script, and your server sends the provider the solution and the visitor's IP to verify it.
+  The default `pow` driver sends nothing anywhere.
 - **The timing token** contains only a timestamp, the profile name and a random nonce, signed with a key derived from your app key.
 - **The MX check** sends a DNS query for the email's domain (not the address) to your resolver. Turn it off with `FORM_SHIELD_DNS_CHECK=false` if that matters to you.
 - **Rate limits** store a counter keyed by IP in your cache, expiring within a day.
 - **Duplicate detection** stores a hash of email + message in your cache for `duplicate_window_seconds`, not the content itself.
-- **Stored verdicts** hold signal names and weights, no extra personal data.
+- **Stored verdicts** hold signal names, weights and evidence, no extra personal data.
+  The built-in log keeps keyed hashes of the IP address, network and email by default, not the raw values.
+  Set `store.raw_identifiers` to keep them.
+- **Bans** keep a counter keyed by a hash of the IP address in your cache, for as long as the ban and its memory last (30 days by default).
+- **A parked submission** (a challenge in progress) is encrypted with your app key in the cache for `challenge.park_seconds`, and is deleted when it is replayed.
+- **Events** carry a redacted snapshot of the input and a hash of the IP, never the raw address.
 
 Under GDPR-style rules, spam filtering is generally covered by legitimate interest. Mention it in your privacy notice next to the form's own processing. This isn't legal advice.
 

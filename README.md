@@ -14,6 +14,8 @@ Form Shield is the layer after the honeypot:
 
 - **It scores, it doesn't guess.** Hard signals (honeypot, forged token, too fast) flag on their own. Soft signals (no JavaScript, duplicate message, disposable or dead email domain, link in the name field, gibberish...) add up to a threshold, and no single soft signal can quarantine anyone.
 - **It quarantines.** A flagged submission gets the normal success page, but no email goes out and no side effects run. You keep the row. Bots learn nothing, and a false positive is one click to recover.
+- **It challenges only the grey zone.** If you set a challenge band, a submission that scores between "fine" and "spam" gets a short proof-of-work or CAPTCHA, and is replayed once it is solved.
+  Nobody types anything twice.
 - **It learns from your labels.** Every verdict is stored, spam or not. When someone marks a submission as spam or ham, `php artisan form-shield:report` shows each signal's precision, so you tune weights from data instead of hunches.
 
 Example report output:
@@ -50,6 +52,8 @@ The installer publishes the config, then asks where verdicts should be stored:
 - **in Form Shield's own `form_shield_submissions` table**, for forms that don't store their posts anywhere (say, a contact form that only sends an email).
 
 For scripts and CI: `php artisan form-shield:install --table=inquiries --migrate` or `--log --migrate`.
+
+Upgrading from 1.x? Run `composer require itxshakil/laravel-form-shield:^2.0`, `php artisan form-shield:upgrade` and `php artisan migrate`, then read [UPGRADING.md](UPGRADING.md).
 
 Then check the setup, locally and in your deploy script:
 
@@ -114,6 +118,7 @@ Give each form a profile name, so it can get its own rules later. Add it to `con
 ```
 
 ```php
+use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Facades\FormShield;
 
 public function store(Request $request)
@@ -126,13 +131,13 @@ public function store(Request $request)
 
     $verdict = FormShield::inspect($request, 'contact');   // after validation
 
-    if ($verdict->isExpired) {
+    if ($verdict->action === Action::Expired) {
         return back()->withInput()->withErrors(['message' => __('form-shield::messages.expired')]);
     }
 
     $inquiry = Inquiry::createWithVerdict($data, $verdict);
 
-    if ($verdict->passes()) {   // not spam, and not rate limited
+    if ($verdict->passes()) {   // allowed: not spam, not challenged, not rate limited
         Mail::to('team@your-company.com')->queue(new NewInquiry($inquiry));
     }
 
@@ -153,17 +158,20 @@ if ($verdict->passes()) {
 }
 ```
 
-**Prefer `match`?** Every verdict has a `status` enum:
+**Prefer `match`?** Every verdict has an `action`:
 
 ```php
-use Itxshakil\FormShield\Enums\VerdictStatus;
+use Itxshakil\FormShield\Enums\Action;
 
-return match ($verdict->status) {
-    VerdictStatus::Clean, VerdictStatus::Spam => to_route('contact.thanks'),
-    VerdictStatus::Expired => back()->withInput()->withErrors(['message' => __('form-shield::messages.expired')]),
-    VerdictStatus::RateLimited => abort(429),
+return match ($verdict->action) {
+    Action::Allow, Action::Quarantine, Action::Ban, Action::Challenge => to_route('contact.thanks'),
+    Action::Expired => back()->withInput()->withErrors(['message' => __('form-shield::messages.expired')]),
+    Action::RateLimited => abort(429),
 };
 ```
+
+It also carries the `actor` (`human`, `agent:<name>` or `unknown`) and every `findings` entry that fired.
+See [how it works](docs/how-it-works.md#reading-a-verdict).
 
 **4. Label some submissions, then read the report.**
 
@@ -206,7 +214,8 @@ Route::post('/contact', ContactController::class)->middleware('form-shield:conta
 $verdict = $request->spamVerdict();
 ```
 
-The middleware applies the rate caps up front (a `429`) and, if you turn it on, rejects expired forms (a `422`). It never rejects spam, because quarantine is your controller's job. The inspection itself runs on the first `spamVerdict()` call, so call it **after validation**. A visitor who fixes a typo and resubmits shouldn't be scored as a duplicate of their own first attempt. The same applies when you call `FormShield::inspect()` yourself.
+The middleware applies the rate caps up front (a `429`) and, if you turn it on, rejects expired forms (a `422`). It never rejects spam, because quarantine is your controller's job.
+If a policy has a [challenge band](docs/challenges.md), it also swaps the challenge in for your response, so act only when `$verdict->passes()`. The inspection itself runs on the first `spamVerdict()` call, so call it **after validation**. A visitor who fixes a typo and resubmits shouldn't be scored as a duplicate of their own first attempt. The same applies when you call `FormShield::inspect()` yourself.
 
 ## Livewire
 
@@ -280,24 +289,28 @@ class ContactTest extends TestCase
 
 - [How it works](docs/how-it-works.md): hard vs soft signals, the exemption, and why quarantine
 - [Configuration](docs/configuration.md)
-- [Profiles](docs/profiles.md): different rules per form
+- [Policies](docs/policies.md): different rules per form, in config or in code
 - [Signals reference](docs/signals.md)
 - [Custom signals](docs/custom-signals.md)
 - [Storing verdicts and reviewing](docs/storing-and-reviewing.md)
 - [Tuning with the report](docs/tuning.md)
 - [Livewire](docs/livewire.md)
 - [JSON, SPA, Inertia and iframe forms](docs/json-and-spa.md)
-- [Rate limits](docs/rate-limits.md)
+- [Rate limits and bans](docs/rate-limits.md)
+- [Challenges](docs/challenges.md): proof of work, Turnstile, hCaptcha and Friendly Captcha for the grey zone
+- [Held actions](docs/held-actions.md): side effects that wait for a reviewer
+- [Report-only mode](docs/report-only.md): see what a rule would do before it does it
 - [Events](docs/events.md)
 - [Testing your app](docs/testing.md)
 - [Accessibility and privacy](docs/accessibility-and-privacy.md)
 - [FAQ](docs/faq.md)
+- [Upgrading from 1.x](UPGRADING.md)
 
 ## How it compares
 
 | | Honeypot packages | CAPTCHA (reCAPTCHA, hCaptcha, Turnstile) | Form Shield |
 |---|---|---|---|
-| Friction for real people | none | a challenge, sometimes | none |
+| Friction for real people | none | a challenge, sometimes | none, and a challenge only in the grey zone if you set a band |
 | Third-party script / privacy review | no | yes | no |
 | Catches bots that skip the honeypot | rarely | usually | often, via scoring |
 | What happens on a false positive | lead lost | lead lost | quarantined, recoverable |
@@ -310,6 +323,11 @@ Form Shield isn't a CAPTCHA replacement for high-value targets like login or sig
 Form Shield is extracted from the contact and booking forms of a production hosting platform, where it replaced a CAPTCHA proposal. The design decisions are written up in [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Upgrading
+
+### 2.0
+
+Three commands do most of it: `composer require itxshakil/laravel-form-shield:^2.0`, `php artisan form-shield:upgrade`, `php artisan migrate`.
+[UPGRADING.md](UPGRADING.md) lists every breaking change with before and after code: tokens bound to the profile, the action-based verdict, the `signals` config block, event snapshots, the new storage columns and hashed identifiers, and the fields endpoint shape.
 
 ### 1.3
 

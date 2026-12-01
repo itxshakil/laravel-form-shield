@@ -10,6 +10,17 @@ A hard signal decides the verdict on its own (`$verdict->reason` holds its name)
 | `no_token` | The timestamp token is missing, isn't a string, or doesn't verify against your app key, or was minted for another profile. |
 | `too_fast` | Less than `min_seconds` passed between rendering and submitting. |
 
+Other findings you may see on a verdict, which are not signals you tune:
+
+| Name | Meaning |
+|---|---|
+| `banned` | The sender is banned. Hard, and nothing else is inspected. See [bans](rate-limits.md#bans). |
+| `known_sender` | The known-sender exemption applied. Weight 0. |
+| `signal_failed` | A signal threw. Weight 0, and the request went on. |
+| `would_challenge`, `would_ban`, `would_rate_limit` | What a [report-only](report-only.md) rule would have done. Weight 0. |
+
+A signal in `report` mode records its finding without letting it count, so you can watch a new one on real traffic before you enforce it.
+
 `expired` (older than `max_age_seconds`) is a verdict state, not a hard signal. See [how it works](how-it-works.md#why-expired-isnt-spam).
 
 ## Soft signals

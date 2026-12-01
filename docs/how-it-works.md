@@ -4,7 +4,9 @@
 
 Every inspection runs the same steps, in this order:
 
-1. **Rate caps.** If the sender's IP is over a cap, the verdict is `rate_limited` and nothing else runs. See [rate limits](rate-limits.md).
+1. **Bans and rate caps.** A banned sender gets the `ban` action and nothing else runs.
+   If the sender is over a cap, the verdict is `rate_limited` and nothing else runs.
+   See [rate limits](rate-limits.md).
 2. **Hard signals.** Each one decides the verdict on its own:
    - `honeypot`: the hidden field was filled and the shield script didn't run.
      When the script did run, browser or password-manager autofill is the likelier cause, so the fill scores as the soft signal `honeypot_with_js` in step 4 instead.
@@ -14,7 +16,11 @@ Every inspection runs the same steps, in this order:
    - any [custom hard signals](custom-signals.md).
 3. **Known-sender exemption.** If the email belongs to an existing user, soft scoring is skipped.
 4. **Soft signals.** Each one that fires adds its weight to the score. Deferred signals (the MX lookup) run last, and only while the score is still under the threshold.
-5. **Threshold.** If the score reaches `threshold` (default 4), the verdict is spam with reason `score`.
+5. **Bands.** If the score reaches `threshold` (default 4), the verdict is `quarantine` with reason `score`.
+   A policy with a challenge band answers a score below that, but at or above `challenge_above`, with a `challenge` instead.
+   See [challenges](challenges.md).
+
+Every step records its findings, so the verdict carries everything that fired, not only what decided it.
 
 ## Why the exemption comes after the hard signals
 
@@ -41,6 +47,8 @@ Three things follow:
 Content rules ([`NoSpamContent`](signals.md#content-rules)) are the exception. Too many links or a blocked phrase is something a real person can fix, so those return a visible validation error.
 
 ## Challenges in the grey zone
+
+This is the short version. [Challenges](challenges.md) covers the drivers, the settings and testing.
 
 A policy with a challenge band (`FormShield::policy('contact')->challengeAbove(3)->quarantineAbove(6)`) answers a submission that scores inside the band with a challenge instead of a quarantine.
 The package parks the submission, encrypted in the cache for `challenge.park_seconds` (600 by default), and answers it:
@@ -75,7 +83,7 @@ After the challenge, a visitor with an upload is asked to submit the form again,
 
 ## Why "expired" isn't spam
 
-Forms sit open in background tabs for hours, and embedded booking forms can sit open for days. A form past `max_age_seconds` is far more likely to be a real person than a bot, so it gets its own verdict state (`$verdict->isExpired`). Ask the visitor to resubmit; don't drop the message.
+Forms sit open in background tabs for hours, and embedded booking forms can sit open for days. A form past `max_age_seconds` is far more likely to be a real person than a bot, so it gets its own verdict action (`Action::Expired`). Ask the visitor to resubmit; don't drop the message.
 
 ## What the token protects
 
@@ -85,17 +93,32 @@ The timestamp field holds a signed token, `v2.<issued_at>.<profile>.<nonce>.<mac
 
 | Property | Type | Meaning |
 |---|---|---|
-| `status` | `Enums\VerdictStatus` | `Clean`, `Spam`, `Expired` or `RateLimited` |
-| `isSpam`, `isExpired`, `isRateLimited` | `bool` | shortcuts for the status |
-| `passes()` | `bool` | clean: process as usual |
-| `reason` | `?string` | why it was decided: a `Enums\Reason` value (`honeypot`, `no_token`, `too_fast`, `score`, `expired`, `rate_limited`), or the name of a custom hard signal |
-| `knownReason()` | `?Enums\Reason` | the built-in reason as an enum, or null |
-| `hasReason(Reason::Honeypot)` | `bool` | compare without string literals |
-| `score`, `signals` | `int`, `array<string, int>` | the soft signals that fired, and their total |
-| `profile` | `string` | which profile judged it |
+| `action` | `Enums\Action` | `Allow`, `Challenge`, `Quarantine`, `Ban`, `RateLimited` or `Expired` |
+| `passes()` | `bool` | the action is `Allow`: process as usual |
+| `actor` | `Actor` | `human` (the token and script check out), `agent:<name>` or `unknown`; cast it to a string to store it |
+| `findings` | `list<Finding>` | everything that fired: `signal`, `weight`, `hard`, `mode` and `evidence` |
+| `score` | `int` | the sum of the enforced soft weights |
+| `confidence` | `float` | from 0 to 1, how sure the verdict is |
+| `profile` | `string` | which policy judged it |
 | `retryAfter` | `?int` | seconds, when rate limited |
+| `campaign`, `threat` | `?string` | reserved, null for now |
 
-`reason` stays a string because custom hard signals add their own names, and that's also what's stored in `spam_reason`.
+```php
+use Itxshakil\FormShield\Enums\Action;
+
+return match ($verdict->action) {
+    Action::Allow, Action::Quarantine, Action::Ban, Action::Challenge => to_route('contact.thanks'),
+    Action::Expired => back()->withInput()->withErrors(['message' => __('form-shield::messages.expired')]),
+    Action::RateLimited => abort(429),
+};
+```
+
+A finding in `report` mode is recorded but never counts toward the score or the action.
+The `would_challenge`, `would_ban` and `would_rate_limit` findings record what a [report-only](report-only.md) rule would have done.
+
+The 1.x accessors remain as deprecated shims: `status` (`VerdictStatus`), `isSpam`, `isExpired`, `isRateLimited`, `reason`, `signals`, `knownReason()` and `hasReason()`.
+`reason` is a string because custom hard signals add their own names, and it is also what is stored in `spam_reason`.
+`signals` holds the enforced soft findings as a name to weight map.
 
 ## Two facts per row
 
@@ -103,7 +126,7 @@ The timestamp field holds a signed token, `v2.<issued_at>.<profile>.<nonce>.<mac
 
 | Column | Meaning | Written by |
 |---|---|---|
-| `spam_reason`, `spam_score`, `spam_signals` | the detector's verdict | the detector, once |
+| `spam_reason`, `spam_score`, `spam_signals`, `spam_action`, `spam_actor`, `spam_profile` | the detector's verdict | the detector, once |
 | `is_spam` | the effective verdict | the detector, then a reviewer |
 | `spam_source`, `reviewed_at`, `reviewed_by` | who decided `is_spam` | a reviewer |
 

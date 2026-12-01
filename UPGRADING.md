@@ -1,0 +1,445 @@
+# Upgrading from 1.x to 2.0
+
+Form Shield 2.0 needs PHP 8.3 and `ext-sodium`, on Laravel 12 or 13.
+Most 1.x apps upgrade in three commands:
+
+```bash
+composer require itxshakil/laravel-form-shield:^2.0
+php artisan form-shield:upgrade
+php artisan migrate
+```
+
+Then run `php artisan form-shield:doctor`.
+
+`form-shield:upgrade` does the mechanical part:
+
+- It backs up your published config to `config/form-shield.v1.php`, writes the 2.0 config, and puts the settings that differ from the new defaults in `config/form-shield.v1-overrides.php`, which the new config merges over itself.
+- It generates `FORM_SHIELD_HASH_KEY` in `.env` when there is none.
+- It writes one migration per table that holds the spam columns: the built-in `form_shield_submissions` table, and every model in `app/` that uses `HasSpamVerdict`.
+- It lists the code that still uses a 1.x name, with a hint for each line.
+
+It offers to run the migrations when it finishes, in which case `php artisan migrate` has nothing left to do.
+It is safe to run twice, and `--dry-run` prints everything it would do without writing anything.
+`--migrate` runs the migrations at the end, and `--force` overwrites an existing `config/form-shield.v1.php` backup.
+
+Forms that were open before the deploy keep working.
+The tool sets `tokens.legacy_until` to the moment of the upgrade plus `max_age_seconds`, so 1.x tokens are accepted until then.
+Delete that line from `config/form-shield.v1-overrides.php` once the window has passed.
+
+If you use Rector, the package ships a set that rewrites the common code changes below:
+
+```php
+// rector.php
+use Itxshakil\FormShield\Rector\FormShieldSetList;
+use Rector\Config\RectorConfig;
+
+return RectorConfig::configure()->withSets([FormShieldSetList::V2]);
+```
+
+The set rewrites `! $verdict->isSpam` to `$verdict->passes()` and the `Profile` type of an `extend()` closure to `Policy`, and leaves a TODO comment on `$event->submission` reads in `SubmissionInspected` and `SubmissionQuarantined` listeners.
+Review its diff before you commit it.
+
+The rest of this page lists every breaking change, with the code before and after.
+
+## Tokens
+
+The value in the timestamp field is now a versioned, signed token, `v2.<issued_at>.<profile>.<nonce>.<mac>`, bound to the profile it was minted for.
+A token from a lenient form no longer verifies on a strict one, and a form that posts to a profile other than the one it was rendered for fails with `no_token`.
+
+Before, the profile did not matter:
+
+```blade
+<x-form-shield />
+```
+
+```php
+FormShield::inspect($request, 'booking');
+```
+
+After, render the form for its own profile:
+
+```blade
+<x-form-shield profile="booking" />
+```
+
+```php
+FormShield::inspect($request, 'booking');
+FormShield::fields('booking');      // for hand-built markup
+FormShield::fieldSet('booking');    // for Inertia props
+```
+
+In tests, mint for the profile you post to:
+
+```php
+$this->post('/book', [...$data, ...$this->formShieldFields(profile: 'booking')]);
+```
+
+The JS marker is no longer the token itself.
+The shield script writes `sha256("form-shield-marker:" + token)` as lowercase hex into the marker field.
+Tests and hand-built markup that copied the timestamp value into the marker field must use `Token::marker($token)` instead.
+In a Livewire test that means `$component->set('formShield._fs_js', Token::marker($component->get('formShield._fs_started')))`.
+
+### Grace window
+
+`tokens.legacy_until` is a Unix timestamp until which 1.x tokens are still accepted.
+`null` refuses them, so every form rendered before the upgrade reads as `no_token`.
+Set it to a few hours after the deploy if you are upgrading by hand.
+
+### Rotating APP_KEY
+
+Tokens are signed with a key derived from `APP_KEY`.
+Keys in `APP_PREVIOUS_KEYS` still verify, so rotating the key no longer breaks forms that are already open:
+
+```dotenv
+APP_KEY=base64:the-new-key
+APP_PREVIOUS_KEYS=base64:the-old-key
+```
+
+A token signed with a key that is no longer listed reads as `expired`, so the visitor is asked to resubmit.
+
+New options: `tokens.bind_session` also binds a token to the visitor's session, and `tokens.single_use` lets a token verify once.
+
+## The verdict
+
+A verdict now carries an `action`, an `actor` and every `findings` entry:
+
+| Property | Type |
+|---|---|
+| `action` | `Enums\Action`: `Allow`, `Challenge`, `Quarantine`, `Ban`, `RateLimited` or `Expired` |
+| `actor` | `Actor`: `human`, `agent:<name>` or `unknown`, read as a string |
+| `findings` | `list<Finding>`: signal, weight, hard, mode and evidence of everything that fired |
+| `confidence` | `float` |
+| `campaign`, `threat` | `?string`, reserved and null for now |
+
+The 1.x accessors stay as shims: `status`, `reason`, `signals`, `isSpam`, `isExpired`, `isRateLimited`, and the `Verdict::clean()`, `flagged()`, `expired()` and `rateLimited()` constructors.
+They are marked `@deprecated` and give no runtime notice, so existing controllers keep working.
+
+Before:
+
+```php
+if ($verdict->isExpired) {
+    return back()->withErrors(['message' => __('form-shield::messages.expired')]);
+}
+
+if (! $verdict->isSpam) {
+    Mail::to($team)->queue(new NewInquiry($inquiry));
+}
+```
+
+After:
+
+```php
+use Itxshakil\FormShield\Enums\Action;
+
+if ($verdict->action === Action::Expired) {
+    return back()->withErrors(['message' => __('form-shield::messages.expired')]);
+}
+
+if ($verdict->passes()) {
+    Mail::to($team)->queue(new NewInquiry($inquiry));
+}
+```
+
+`passes()` is true only for `Action::Allow`.
+Use it for side effects, because `! $verdict->isSpam` is also true for a rate-limited or challenged submission.
+
+`VerdictStatus` gained a `Challenge` case, so an exhaustive `match` on it needs a new arm.
+Match on `Action` instead:
+
+```php
+return match ($verdict->action) {
+    Action::Allow, Action::Quarantine, Action::Ban, Action::Challenge => to_route('contact.thanks'),
+    Action::Expired => back()->withInput()->withErrors(['message' => __('form-shield::messages.expired')]),
+    Action::RateLimited => abort(429),
+};
+```
+
+Two behaviours changed with it:
+
+- A hard-flagged verdict now lists the soft findings too, so `$verdict->signals` and `score` are no longer empty for a honeypot hit.
+  The stored `spam_signals` and `spam_score` carry them.
+- The soft signals with state (`duplicate`, `busy_network`) now also run on hard-flagged submissions.
+
+## Signals and the config
+
+Every signal has one block in `signals`, with `enabled`, `weight`, `mode` and `options`.
+The 1.x top-level keys are gone from the package config, but a published config that still has them is read:
+
+| 1.x key | 2.0 location |
+|---|---|
+| `weights.no_js` | `signals.no_js.weight` |
+| `allowed_scripts` | `signals.foreign_script.options.scripts`, with `enabled` |
+| `busy_network_after` | `signals.busy_network.options.after` |
+| `email_dns_check` | `signals.no_mx.enabled` |
+| `disposable_domains`, `disposable_domains_file` | `signals.disposable_email.options.domains` and `.file` |
+| `content.signals`, `content.max_links`, `content.phrases` | `signals.excessive_links`, `link_markup` and `blocked_phrase`, with their `options` |
+
+A value in the block wins over its 1.x key at the same level.
+`form-shield:upgrade` moves what you changed into the block for you, and keeps your `env()` calls.
+
+Before:
+
+```php
+'weights' => ['no_js' => 1],
+'busy_network_after' => 8,
+```
+
+After:
+
+```php
+'signals' => [
+    'no_js' => ['enabled' => true, 'weight' => 1, 'mode' => 'enforce', 'options' => []],
+    'busy_network' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => ['after' => 8]],
+],
+```
+
+A profile can override one field of one block:
+
+```php
+'profiles' => [
+    'newsletter' => ['signals' => ['no_mx' => ['enabled' => false], 'no_js' => ['weight' => 1]]],
+],
+```
+
+A top-level 1.x `signals` list (the soft signals a profile runs) still works inside a profile, but the upgrade tool does not convert it at the top level.
+It warns, and you list the signals you want off as `'enabled' => false` instead.
+
+`mode` is new: `'report'` records a signal's findings without letting them count.
+A signal that throws no longer fails the request.
+It is reported, recorded as a `signal_failed` finding with no weight, and announced with a `SignalFailed` event.
+
+### foreign_script is off by default
+
+The `foreign_script` check no longer runs until you name the scripts your visitors write in.
+It used to treat everything outside `Latin` as foreign, which punished real visitors in Arabic, Hindi or Russian.
+
+```php
+'foreign_script' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => ['scripts' => ['Latin', 'Cyrillic']]],
+```
+
+A published 1.x `allowed_scripts` still turns it on, so an upgraded app keeps the behaviour it had.
+
+### The MX lookup runs after the response
+
+With `store.auto` on, `no_mx` no longer runs during the request.
+The inspector returns the verdict without it, stores the row, and queues a `RescoreSubmission` job that runs the deferred checks on the stored record and fires `SubmissionRescored`.
+A clean row can become a quarantined one a moment later, so run a queue worker.
+Without `store.auto`, deferred signals run inline as before.
+
+### Custom signals
+
+An `extend()` closure now receives a `Policy` where it received a `Profile`, and may return a `Finding` with evidence instead of a boolean.
+The weight argument is a fallback, and `FormShield::extend()` no longer writes to the config.
+Set `signals.<name>.weight` to override it.
+
+Before:
+
+```php
+FormShield::extend('mentions_crypto', function (Submission $submission, Profile $profile): bool {
+    return str_contains(mb_strtolower($profile->message($submission)), 'crypto');
+}, weight: 2);
+```
+
+After:
+
+```php
+use Itxshakil\FormShield\Finding;
+use Itxshakil\FormShield\Policy;
+
+FormShield::extend('mentions_crypto', function (Submission $submission, Policy $policy): ?Finding {
+    return str_contains(mb_strtolower($policy->message($submission)), 'crypto')
+        ? new Finding('mentions_crypto', $policy->weight('mentions_crypto'), evidence: ['word' => 'crypto'])
+        : null;
+}, weight: 2);
+```
+
+A closure that returns a boolean, and a class that implements the 1.x `Signal`, `HardSignal` or `DeferredSignal` contract, keep working.
+A class can implement `Contracts\Evaluates` instead, to return a `Finding`.
+
+## Policies
+
+`Policy` is the settings object for one form, and `Profile` is now a deprecated subclass of it.
+Config profiles still work.
+You can also build a policy in a service provider's `boot()`:
+
+```php
+FormShield::policy('contact')
+    ->threshold(5)
+    ->signal('no_js', weight: 1)
+    ->withoutSignal('no_mx')
+    ->maxAge(86400);
+```
+
+See [policies](docs/policies.md).
+
+### An undefined profile falls back
+
+Before, `FormShield::inspect($request, 'contcat')` threw `InvalidArgumentException`.
+Now an undefined name starts from the `default` profile, keeps its own name for tokens and rate-limit keys, and logs one warning per name per process.
+Declare the name under `profiles`, or with `FormShield::policy('contcat')`, and the warning stops.
+
+`FormShield::profile()` now returns a `Policy`, and a custom `SenderExemption` receives a `Policy` where it received a `Profile`.
+
+## Events
+
+`SubmissionInspected` and `SubmissionQuarantined` carry a `SubmissionSnapshot`, not the live `Submission`.
+The snapshot holds the redacted `input`, a keyed `ipHash` and the `userAgent`, so it serialises into queued listeners.
+Both events also gain a `record` property, and they fire after the verdict is stored, not before.
+
+Before:
+
+```php
+Event::listen(function (SubmissionQuarantined $event) {
+    Log::info('quarantined', ['email' => $event->submission->string('email')]);
+});
+```
+
+After:
+
+```php
+Event::listen(function (SubmissionQuarantined $event) {
+    Log::info('quarantined', ['row' => $event->record?->getKey(), 'ip' => $event->submission->ipHash]);
+});
+```
+
+New events: `SubmissionThrottled`, `SignalFailed`, `SubmissionRescored` and `SubmissionReleased`.
+See [events](docs/events.md).
+
+## Storage
+
+The spam columns gained `spam_action`, `spam_actor`, `spam_profile`, `spam_campaign` and `spam_held`, and `spam_score` is now a signed small integer.
+The built-in log also gained `ip_hash`, `network_hash` and `email_hash`.
+`form-shield:upgrade` writes the migration for each table.
+To do one table by hand:
+
+```bash
+php artisan form-shield:columns inquiries --upgrade
+php artisan migrate
+```
+
+New tables use `$table->spamColumns()`, which now includes them.
+The upgrade migration cannot be rolled back, and it leaves the raw `ip` and `email` of existing log rows in place.
+
+### Hashed identifiers
+
+The log no longer stores the raw IP address and email by default.
+It stores keyed hashes, enough to group submissions by sender.
+The key is `FORM_SHIELD_HASH_KEY`, which `form-shield:install` and `form-shield:upgrade` generate.
+Keep it apart from `APP_KEY`, so rotating the app key does not change every stored hash.
+Without it, a key derived from `APP_KEY` is used and a warning is logged.
+
+To keep storing the raw values, opt in:
+
+```php
+'store' => ['raw_identifiers' => true],
+```
+
+### Custom recorders
+
+`FormShield::record()` and `recorded()` return `?Model`.
+To send the log elsewhere, bind your own `Contracts\Recorder`.
+
+### The report
+
+`form-shield:report --profile` no longer defaults to `default`.
+Without the option it reads every row, and with it the report filters on `spam_profile`.
+
+## The fields endpoint and the JS client
+
+`GET /form-shield/fields` returns `names`, `values` and `expires_at`.
+The `fields` key is gone.
+It takes `?profile=contact`, so the token is minted for the form's own profile.
+
+Before:
+
+```js
+const { fields } = await (await fetch('/form-shield/fields')).json();
+```
+
+After:
+
+```js
+const { names, values, expires_at } = await (await fetch('/form-shield/fields?profile=contact')).json();
+```
+
+`FormShield::fields()` still returns the plain map of values.
+`FormShield::fieldSet()` returns the endpoint's shape, for an Inertia prop.
+The client module is also published as `@itxshakil/form-shield`.
+The shield script now re-arms forms after a back-forward restore, `turbo:render`, `htmx:afterSwap` and `livewire:navigated`, and refreshes the token before it expires when the endpoint is on.
+
+## Challenges
+
+A challenge is opt-in.
+Nothing changes until a policy sets a challenge band:
+
+```php
+FormShield::policy('contact')->challengeAbove(3)->quarantineAbove(6);
+```
+
+A submission that scores in the band, without a hard finding, is parked and answered with a challenge.
+The default is the self-hosted proof-of-work challenge, and Turnstile, hCaptcha and Friendly Captcha are drivers you can pick.
+Once the visitor solves it, the original submission is replayed to your route.
+
+If you use the middleware, nothing else changes, but act only on `$verdict->passes()`.
+The middleware swaps the challenge in after your controller ran, so a controller that tests `! $verdict->isSpam` would run its side effects for a challenged submission.
+
+If you call `FormShield::inspect()` yourself, ask for the response before any side effect:
+
+```php
+$verdict = FormShield::inspect($request, 'contact');
+
+if ($response = FormShield::respond($verdict, $request)) {
+    return $response;   // a challenge, or a 429 when rate limited
+}
+```
+
+The challenge needs a shared cache store, and registers `POST form-shield/challenge/{id}`.
+See [challenges](docs/challenges.md).
+
+## Bans
+
+Bans are off.
+Set `bans.after`, or a policy's `banAfter()`, to ban a sender for repeat quarantines.
+A banned sender gets your normal success response and nothing is inspected or stored.
+See [rate limits](docs/rate-limits.md#bans).
+
+`rate_limits.per_form_per_minute` is also new: a cap on every submission to a profile, whoever sends it.
+
+## Held actions
+
+`$verdict->unlessSpam()` holds work until a reviewer releases a quarantined row, which needs the new `spam_held` column:
+
+```php
+$verdict = $verdict->unlessSpam(fn () => Mail::to($team)->send(new NewInquiry($data)));
+$inquiry = Inquiry::createWithVerdict($data, $verdict);
+```
+
+`markAsHam()` runs the held work.
+See [held actions](docs/held-actions.md).
+
+## Report-only mode
+
+Put the challenge band, bans or the rate limits in report-only mode to see what they would do before they do it:
+
+```php
+'report_only' => ['challenge', 'ban', 'rate_limit'],
+```
+
+See [report-only mode](docs/report-only.md).
+
+## Octane
+
+Nothing keeps per-request state in a worker any more.
+Define `FormShield::extend()` and `FormShield::policy()` calls in a service provider's `boot()`, never while handling a request.
+
+## Checklist
+
+- [ ] `composer require itxshakil/laravel-form-shield:^2.0`, `form-shield:upgrade`, `migrate`.
+- [ ] `php artisan form-shield:doctor` passes.
+- [ ] Forms render with `profile="..."` when the profile is not `default`.
+- [ ] Hand-built markup, SPA clients and tests send the derived marker and read `values`.
+- [ ] Side effects run on `$verdict->passes()`.
+- [ ] Listeners read the snapshot, not the live submission.
+- [ ] A queue worker runs, if `store.auto` is on and the MX check is on.
+- [ ] `FORM_SHIELD_HASH_KEY` is set in every environment.
+- [ ] `tokens.legacy_until` is removed once the window has passed.

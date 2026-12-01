@@ -7,6 +7,7 @@ Caps are off by default. Turn them on in the config, or per profile:
     'per_ip_per_day' => 10,           // per profile
     'global_per_ip_per_hour' => 30,   // across every profile
     'per_network_per_day' => 40,      // per profile, every address in one network together
+    'per_form_per_minute' => 30,      // per profile, every sender together
     'network_prefix' => ['ipv4' => 24, 'ipv6' => 64],
     'allowlist' => ['10.0.0.0/8', '203.0.113.4', '2001:db8::/32'],
 ],
@@ -35,6 +36,48 @@ So every attempt is also counted against the sender's network, per profile and p
 - The [`busy_network`](signals.md#soft-signals) soft signal fires once a network passes `signals.busy_network.options.after` attempts (default 5). Hard-flagged attempts (honeypot, `too_fast`) count too, which is what makes a flood visible.
 - `per_network_per_day` caps the network outright. It is off by default.
   Offices, campuses and mobile carriers (carrier-grade NAT) put many real people behind one network, so measure with the signal and the report before setting a cap.
+
+## Per form
+
+`per_form_per_minute` counts every submission to a profile, whoever sends it, in a fixed 60 second window.
+It blunts a flood spread over so many addresses that no per-IP or per-network cap notices.
+Set it above your busiest legitimate minute, because a request over it gets the same `rate_limited` verdict as any other cap.
+Allowlisted addresses skip it, and senders with no IP address are counted.
+
+## Bans
+
+A cap turns a sender away for the rest of a window.
+A ban is for a sender who keeps getting quarantined: each quarantine is a strike against the sender's IP, and enough strikes ban it.
+
+```php
+'bans' => [
+    'after' => 3,                  // strikes that ban; null turns bans off
+    'window_seconds' => 3600,      // strikes older than this are forgotten
+    'network' => false,            // also strike and ban the whole network
+    'base_seconds' => 3600,        // the first ban
+    'max_seconds' => 604800,       // no ban is longer than this
+    'memory_seconds' => 2592000,   // a repeat within this doubles the ban
+],
+```
+
+Or set the rule for one form in code, which takes the place of `bans.after` and `bans.window_seconds` there:
+
+```php
+FormShield::policy('contact')->banAfter(quarantines: 3, windowSeconds: 3600);
+```
+
+A banned sender gets your normal success response.
+Nothing is inspected, stored or counted against any cap, so a bot that is banned learns nothing and fills nothing.
+The verdict is `Action::Ban` with a hard `banned` finding, and `$verdict->passes()` is false.
+The first ban lasts `base_seconds`, and each repeat within `memory_seconds` doubles it, up to `max_seconds`.
+
+- Strikes are counted per sender across profiles, so quarantines on different forms add up toward one ban.
+- Allowlisted addresses are never struck or banned.
+- `network` also strikes and bans the sender's whole network (`network_prefix`).
+  It is off by default, because offices and mobile carriers share a network, and one bot there would lock real people out.
+- Strikes and bans are keyed by a keyed hash of the address, in your cache, so use a shared store when you run several servers.
+
+Try a ban in [report-only mode](report-only.md) first: it counts strikes and records a `would_ban` finding, and bans nobody.
 
 ## Behind a proxy
 

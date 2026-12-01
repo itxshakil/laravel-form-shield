@@ -6,6 +6,60 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+The 2.0 line, first published as 2.0.0-alpha.1.
+Read [UPGRADING.md](UPGRADING.md) before you move a 1.x app: `composer require itxshakil/laravel-form-shield:^2.0`, `php artisan form-shield:upgrade`, `php artisan migrate`.
+
+### Added
+- `php artisan form-shield:upgrade` moves a 1.x app to 2.0: it backs up and rewrites the config, generates `FORM_SHIELD_HASH_KEY`, writes the table migrations, and lists the code that still uses a 1.x name.
+  A Rector set (`FormShieldSetList::V2`) rewrites the common code changes.
+- Challenges: a policy with a challenge band (`challengeAbove()`, `quarantineAbove()`) parks a grey-zone submission, answers with a challenge, and replays the original submission once it is solved.
+  Drivers: a self-hosted proof of work (ALTCHA compatible, the default), Turnstile, hCaptcha and Friendly Captcha.
+  `FormShield::respond()` returns the challenge response for controllers that do not use the middleware.
+- Escalating bans (`bans`, `banAfter()`), and a per-form cap, `rate_limits.per_form_per_minute`.
+- Held actions: `$verdict->unlessSpam()` holds a side effect on a quarantined record, and `markAsHam()` runs it.
+  New `spam_held` column and `SubmissionReleased` event.
+- Report-only mode (`report_only`, `reportOnly()`) for challenges, bans and rate limits.
+  It records `would_*` findings, and `form-shield:report` and the digest show them.
+- Verdicts carry an `action`, an `actor` and every `findings` entry, and `passes()` is true only for `Action::Allow`.
+- Fluent per-form policies: `FormShield::policy('contact')->threshold(5)->signal(...)`, plus `policyUsing()` to choose the policy per request and `cachePrefixUsing()` to separate tenants.
+- One `signals` config block per signal (`enabled`, `weight`, `mode`, `options`).
+  `mode: report` records a signal's findings without letting them count, and a signal that throws no longer fails the request.
+- Tokens are versioned and signed, bound to the profile, and verified against `APP_PREVIOUS_KEYS`.
+  `tokens.bind_session`, `tokens.single_use` and `tokens.legacy_until` are new.
+- A queued re-score (`RescoreSubmission`, `SubmissionRescored`) runs the networked checks on the stored row.
+- New events: `SubmissionThrottled`, `SignalFailed`, `SubmissionRescored` and `SubmissionReleased`.
+- Storage: the `spam_action`, `spam_actor`, `spam_profile`, `spam_campaign` and `spam_held` columns, keyed hashes of the IP, network and email (`FORM_SHIELD_HASH_KEY`), a `Recorder` contract, and `form-shield:columns --upgrade`.
+- Client v2: the endpoint returns `names`, `values` and `expires_at`, the script re-arms forms after restores and navigation and refreshes tokens before they expire, and the module is published as `@itxshakil/form-shield`.
+- Doctor checks for the hash key, challenge drivers, challenge bands and the new columns.
+
+### Changed
+- PHP 8.3 and `ext-sodium` are required.
+- The timestamp token is `v2.<issued_at>.<profile>.<nonce>.<mac>`, and the JS marker is `sha256("form-shield-marker:" + token)`.
+- `SubmissionInspected` and `SubmissionQuarantined` carry a `SubmissionSnapshot` and fire after storage.
+- An undefined profile falls back to `default` with one logged warning, where it threw.
+- The built-in log stores keyed hashes by default.
+  Set `store.raw_identifiers` to keep the raw IP and email.
+- `foreign_script` is off until you name the scripts your visitors write in.
+- With `store.auto` on, the MX check runs in a queued re-score after the response.
+- `form-shield:report --profile` filters on the stored policy name, and reads every row without it.
+- A hard-flagged verdict lists the soft findings too, and the stateful soft signals run on it.
+- `FormShield::extend()` closures receive a `Policy`, may return a `Finding`, and no longer write to the config.
+
+### Removed
+- The 1.x top-level keys `weights`, `allowed_scripts`, `busy_network_after`, `email_dns_check`, `disposable_domains`, `disposable_domains_file` and `content` are gone from the package config.
+  A published config that still has them is read.
+- The `fields` key of the fields endpoint response, now `values`.
+
+### Fixed
+- Under Octane, the disposable domain list, the signal registry and the shield script were cached for the life of the worker.
+  They are now reread when the file changes, or resolved per request.
+- A column added by a migration after a worker booted is picked up without a restart.
+
+### Upgrading
+See [UPGRADING.md](UPGRADING.md).
+The 1.x `Verdict` accessors (`status`, `reason`, `signals`, `isSpam`, `isExpired`, `isRateLimited`) stay as deprecated shims, and the 1.x config keys are still read.
+Forms rendered before the upgrade keep working until `tokens.legacy_until`.
+
 ## [1.4.1] - 2026-12-01
 
 ### Fixed

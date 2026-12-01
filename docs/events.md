@@ -6,6 +6,8 @@
 | `Itxshakil\FormShield\Events\SubmissionQuarantined` | when the verdict is spam, after storage | `verdict`, `submission` (a snapshot), `record` |
 | `Itxshakil\FormShield\Events\SubmissionThrottled` | when the middleware or the inspector rate-limits a request | `profile`, `retryAfter`, `ipHash` |
 | `Itxshakil\FormShield\Events\SignalFailed` | when a signal throws | `signal`, `error`, `profile` |
+| `Itxshakil\FormShield\Events\SubmissionRescored` | when the queued re-score of a stored row finishes | `record`, `before`, `after` (verdicts) |
+| `Itxshakil\FormShield\Events\SubmissionReleased` | when `markAsHam()` ran at least one [held action](held-actions.md) | `record`, `actions` (how many ran) |
 | `Itxshakil\FormShield\Events\SubmissionReviewed` | `markAsSpam()` / `markAsHam()` | `submission` (the model), `isSpam`, `wasSpam`, `reviewedBy`, `changedVerdict()` |
 
 Set `form-shield.events` to `false` to turn them all off.

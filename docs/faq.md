@@ -7,7 +7,10 @@ No. Targeted attackers who run a real browser, wait a few seconds and type uniqu
 Those face credential stuffing and account abuse, which need rate limiting, email verification and possibly a CAPTCHA. Form Shield's quarantine model fits forms whose output a person reads, like contact, quote, booking, support and lead forms.
 
 **Can I use it together with a CAPTCHA?**
-Yes. Add the CAPTCHA result as a custom hard signal and keep the scoring and report.
+Yes, and it can run one for you.
+A policy with a challenge band shows Turnstile, hCaptcha, Friendly Captcha or the self-hosted proof of work to the grey zone only, and replays the submission once it is solved.
+See [challenges](challenges.md).
+Or add your own CAPTCHA result as a custom hard signal and keep the scoring and report.
 
 **What about `spatie/laravel-honeypot`?**
 It's a solid honeypot plus timing check that rejects the request. Form Shield does that and goes further: scoring, quarantine, stored verdicts and the report. Use one or the other on a given form, not both.
@@ -20,6 +23,10 @@ The signal is off by default. To use it, set `signals.foreign_script.enabled` to
 
 **Why does a test get quarantined with no error?**
 It posted without the shield fields. Use `InteractsWithFormShield::formShieldFields()`. See [testing](testing.md).
+
+**I am upgrading from 1.x.**
+See [UPGRADING](../UPGRADING.md).
+Three commands do most of it.
 
 **Does it work with Octane?**
 Yes.

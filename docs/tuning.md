@@ -6,6 +6,9 @@ php artisan form-shield:report "App\Models\Inquiry" --days=90 --profile=contact
 php artisan form-shield:report          # the built-in form_shield_submissions log
 ```
 
+`--profile` limits the report to the rows one policy judged, and reads the stored `spam_profile` column, so it needs the 2.0 columns.
+Without it, every row counts.
+
 `--json` prints the same numbers as JSON, for a CI check or a dashboard.
 Each signal's `precision` is a fraction from 0 to 1, or `null` until someone has reviewed a row it fired on, and a hard signal's `weight` is `null`.
 
@@ -31,6 +34,8 @@ Below the table:
 - **Missed spam:** reviewed spam that the detector had passed.
 
 Only reviewed rows count as ground truth. Measuring the detector against its own unreviewed output would just confirm what it already believes.
+
+If a challenge band, a ban or a rate limit is in [report-only mode](report-only.md), a second "Would have" table shows how often each would have fired and how precise it would have been.
 
 ## What to do with it
 
