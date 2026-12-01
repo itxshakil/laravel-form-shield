@@ -191,9 +191,15 @@ trait HasSpamVerdict
             default => (string) $by,
         };
 
-        $released = 0;
+        $release = [];
 
-        $this->getConnection()->transaction(function () use ($isSpam, $reviewer, &$released): void {
+        // Take the held actions off the row under a lock, in the same write as
+        // the review, so two releases can't both get them. They run once that
+        // write is committed, never inside it.
+        $this->getConnection()->transaction(function () use ($isSpam, $reviewer, &$release): void {
+            $fresh = $this->newQuery()->whereKey($this->getKey())->lockForUpdate()->first();
+            $held = $fresh?->getAttribute('spam_held');
+
             $this->forceFill([
                 'is_spam' => $isSpam,
                 'spam_source' => SpamSource::Reviewer,
@@ -201,17 +207,20 @@ trait HasSpamVerdict
                 'reviewed_by' => $reviewer,
             ]);
 
-            // Spam discards the held actions; ham runs them. A failed action
-            // stays held with the ones after it, and the error is reported.
-            if ($this->getAttribute('spam_held') !== null) {
-                $this->forceFill(['spam_held' => $isSpam ? null : $this->releaseHeld($released)]);
+            // Spam discards the held actions; ham releases them.
+            if ($this->getAttribute('spam_held') !== null || $held !== null) {
+                $this->forceFill(['spam_held' => null]);
+            }
+
+            if (! $isSpam && is_array($held)) {
+                $release = array_values(array_filter($held, is_array(...)));
             }
 
             $this->save();
         });
 
-        if ($released > 0 && config('form-shield.events', true)) {
-            event(new SubmissionReleased($this, $released));
+        if ($release !== []) {
+            $this->getConnection()->afterCommit(fn () => $this->releaseHeld($release));
         }
 
         if (config('form-shield.events', true)) {
@@ -222,33 +231,32 @@ trait HasSpamVerdict
     }
 
     /**
-     * Run the held actions in order, reading the column under a lock so two
-     * releases can't both run them.
+     * Run the released actions in order. A failed action stays held with the
+     * ones after it, and the error is reported; one that fails its signature
+     * check is reported and dropped.
      *
-     * @return list<array<string, mixed>>|null What is still held after a failure, else null.
+     * @param  list<array<mixed>>  $held
      */
-    private function releaseHeld(int &$released): ?array
+    private function releaseHeld(array $held): void
     {
-        $fresh = $this->newQuery()->whereKey($this->getKey())->lockForUpdate()->first();
-        $held = $fresh === null ? [] : $fresh->getAttribute('spam_held');
+        $released = 0;
 
-        if (! is_array($held)) {
-            return null;
-        }
-
-        foreach (array_values($held) as $index => $entry) {
+        foreach ($held as $index => $entry) {
             try {
-                HeldActions::run(is_array($entry) ? $entry : []);
+                if (HeldActions::run($entry)) {
+                    $released++;
+                }
             } catch (Throwable $e) {
                 report($e);
 
-                /** @var list<array<string, mixed>> */
-                return array_slice(array_values($held), $index);
-            }
+                $this->forceFill(['spam_held' => array_slice($held, $index)])->save();
 
-            $released++;
+                break;
+            }
         }
 
-        return null;
+        if ($released > 0 && config('form-shield.events', true)) {
+            event(new SubmissionReleased($this, $released));
+        }
     }
 }

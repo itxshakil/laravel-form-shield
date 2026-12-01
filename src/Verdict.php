@@ -263,8 +263,10 @@ final class Verdict implements JsonSerializable
      * (`createWithVerdict()`, `applyVerdict()`) or logged with
      * `FormShield::record()`. Held actions need the `spam_held` column; with
      * no record to keep them on, or without the column, a quarantined action
-     * is dropped, as in 1.x. Closures are serialised and signed with the app
-     * key, so keep what they capture small (ids rather than models).
+     * is dropped, as in 1.x. Each held action is serialised and signed with a
+     * key derived from FORM_SHIELD_HASH_KEY, so keep what a closure captures
+     * small (ids rather than models). Released actions run once the review
+     * is committed.
      *
      * @param  Closure(): mixed|ShouldQueue  $action
      */

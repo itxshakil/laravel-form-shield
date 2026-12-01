@@ -9,22 +9,29 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
 use Itxshakil\FormShield\Database\ColumnProbe;
+use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
 use Laravel\SerializableClosure\SerializableClosure;
+use Laravel\SerializableClosure\Serializers\Native;
+use Laravel\SerializableClosure\Serializers\Signed;
 use RuntimeException;
 
 /**
  * Actions that wait on a quarantined record until a reviewer releases it.
  *
  * Each is stored in the `spam_held` column as `{type: 'closure'|'job',
- * payload: string}`. Closures go through Laravel's SerializableClosure, signed
- * with the app key, so a tampered column can't run arbitrary code. Jobs are
- * serialised with `serialize()` and dispatched on release.
+ * payload: string, mac: string}`. The payload is a closure wrapped in
+ * Laravel's SerializableClosure, or a serialised job. The MAC covers the type
+ * and the payload, keyed from FORM_SHIELD_HASH_KEY (see Hasher::mac()), and is
+ * checked before anything is unserialised: a column written by anything but
+ * this class, a mass assignment say, is reported and skipped, never run.
  *
  * @internal
  */
 final class HeldActions
 {
+    private const PURPOSE = 'held-action';
+
     private static bool $warned = false;
 
     /**
@@ -54,38 +61,53 @@ final class HeldActions
 
     /**
      * @param  list<Closure(): mixed|ShouldQueue>  $actions
-     * @return list<array{type: string, payload: string}>
+     * @return list<array{type: string, payload: string, mac: string}>
      */
     public static function encode(array $actions): array
     {
-        return array_map(
-            static fn (Closure|ShouldQueue $action): array => $action instanceof Closure
-                ? ['type' => 'closure', 'payload' => serialize(new SerializableClosure($action))]
-                : ['type' => 'job', 'payload' => serialize($action)],
-            $actions,
-        );
+        return array_map(static function (Closure|ShouldQueue $action): array {
+            [$type, $payload] = $action instanceof Closure
+                ? ['closure', serialize(new SerializableClosure($action))]
+                : ['job', serialize($action)];
+
+            return ['type' => $type, 'payload' => $payload, 'mac' => self::mac($type, $payload)];
+        }, $actions);
     }
 
     /**
      * Run one stored action: a closure is called, a job is dispatched.
+     * Returns false for an entry whose signature doesn't verify: it is
+     * reported and skipped. An action that throws is left to the caller.
      *
      * @param  array<mixed>  $entry
      */
-    public static function run(array $entry): void
+    public static function run(array $entry): bool
     {
+        $type = Value::string($entry['type'] ?? null);
         $payload = Value::string($entry['payload'] ?? null);
-        $value = unserialize($payload);
+        $mac = Value::string($entry['mac'] ?? null);
 
-        if ($value instanceof SerializableClosure) {
-            $value->getClosure()();
+        if ($mac === '' || ! hash_equals(self::mac($type, $payload), $mac)) {
+            report(new RuntimeException('A held action failed its signature check and was skipped: the spam_held column was not written by Form Shield.'));
 
-            return;
+            return false;
         }
 
-        if ($value instanceof ShouldQueue) {
+        // A closure's outer object is known; a job's class graph is the app's own.
+        $value = $type === 'closure'
+            ? unserialize($payload, ['allowed_classes' => [SerializableClosure::class, Signed::class, Native::class]])
+            : unserialize($payload);
+
+        if ($type === 'closure' && $value instanceof SerializableClosure) {
+            $value->getClosure()();
+
+            return true;
+        }
+
+        if ($type === 'job' && $value instanceof ShouldQueue) {
             dispatch($value);
 
-            return;
+            return true;
         }
 
         throw new RuntimeException('A held action could not be restored.');
@@ -94,5 +116,10 @@ final class HeldActions
     public static function flush(): void
     {
         self::$warned = false;
+    }
+
+    private static function mac(string $type, string $payload): string
+    {
+        return Hasher::mac($type."\0".$payload, self::PURPOSE);
     }
 }

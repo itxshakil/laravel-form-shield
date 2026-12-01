@@ -50,6 +50,16 @@ final class Hasher
         return self::hash(mb_strtolower(trim($email)));
     }
 
+    /**
+     * A MAC over a value the package stores and must trust when it reads it
+     * back, such as a held action. The key is derived from the hash key for
+     * that purpose alone, so a MAC is never also a valid identifier hash.
+     */
+    public static function mac(string $value, string $purpose): string
+    {
+        return hash_hmac('sha256', $value, hash_hkdf('sha256', self::key(), 32, 'form-shield-'.$purpose));
+    }
+
     private static function hash(string $value): string
     {
         return hash_hmac('sha256', $value, self::key());

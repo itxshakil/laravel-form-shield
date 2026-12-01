@@ -7,6 +7,7 @@ namespace Itxshakil\FormShield\Tests\Feature;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -158,6 +159,70 @@ final class HeldActionsTest extends TestCase
         self::assertSame(['boom'], $reported);
         self::assertCount(2, $record->fresh()->spam_held);
         self::assertFalse($record->fresh()->is_spam);
+    }
+
+    #[Test]
+    public function a_released_action_runs_after_the_review_is_committed(): void
+    {
+        $record = Inquiry::createWithVerdict([], $this->verdict(Action::Quarantine)->unlessSpam(static function (): void {
+            self::$ran[] = 'level '.DB::transactionLevel();
+        }));
+
+        $record->fresh()->markAsHam();
+
+        self::assertSame(['level 0'], self::$ran);
+        self::assertNull($record->fresh()->spam_held);
+        self::assertNotNull($record->fresh()->reviewed_at);
+    }
+
+    #[Test]
+    public function a_tampered_held_entry_is_reported_and_skipped(): void
+    {
+        $reported = [];
+        $this->app->make(\Illuminate\Contracts\Debug\ExceptionHandler::class)->reportable(function (RuntimeException $e) use (&$reported): void {
+            $reported[] = $e->getMessage();
+        });
+
+        $record = Inquiry::createWithVerdict([], $this->verdict(Action::Quarantine)->unlessSpam(new HeldJob('real')));
+        $held = $record->fresh()->spam_held;
+        $held[0]['payload'] = serialize(new HeldJob('forged'));
+        DB::table('inquiries')->where('id', $record->getKey())->update(['spam_held' => json_encode($held)]);
+        Bus::fake();
+
+        $record->fresh()->markAsHam();
+
+        Bus::assertNotDispatched(HeldJob::class);
+        self::assertCount(1, $reported);
+        self::assertStringContainsString('signature', $reported[0]);
+        self::assertNull($record->fresh()->spam_held);
+    }
+
+    #[Test]
+    public function an_unsigned_held_entry_is_reported_and_skipped(): void
+    {
+        $reported = [];
+        $this->app->make(\Illuminate\Contracts\Debug\ExceptionHandler::class)->reportable(function (RuntimeException $e) use (&$reported): void {
+            $reported[] = $e->getMessage();
+        });
+
+        $record = Inquiry::createWithVerdict([], $this->verdict(Action::Quarantine));
+        DB::table('inquiries')->where('id', $record->getKey())->update(['spam_held' => json_encode([['type' => 'job', 'payload' => serialize(new HeldJob('mass-assigned'))]])]);
+        Bus::fake();
+
+        $record->fresh()->markAsHam();
+
+        Bus::assertNotDispatched(HeldJob::class);
+        self::assertCount(1, $reported);
+    }
+
+    #[Test]
+    public function each_held_entry_is_signed(): void
+    {
+        $record = Inquiry::createWithVerdict([], $this->verdict(Action::Quarantine)->unlessSpam(new HeldJob)->unlessSpam(static function (): void {}));
+
+        foreach ($record->fresh()->spam_held as $entry) {
+            self::assertSame(64, strlen($entry['mac']));
+        }
     }
 
     #[Test]
