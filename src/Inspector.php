@@ -371,27 +371,13 @@ final class Inspector implements InspectorContract
     /** @param list<Finding> $findings */
     private function score(array $findings): int
     {
-        $score = 0;
-
-        foreach ($findings as $finding) {
-            if (! $finding->hard && $finding->enforced()) {
-                $score += $finding->weight;
-            }
-        }
-
-        return $score;
+        return Finding::scoreOf($findings);
     }
 
     /** @param list<Finding> $findings */
     private function hasEnforcedHard(array $findings): bool
     {
-        foreach ($findings as $finding) {
-            if ($finding->hard && $finding->enforced()) {
-                return true;
-            }
-        }
-
-        return false;
+        return Finding::decidingHard($findings) !== null;
     }
 
     /**

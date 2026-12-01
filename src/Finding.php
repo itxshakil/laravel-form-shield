@@ -56,4 +56,42 @@ final class Finding
             'mode' => $this->mode,
         ];
     }
+
+    /**
+     * The score of a set of findings: the weights of the enforced soft ones.
+     *
+     * @internal
+     *
+     * @param  list<self>  $findings
+     */
+    public static function scoreOf(array $findings): int
+    {
+        $score = 0;
+
+        foreach ($findings as $finding) {
+            if (! $finding->hard && $finding->enforced()) {
+                $score += $finding->weight;
+            }
+        }
+
+        return $score;
+    }
+
+    /**
+     * The first enforced hard finding's signal: the one that decides.
+     *
+     * @internal
+     *
+     * @param  list<self>  $findings
+     */
+    public static function decidingHard(array $findings): ?string
+    {
+        foreach ($findings as $finding) {
+            if ($finding->hard && $finding->enforced()) {
+                return $finding->signal;
+            }
+        }
+
+        return null;
+    }
 }

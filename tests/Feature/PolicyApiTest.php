@@ -87,19 +87,13 @@ final class PolicyApiTest extends TestCase
     }
 
     #[Test]
-    public function later_task_settings_are_stored_with_getters(): void
+    public function bands_and_ban_rules_are_set_with_getters(): void
     {
-        $policy = FormShield::policy('later')
-            ->challengeAbove(2)->quarantineAbove(5)->banAfter(3, 600)->allowAgents(false)->threat('OAT-009');
+        $policy = FormShield::policy('later')->challengeAbove(2)->quarantineAbove(5)->banAfter(3, 600);
 
         self::assertSame(2, $policy->challengeThreshold());
         self::assertSame(5, $policy->quarantineThreshold());
         self::assertSame(['quarantines' => 3, 'window' => 600], $policy->banRule());
-        self::assertSame('allow', $policy->agentMode());
-        self::assertFalse($policy->agentSkipsTiming());
-        self::assertSame('OAT-009', $policy->threatClass());
-        self::assertSame('block', $policy->blockAgents()->agentMode());
-        self::assertSame('score', $policy->scoreAgents()->agentMode());
     }
 
     #[Test]

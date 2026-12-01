@@ -86,19 +86,10 @@ class Policy
         return $this;
     }
 
-    /** A 1.x `Profile` copy of this policy, for the signals that type-hint it. */
+    /** A 1.x `Profile` of this policy, for the signals that type-hint it. The registry always resolves one. */
     public function toProfile(): Profile
     {
-        if ($this instanceof Profile) {
-            return $this;
-        }
-
-        $profile = new Profile($this->name);
-        $profile->source = $this->source;
-        $profile->overrides = $this->overrides;
-        $profile->build();
-
-        return $profile;
+        return $this instanceof Profile ? $this : Profile::resolve($this->name, $this->source, $this->overrides);
     }
 
     /**
@@ -202,30 +193,6 @@ class Policy
         return in_array($what, $this->strings('report_only'), true);
     }
 
-    /** Stored only for now: agent handling arrives in a later release task. Read it with agentMode(). */
-    public function allowAgents(bool $skipTiming = true): static
-    {
-        return $this->put(['agents' => ['mode' => 'allow', 'skip_timing' => $skipTiming]]);
-    }
-
-    /** Stored only for now: agent handling arrives in a later release task. */
-    public function scoreAgents(): static
-    {
-        return $this->put(['agents' => ['mode' => 'score', 'skip_timing' => false]]);
-    }
-
-    /** Stored only for now: agent handling arrives in a later release task. */
-    public function blockAgents(): static
-    {
-        return $this->put(['agents' => ['mode' => 'block', 'skip_timing' => false]]);
-    }
-
-    /** Stored only for now: threat classes arrive in a later release task. Read it with threatClass(). */
-    public function threat(string $oatClass): static
-    {
-        return $this->put(['threat' => $oatClass]);
-    }
-
     /** The score from which a submission is challenged, or null when no valid challenge band is set. */
     public function challengeThreshold(): ?int
     {
@@ -280,26 +247,6 @@ class Policy
         $ban = Value::map($this->get('ban_after'));
 
         return $ban === [] ? null : ['quarantines' => Value::int($ban['quarantines'] ?? null), 'window' => Value::int($ban['window'] ?? null)];
-    }
-
-    /** 'allow', 'score', 'block', or null when the policy says nothing about agents. */
-    public function agentMode(): ?string
-    {
-        $mode = Value::string($this->get('agents.mode'));
-
-        return $mode === '' ? null : $mode;
-    }
-
-    public function agentSkipsTiming(): bool
-    {
-        return $this->bool('agents.skip_timing');
-    }
-
-    public function threatClass(): ?string
-    {
-        $threat = Value::string($this->get('threat'));
-
-        return $threat === '' ? null : $threat;
     }
 
     /**

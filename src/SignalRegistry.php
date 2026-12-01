@@ -83,12 +83,6 @@ final class SignalRegistry
         return array_keys($this->signals);
     }
 
-    /** The weight given to `extend()`, used only when the config sets none. */
-    public function defaultWeight(string $name): ?int
-    {
-        return $this->weights[$name] ?? null;
-    }
-
     /** @return array<string, Evaluates> */
     public function hard(): array
     {

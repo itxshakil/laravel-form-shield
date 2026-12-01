@@ -9,7 +9,6 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
-use InvalidArgumentException;
 use Itxshakil\FormShield\Challenges\ChallengeManager;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
@@ -183,13 +182,7 @@ final class DoctorCommand extends Command
         $names = array_values(array_unique(['default', ...array_map(strval(...), array_keys(Value::map($config->get('form-shield.profiles'))))]));
 
         foreach ($names as $name) {
-            try {
-                $profile = Profile::resolve($name, Value::map($config->get('form-shield')));
-            } catch (InvalidArgumentException $e) {
-                $this->reportFailure(sprintf('Profile [%s]', $name), $e->getMessage());
-
-                continue;
-            }
+            $profile = Profile::resolve($name, Value::map($config->get('form-shield')));
 
             if ($profile->hasInvalidBands()) {
                 $this->reportWarning(
@@ -223,13 +216,7 @@ final class DoctorCommand extends Command
         $used = [];
 
         foreach ($names as $name) {
-            try {
-                $driver = $challenges->selected($name);
-            } catch (InvalidArgumentException) {
-                // checkProfiles already failed this profile.
-                continue;
-            }
-
+            $driver = $challenges->selected($name);
             $problem = $challenges->problem($driver);
 
             if ($problem !== null) {

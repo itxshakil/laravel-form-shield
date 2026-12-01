@@ -87,16 +87,10 @@ final class Verdict implements JsonSerializable
         public readonly ?SubmissionSnapshot $pending = null,
     ) {
         $signals = [];
-        $hard = null;
+        $hard = Finding::decidingHard($findings);
 
         foreach ($findings as $finding) {
-            if (! $finding->enforced()) {
-                continue;
-            }
-
-            if ($finding->hard) {
-                $hard ??= $finding->signal;
-            } else {
+            if ($finding->enforced() && ! $finding->hard) {
                 $signals[$finding->signal] = $finding->weight;
             }
         }
@@ -116,7 +110,7 @@ final class Verdict implements JsonSerializable
             $action === Action::Quarantine => Reason::Score->value,
             default => null,
         };
-        $this->isSpam = $action === Action::Quarantine || $action === Action::Ban;
+        $this->isSpam = $action->isQuarantinedOrBanned();
         $this->isExpired = $action === Action::Expired;
         $this->isRateLimited = $action === Action::RateLimited;
     }
@@ -137,15 +131,7 @@ final class Verdict implements JsonSerializable
         int $threshold = 4,
         ?SubmissionSnapshot $pending = null,
     ): self {
-        $score = 0;
-
-        foreach ($findings as $finding) {
-            if ($finding->enforced() && ! $finding->hard) {
-                $score += $finding->weight;
-            }
-        }
-
-        return new self($action, $actor, $findings, $profile, $retryAfter, $campaign, $threat, $score, $threshold, $pending);
+        return new self($action, $actor, $findings, $profile, $retryAfter, $campaign, $threat, Finding::scoreOf($findings), $threshold, $pending);
     }
 
     /**
