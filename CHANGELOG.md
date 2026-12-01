@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-01
+
+### Added
+- `php artisan form-shield:doctor` checks the setup problems a test suite won't notice and exits non-zero on a failure.
+  It checks the `APP_KEY`, an autofill-prone honeypot name, an `array` or `null` cache outside local, profiles and weights at the threshold, the exemption model, the log table under `store.auto`, and the PCRE JIT.
+- A Form Shield section in `php artisan about`.
+- `form-shield:report --json`, for CI and dashboards.
+- `exemption.max_per_day` (default 3): how many times a day one email address may use the known-sender exemption on a profile.
+- The `form-shield-payload-migration` publish tag, which widens the log's payload column on an existing table.
+
+### Changed
+- A published config's maps (`weights`, `exemption`, `content`, `rate_limits`, `store` and the rest) are merged over the package's one level deep, so a key added in a later version takes its default instead of being missing.
+  Lists and `profiles` are used as published.
+  Deleting a weight's line no longer turns a signal off; set the weight to `0`.
+- The known-sender exemption is limited per address per day.
+  A scraped customer address used to carry a bot past scoring indefinitely.
+- New installs create the log's `payload` column as `LONGTEXT`.
+- The installer tells you to place `<x-form-shield />` just before the submit button, as the docs do.
+
+### Fixed
+- An encrypted payload over 64KB, such as one long non-ASCII message, failed to save to MySQL's `TEXT` column, and the visitor got an error under `store.auto`.
+- Redacted keys are dropped from the log payload at any depth, so `user[password]` no longer reaches it.
+
+### Upgrading
+- If you deleted weight lines to turn signals off, set those weights to `0`.
+- If you use the built-in log: `php artisan vendor:publish --tag=form-shield-payload-migration && php artisan migrate`.
+- Set `exemption.max_per_day` to `null` to keep exemptions unlimited.
+
 ## [1.2.1] - 2026-12-01
 
 ### Security
@@ -113,7 +141,8 @@ First release. It ships what was planned as 1.0, 1.1 and 1.2 in a single version
 - Per-profile daily and global hourly caps per IP, with an IPv4/IPv6 CIDR allowlist and a `rate_limited` verdict (a 429 from the middleware).
 - Events: `SubmissionInspected`, `SubmissionQuarantined`, `SubmissionReviewed`.
 
-[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.0.1...v1.1.0

@@ -85,30 +85,18 @@ php artisan form-shield:columns inquiries
 php artisan migrate
 ```
 
-**Upgrading to 1.1.** If you published the config earlier and turn on `content.signals`, add the three content signal weights to `weights` (or to the profile's `weights`), or the signals will score 0:
+**Upgrading to 1.3.**
+- A published config now picks up new keys from the package: a signal added in a later version gets its default weight instead of scoring 0.
+  If you deleted a line from `weights` to turn a signal off, set that weight to `0` instead; see [A published config and later versions](docs/configuration.md#a-published-config-and-later-versions).
+  The 1.1 and 1.2 steps of adding new weights by hand are no longer needed.
+- Each email address gets the known-sender exemption 3 times per profile per day (`exemption.max_per_day`), then it is scored like anyone else's.
+  Set it to `null` for the old behaviour.
+- If you use the built-in log, widen its payload column: `php artisan vendor:publish --tag=form-shield-payload-migration && php artisan migrate`.
+- Run `php artisan form-shield:doctor`.
 
-```php
-'weights' => [
-    // ...
-    'excessive_links' => 2,
-    'link_markup' => 3,
-    'blocked_phrase' => 3,
-],
-```
-
-See [Content signals](docs/signals.md#content-signals).
+**Upgrading to 1.1.** `content.signals` adds three soft signals; see [Content signals](docs/signals.md#content-signals).
 
 **Upgrading to 1.2.** Two changes: autofill no longer quarantines people silently, and attempts are counted per network.
-
-If you published the config, add the two new weights, or they score 0 (`honeypot_with_js` falls back to 3 on its own):
-
-```php
-'weights' => [
-    // ...
-    'honeypot_with_js' => 3,
-    'busy_network' => 2,
-],
-```
 
 *Honeypot autofill.* Browser and password-manager autofill could fill the honeypot and silently quarantine a real person.
 - A filled honeypot is now hard only when the shield script didn't run.
