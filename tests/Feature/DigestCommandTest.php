@@ -10,6 +10,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Itxshakil\FormShield\Notifications\QuarantineDigest;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
 use Itxshakil\FormShield\Tests\Fixtures\Inquiry;
@@ -187,6 +188,7 @@ final class DigestCommandTest extends TestCase
     #[Test]
     public function webhook_digest_posts_json(): void
     {
+        $this->freezeTime();
         Http::fake();
         config()->set('form-shield.digest.webhook_url', 'https://ops.test/hooks/form-shield');
         config()->set('form-shield.digest.review_url', 'https://acme.test/admin/quarantine');
@@ -197,7 +199,10 @@ final class DigestCommandTest extends TestCase
 
         Http::assertSent(static fn (Request $request): bool => $request->url() === 'https://ops.test/hooks/form-shield'
             && $request->isJson()
+            && Str::isUuid($request->data()['id'] ?? null)
             && $request->data() === [
+                'id' => $request->data()['id'],
+                'sent_at' => now()->utc()->toIso8601ZuluString(),
                 'quarantined' => 2,
                 'waiting' => 2,
                 'hours' => 24,
@@ -212,6 +217,7 @@ final class DigestCommandTest extends TestCase
     #[Test]
     public function webhook_is_signed(): void
     {
+        $this->freezeTime();
         Http::fake();
         config()->set('form-shield.digest.webhook_url', 'https://ops.test/hooks/form-shield');
         config()->set('form-shield.digest.webhook_secret', 's3cret');
@@ -219,7 +225,23 @@ final class DigestCommandTest extends TestCase
 
         $this->digest(['--channel' => ['webhook']]);
 
-        Http::assertSent(static fn (Request $request): bool => $request->header('X-Form-Shield-Signature') === ['sha256='.hash_hmac('sha256', $request->body(), 's3cret')]);
+        // The timestamp is signed with the body, so a captured request can't be replayed later as new.
+        Http::assertSent(static fn (Request $request): bool => $request->header('X-Form-Shield-Timestamp') === [(string) now()->getTimestamp()]
+            && $request->header('X-Form-Shield-Signature') === ['sha256='.hash_hmac('sha256', now()->getTimestamp().'.'.$request->body(), 's3cret')]);
+    }
+
+    #[Test]
+    public function each_webhook_has_its_own_id(): void
+    {
+        Http::fake();
+        config()->set('form-shield.digest.webhook_url', 'https://ops.test/hooks/form-shield');
+        $this->store(Verdict::flagged('honeypot'));
+
+        $this->digest(['--channel' => ['webhook']]);
+        $this->digest(['--channel' => ['webhook']]);
+
+        $ids = Http::recorded()->map(static fn (array $pair): mixed => $pair[0]->data()['id'] ?? null)->all();
+        self::assertCount(2, array_unique($ids));
     }
 
     #[Test]

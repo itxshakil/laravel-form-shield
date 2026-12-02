@@ -264,6 +264,8 @@ The webhook gets this JSON body:
 
 ```json
 {
+  "id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  "sent_at": "2026-12-01T08:00:00Z",
   "quarantined": 3,
   "waiting": 4,
   "hours": 24,
@@ -275,17 +277,22 @@ The webhook gets this JSON body:
 }
 ```
 
-It holds counts, reason and signal names and the review link.
+It holds a unique `id`, the time it was sent, counts, reason and signal names and the review link.
 It never holds a message, an address or any other input.
 
-With `digest.webhook_secret` set, the request carries `X-Form-Shield-Signature: sha256=<hex>`.
-The hex is the HMAC-SHA256 of the raw request body, keyed with the secret.
-Verify it on the receiving side against the bytes you received, before parsing, with a constant-time comparison:
+Every request carries `X-Form-Shield-Timestamp`, the time it was sent in Unix seconds.
+With `digest.webhook_secret` set, it also carries `X-Form-Shield-Signature: sha256=<hex>`.
+The hex is the HMAC-SHA256 of the timestamp, a `.`, and the raw request body, keyed with the secret.
+Verify it on the receiving side against the bytes you received, before parsing, with a constant-time comparison.
+Refuse a timestamp more than 5 minutes from your clock, so a captured request can't be replayed later, and remember the `id`s you have seen within that window to refuse an exact replay:
 
 ```php
-$expected = 'sha256='.hash_hmac('sha256', $request->getContent(), config('services.form_shield.webhook_secret'));
+$timestamp = (string) $request->header('X-Form-Shield-Timestamp');
+$expected = 'sha256='.hash_hmac('sha256', $timestamp.'.'.$request->getContent(), config('services.form_shield.webhook_secret'));
 
 abort_unless(hash_equals($expected, (string) $request->header('X-Form-Shield-Signature')), 401);
+abort_unless(ctype_digit($timestamp) && abs(time() - (int) $timestamp) <= 300, 401);
+abort_unless(Cache::add('form-shield-digest:'.$request->json('id'), true, 600), 409);
 ```
 
 Each channel sends data off your server, so `form-shield:doctor` lists them under outbound features.

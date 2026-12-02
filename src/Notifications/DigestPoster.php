@@ -6,7 +6,9 @@ namespace Itxshakil\FormShield\Notifications;
 
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use JsonException;
 use RuntimeException;
 
@@ -15,12 +17,17 @@ use RuntimeException;
  * your own, with Laravel's HTTP client. Neither needs a package beyond the
  * framework.
  *
- * The webhook body is signed with HMAC-SHA256 over the exact bytes sent, in
- * `X-Form-Shield-Signature: sha256=<hex>`, when a secret is set.
+ * The webhook body carries an `id` and its `sent_at` time, and the request
+ * an `X-Form-Shield-Timestamp` header (Unix seconds). With a secret set,
+ * `X-Form-Shield-Signature: sha256=<hex>` is HMAC-SHA256 over
+ * `<timestamp>.<body>`, the exact bytes sent, so a receiver that checks the
+ * timestamp's age (5 minutes) and the id refuses a replayed request.
  */
 final class DigestPoster
 {
     public const SIGNATURE_HEADER = 'X-Form-Shield-Signature';
+
+    public const TIMESTAMP_HEADER = 'X-Form-Shield-Timestamp';
 
     private const TIMEOUT_SECONDS = 10;
 
@@ -33,9 +40,16 @@ final class DigestPoster
     /** @throws RuntimeException When the endpoint cannot be reached or answers with an error. */
     public function webhook(QuarantineDigest $digest, string $url, ?string $secret): void
     {
-        $body = $this->encode($digest->toWebhook());
+        $now = Carbon::now();
+        $timestamp = (string) $now->getTimestamp();
+        $body = $this->encode(['id' => (string) Str::uuid(), 'sent_at' => $now->utc()->toIso8601ZuluString(), ...$digest->toWebhook()]);
+        $headers = [self::TIMESTAMP_HEADER => $timestamp];
 
-        $this->post($url, $body, $secret !== null && $secret !== '' ? [self::SIGNATURE_HEADER => 'sha256='.hash_hmac('sha256', $body, $secret)] : []);
+        if ($secret !== null && $secret !== '') {
+            $headers[self::SIGNATURE_HEADER] = 'sha256='.hash_hmac('sha256', $timestamp.'.'.$body, $secret);
+        }
+
+        $this->post($url, $body, $headers);
     }
 
     /** @param  array<string, string>  $headers */
