@@ -46,8 +46,8 @@ It works with Blade forms, Livewire, Inertia/SPA forms, JSON APIs, and forms emb
 ## Requirements
 
 - PHP 8.3+
-- `ext-sodium`
-- Laravel 12 or 13
+- `ext-sodium` and `ext-mbstring`
+- Laravel 12, or Laravel 13.45 or later
 
 ## Install
 
