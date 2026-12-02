@@ -55,6 +55,7 @@ The replay counts as a `human` actor and goes through your route's own middlewar
 A replay posted from another session carries the original form's CSRF token, so it fails with a `419`.
 It keeps the visitor's address, so caps, bans and the stored IP hash see the visitor, not the proxy.
 Behind a trusted proxy, the replay names only the address the live request resolved in `X-Forwarded-For`, and keeps the forwarded scheme, host, port and prefix; a client's own `X-Forwarded-For` entries never reach it.
+Behind a proxy that sends the RFC 7239 `Forwarded` header, the replay's `Forwarded` names that same address, with the first `proto` and `host` the live header carried.
 It is not counted against the rate caps a second time, and `duplicate` doesn't count it as a copy of its own first post.
 
 Solving waives the challenge band and nothing else.

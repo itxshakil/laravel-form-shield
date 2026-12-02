@@ -18,6 +18,7 @@ use Itxshakil\FormShield\FormShield;
 use Itxshakil\FormShield\Support\CacheKey;
 use Itxshakil\FormShield\Support\CacheStore;
 use Itxshakil\FormShield\Support\Value;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 
 /**
  * A challenged submission, held while the visitor solves the challenge.
@@ -175,12 +176,22 @@ final readonly class ParkedSubmission
         if (is_string($ip) && $ip !== '') {
             // Behind a trusted proxy the replay comes from that proxy again, and
             // names only the address the live request resolved: a client's own
-            // leftmost X-Forwarded-For entry never reaches it, even when every
-            // proxy is trusted. Without one, the address is the client's.
-            if ($proxied) {
-                $server['HTTP_X_FORWARDED_FOR'] = $ip;
-            } else {
+            // leftmost X-Forwarded-For or Forwarded entry never reaches it, even
+            // when every proxy is trusted. Without one, the address is the client's.
+            if (! $proxied) {
                 $server['REMOTE_ADDR'] = $ip;
+            } else {
+                $forwarded = $live->headers->get('Forwarded');
+
+                if (is_string($forwarded) && $forwarded !== '') {
+                    $server['HTTP_FORWARDED'] = self::forwarded($forwarded, $ip);
+                }
+
+                // Both are written when both came, so a proxy trusted for both
+                // sees them agree.
+                if (! isset($server['HTTP_FORWARDED']) || $live->headers->has('X-Forwarded-For')) {
+                    $server['HTTP_X_FORWARDED_FOR'] = $ip;
+                }
             }
         }
 
@@ -204,6 +215,29 @@ final readonly class ParkedSubmission
         $scheme = parse_url($referer, PHP_URL_SCHEME);
 
         return in_array($scheme, ['http', 'https'], true) && parse_url($referer, PHP_URL_HOST) === $live->getHost() ? $referer : null;
+    }
+
+    /**
+     * An RFC 7239 `Forwarded` header naming only the resolved client address,
+     * with the first `proto` and `host` the live header carried, as they came.
+     */
+    private static function forwarded(string $header, string $ip): string
+    {
+        $for = '"'.(str_contains($ip, ':') ? '['.$ip.']' : $ip).'"';
+        $extra = [];
+
+        foreach (HeaderUtils::split($header, ',;=') as $element) {
+            foreach (is_array($element) ? $element : [] as $pair) {
+                $name = is_array($pair) && is_string($pair[0] ?? null) ? strtolower($pair[0]) : '';
+                $value = is_array($pair) ? ($pair[1] ?? null) : null;
+
+                if (in_array($name, ['proto', 'host'], true) && is_string($value) && ! isset($extra[$name])) {
+                    $extra[$name] = $name.'="'.addcslashes($value, '"\\').'"';
+                }
+            }
+        }
+
+        return implode(';', ['for='.$for, ...array_values($extra)]);
     }
 
     private static function serverKey(string $header): string

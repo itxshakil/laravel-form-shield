@@ -364,6 +364,41 @@ final class ChallengeFlowTest extends TestCase
     }
 
     #[Test]
+    public function a_replay_keeps_the_client_ip_behind_a_forwarded_only_proxy(): void
+    {
+        TrustProxies::at('10.0.0.1');
+        TrustProxies::withHeaders(Request::HEADER_FORWARDED);
+
+        // The client wrote the first element itself; the proxy appended the real one.
+        $this->replayThrough(['REMOTE_ADDR' => '10.0.0.1', 'HTTP_FORWARDED' => 'for=6.6.6.6, for=203.0.113.5;proto=https'])
+            ->assertJsonPath('ip', '203.0.113.5')
+            ->assertJsonPath('scheme', 'https')
+            ->assertJsonPath('action', 'allow');
+    }
+
+    #[Test]
+    public function a_replay_keeps_an_ipv6_client_behind_a_forwarded_only_proxy(): void
+    {
+        TrustProxies::at('10.0.0.1');
+        TrustProxies::withHeaders(Request::HEADER_FORWARDED);
+
+        $this->replayThrough(['REMOTE_ADDR' => '10.0.0.1', 'HTTP_FORWARDED' => 'for="[2001:db8::7]"'])
+            ->assertJsonPath('ip', '2001:db8::7')
+            ->assertJsonPath('action', 'allow');
+    }
+
+    #[Test]
+    public function a_replay_behind_a_proxy_trusted_for_both_forwarding_headers_does_not_conflict(): void
+    {
+        TrustProxies::at('10.0.0.1');
+        TrustProxies::withHeaders(Request::HEADER_FORWARDED | Request::HEADER_X_FORWARDED_FOR);
+
+        $this->replayThrough(['REMOTE_ADDR' => '10.0.0.1', 'HTTP_FORWARDED' => 'for=203.0.113.5', 'HTTP_X_FORWARDED_FOR' => '203.0.113.5'])
+            ->assertJsonPath('ip', '203.0.113.5')
+            ->assertJsonPath('action', 'allow');
+    }
+
+    #[Test]
     public function without_a_trusted_proxy_the_replay_ignores_forwarding_headers(): void
     {
         $this->replayThrough(['REMOTE_ADDR' => '203.0.113.9', 'HTTP_X_FORWARDED_FOR' => '6.6.6.6', 'HTTP_X_FORWARDED_PROTO' => 'https'])
