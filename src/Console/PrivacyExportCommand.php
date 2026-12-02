@@ -25,7 +25,8 @@ final class PrivacyExportCommand extends Command
         {email : The email address to export}
         {--model=* : An app model using HasSpamVerdict to search too. Repeatable}
         {--column=* : The column holding the email on those models (default: the inputs.email keys). Repeatable}
-        {--output= : Write the JSON to this file instead of printing it}';
+        {--output= : Write the JSON to this file instead of printing it, readable by its owner only}
+        {--force : Overwrite the --output file when it exists}';
 
     protected $description = 'Export what Form Shield holds about one email address, as JSON';
 
@@ -69,7 +70,13 @@ final class PrivacyExportCommand extends Command
             return self::SUCCESS;
         }
 
-        if (@file_put_contents($output, $json.PHP_EOL) === false) {
+        if (! (bool) $this->option('force') && file_exists($output)) {
+            $this->error(sprintf('[%s] already exists. Pass --force to overwrite it.', $output));
+
+            return self::FAILURE;
+        }
+
+        if (! $this->writePrivately($output, $json.PHP_EOL)) {
             $this->error(sprintf('Could not write [%s].', $output));
 
             return self::FAILURE;
@@ -78,5 +85,28 @@ final class PrivacyExportCommand extends Command
         $this->components->info(sprintf('Exported to [%s].', $output));
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Write personal data readable by its owner only (0600). The data goes
+     * into a fresh file beside the target, which tempnam() creates as 0600,
+     * and is then moved into place, so the target is never readable by
+     * others, not even for a moment, and an existing file is replaced whole.
+     */
+    private function writePrivately(string $path, string $contents): bool
+    {
+        $temporary = @tempnam(dirname($path), '.form-shield-export-');
+
+        if ($temporary === false) {
+            return false;
+        }
+
+        if (! @chmod($temporary, 0600) || @file_put_contents($temporary, $contents) === false || ! @rename($temporary, $path)) {
+            @unlink($temporary);
+
+            return false;
+        }
+
+        return true;
     }
 }

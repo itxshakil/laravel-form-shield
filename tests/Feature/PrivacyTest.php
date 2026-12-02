@@ -80,6 +80,32 @@ final class PrivacyTest extends TestCase
     }
 
     #[Test]
+    public function the_export_file_is_private_and_never_overwritten_silently(): void
+    {
+        $this->log('jane@example.com');
+        $path = sys_get_temp_dir().'/form-shield-export-'.uniqid().'.json';
+        $export = ['email' => 'jane@example.com', '--output' => $path];
+
+        try {
+            self::assertSame(0, Artisan::call('form-shield:privacy:export', $export));
+            // Personal data: readable by the owner only.
+            self::assertSame(0600, fileperms($path) & 0777);
+
+            file_put_contents($path, 'keep me');
+            self::assertSame(1, Artisan::call('form-shield:privacy:export', $export));
+            self::assertStringContainsString('--force', Artisan::output());
+            self::assertSame('keep me', file_get_contents($path));
+
+            chmod($path, 0644);
+            self::assertSame(0, Artisan::call('form-shield:privacy:export', [...$export, '--force' => true]));
+            self::assertArrayHasKey('email_hash', json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR));
+            self::assertSame(0600, fileperms($path) & 0777);
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    #[Test]
     public function export_writes_to_a_file_and_covers_app_models(): void
     {
         $inquiry = Inquiry::createWithVerdict(['email' => 'Jane@example.com', 'message' => 'hi'], Verdict::flagged('honeypot'));

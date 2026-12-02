@@ -76,6 +76,8 @@ php artisan form-shield:privacy:erase jane@example.com
 ```
 
 The export is JSON, printed or written to `--output`.
+A file written with `--output` is readable by its owner only (mode 0600).
+An existing file is never overwritten unless you pass `--force`.
 It holds:
 
 - `log`: every built-in log row for the address, with the payload decrypted;
