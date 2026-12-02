@@ -28,6 +28,11 @@ final class Redactor
 
     private const MIN_PHONE_DIGITS = 7;
 
+    /** A bare domain, such as `seo-deals.example`. */
+    private const DOMAIN = '~[\p{L}\p{N}-]\.\p{L}{2,}~u';
+
+    private const MAX_NAME_WORDS = 4;
+
     /**
      * Scalars and nested arrays only, so uploaded files and objects never
      * escape as anything but a type placeholder. Redacted keys are dropped at
@@ -54,7 +59,7 @@ final class Redactor
      * The text the AI classifier may send: the message inputs only, with
      * emails and phone numbers replaced, links cut to their scheme and host
      * (a path becomes `[path]`), and each word of the sender's name (the
-     * `inputs.name` values) replaced. Nothing else of the submission is
+     * `inputs.name` values that look like a name, see nameLike()) replaced. Nothing else of the submission is
      * included. It is best effort: patterns can't find every personal detail.
      */
     public static function classifierText(Submission $submission, Policy $policy): string
@@ -62,7 +67,13 @@ final class Redactor
         $names = [];
 
         foreach ($submission->values($policy->inputKeys('name')) as $name) {
-            foreach (preg_split('~[\s,]+~u', mb_scrub($name, 'UTF-8')) ?: [] as $word) {
+            $words = array_values(array_filter(preg_split('~[\s,]+~u', mb_scrub($name, 'UTF-8')) ?: [], static fn (string $word): bool => $word !== ''));
+
+            if (! self::nameLike($name, $words)) {
+                continue;
+            }
+
+            foreach ($words as $word) {
                 if (mb_strlen($word) >= 2) {
                     $names[] = $word;
                 }
@@ -70,6 +81,21 @@ final class Redactor
         }
 
         return self::personalData(implode("\n\n", $policy->messages($submission)), $names);
+    }
+
+    /**
+     * Whether a name input looks like a person's name: at most 4 words, no
+     * digit and no link or domain. Anything else is a pitch typed into the
+     * name field, and its words stay visible in the message.
+     *
+     * @param  list<string>  $words
+     */
+    private static function nameLike(string $name, array $words): bool
+    {
+        return count($words) <= self::MAX_NAME_WORDS
+            && preg_match('~\p{N}~u', $name) !== 1
+            && preg_match(self::URL, $name) !== 1
+            && preg_match(self::DOMAIN, $name) !== 1;
     }
 
     /** @param list<string> $names */

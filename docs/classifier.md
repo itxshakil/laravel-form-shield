@@ -132,6 +132,9 @@ Before sending, the message text itself is cleaned:
 - phone numbers (7 digits or more, with spaces, dashes, dots, slashes or brackets between them) become `[phone]`;
 - links keep only their scheme and host: the query string and fragment are cut, and a path becomes `[path]`, so `https://example.com/u/jane?ref=jane#top` becomes `https://example.com/[path]`;
 - each word of the sender's name, read from the `inputs.name` inputs, becomes `[name]`, wherever it appears in the message.
+  This applies only to a name input that looks like a person's name: at most 4 words, with no digit and no link or domain.
+  Anything else is a pitch typed into the name field, and its words stay visible in the message, so the model can judge them.
+  A name of five words or more, or with a digit, is therefore sent as written where it appears in the message.
 
 Redaction is best effort.
 It is pattern-based, and it cannot find everything.

@@ -183,6 +183,37 @@ final class ClassifierTest extends TestCase
     }
 
     #[Test]
+    public function only_a_name_like_name_field_is_redacted(): void
+    {
+        config()->set('form-shield.threshold', 2);
+        $this->fakeReply(0.1);
+
+        // A pitch typed into the name field is no name: the words it shares with the message stay visible.
+        foreach (['Best SEO Services Agency Online', 'SEO 4 You', 'Visit seo-deals.example'] as $i => $name) {
+            $this->inspect(['name' => $name, 'message' => 'Best SEO 4 You at seo-deals.example, visit https://seo.example today.'], '198.51.100.'.(10 + $i));
+        }
+
+        $this->inspect(['name' => 'Mary Ann de la Cruz', 'message' => 'Mary here, with best wishes.'], '198.51.100.20');
+        $this->inspect(['name' => 'Jane Q. Doe', 'message' => 'Jane Doe here, with best wishes.'], '198.51.100.21');
+
+        $sent = [];
+        Http::assertSent(static function (Request $request) use (&$sent): bool {
+            $sent[] = $request->data()['messages'][1]['content'];
+
+            return true;
+        });
+
+        self::assertSame([
+            // Five words, a digit, a domain: not names.
+            'Best SEO 4 You at seo-deals.example, visit https://seo.example today.',
+            'Best SEO 4 You at seo-deals.example, visit https://seo.example today.',
+            'Best SEO 4 You at seo-deals.example, visit https://seo.example today.',
+            'Mary here, with best wishes.',
+            '[name] [name] here, with best wishes.',
+        ], $sent);
+    }
+
+    #[Test]
     public function a_link_keeps_only_its_host(): void
     {
         config()->set('form-shield.threshold', 2);
