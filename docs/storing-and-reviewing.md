@@ -115,7 +115,8 @@ Under `Model::shouldBeStrict()` you get an exception instead.
 Any other type throws an `InvalidArgumentException`.
 
 `$verdict->reasons()` lists the enforced findings in the order they are stored: the hard reason that flagged the row, then the enforced soft signals.
-Report-mode findings and the `would_*` findings are left out, and `Verdict::fromRecord($row)->reasons()` gives the same list.
+Report-mode findings and the `would_*` findings are left out, and `Verdict::fromRecord($row)->reasons()` gives the same reasons.
+On MySQL, whose JSON columns re-sort object keys, the soft signals of a rebuilt verdict can come back in another order.
 
 `markAsSpam()` and `markAsHam()` never touch `spam_reason`, `spam_score` or `spam_signals`, and they dispatch `SubmissionReviewed`.
 `markAsHam()` also runs the [held actions](held-actions.md) of the row, and `markAsSpam()` discards them.

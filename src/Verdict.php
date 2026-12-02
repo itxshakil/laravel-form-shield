@@ -396,7 +396,10 @@ final class Verdict implements JsonSerializable
      * The enforced findings as they are stored, in that order: the hard
      * reason that flagged the submission, then the enforced soft signals.
      * Report-mode findings and the `would_*` findings are left out, so a
-     * verdict rebuilt with `fromRecord()` gives the same list.
+     * verdict rebuilt with `fromRecord()` gives the same reasons. Their order
+     * then follows the stored `spam_signals`: MySQL's JSON type re-sorts
+     * object keys (shortest first), so there the soft signals may come back
+     * in another order.
      *
      * @return list<string>
      */
