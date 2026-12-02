@@ -21,7 +21,7 @@ The model answers with a spam probability between 0 and 1, and whether the messa
 | Answer | Finding |
 |---|---|
 | `spam_probability` of `classifier.spam_above` (0.8) or more | `classifier`, with the weight of `signals.classifier.weight` (3) |
-| `injection` true | `injection_like`, weight 0, with `classifier` among its patterns |
+| `injection` true | `injection_like` at its weight (0 by default), with `classifier` among its patterns |
 
 The re-score then recomputes the action, saves it on the record, and dispatches `SubmissionRescored`.
 A probability under `spam_above` adds nothing: the classifier never lowers a score.

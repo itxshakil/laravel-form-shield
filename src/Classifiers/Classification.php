@@ -34,7 +34,8 @@ use Throwable;
  *
  * A spam probability of `spam_above` or more adds the `classifier` finding
  * at the profile's `signals.classifier` weight and mode. `injection` adds
- * to `injection_like` (weight 0), with `classifier` among its patterns.
+ * `classifier` to the patterns of `injection_like`, keeping its weight, or
+ * adds the finding at the profile's `injection_like` weight (0 by default).
  * Any error adds nothing, is logged as a warning and is not retried.
  *
  * @internal
@@ -181,7 +182,7 @@ final class Classification
         foreach ($findings as $index => $finding) {
             if ($finding->signal === self::INJECTION) {
                 $patterns = Value::strings($finding->evidence['patterns'] ?? null);
-                $findings[$index] = new Finding(self::INJECTION, 0, false, [
+                $findings[$index] = new Finding(self::INJECTION, $finding->weight, false, [
                     ...$finding->evidence,
                     'patterns' => array_values(array_unique([...$patterns, self::SIGNAL])),
                 ], $finding->mode);
@@ -190,7 +191,7 @@ final class Classification
             }
         }
 
-        $findings[] = new Finding(self::INJECTION, 0, false, ['patterns' => [self::SIGNAL]], $this->mode($profile, self::INJECTION));
+        $findings[] = new Finding(self::INJECTION, $profile->weight(self::INJECTION), false, ['patterns' => [self::SIGNAL]], $this->mode($profile, self::INJECTION));
     }
 
     private function mode(Policy $profile, string $signal): string
