@@ -9,13 +9,24 @@ use Itxshakil\FormShield\Submission;
 
 /**
  * The one set of rules for what leaves a submission's raw input: the log
- * payload and the event snapshot both go through here.
+ * payload and the event snapshot both go through here, and so does the text
+ * the AI classifier sends out.
  */
 final class Redactor
 {
     private const ALWAYS_REDACTED = ['_token', '_method'];
 
     private const MAX_STRING = 10000;
+
+    /** A link with a scheme or a leading `www.`, up to whitespace or a quote. */
+    private const URL = '~(?:\bhttps?://|\bwww\.)[^\s<>"\']+~iu';
+
+    private const EMAIL = '~[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}~u';
+
+    /** A run of digits and separators; only one with 7 or more digits is a phone number, so prices and years stay. */
+    private const PHONE = '~(?<![\p{L}\p{N}])\+?\(?\d[\d\s().\-/]{5,}\d(?![\p{L}\p{N}])~u';
+
+    private const MIN_PHONE_DIGITS = 7;
 
     /**
      * Scalars and nested arrays only, so uploaded files and objects never
@@ -37,6 +48,48 @@ final class Redactor
 
         /** @var array<array-key, mixed> */
         return self::clean($submission->all(), $redact);
+    }
+
+    /**
+     * The text the AI classifier may send: the message inputs only, with
+     * emails and phone numbers replaced, query strings and fragments cut
+     * from links, and each word of the sender's name (the `inputs.name`
+     * values) replaced. Nothing else of the submission is included.
+     */
+    public static function classifierText(Submission $submission, Policy $policy): string
+    {
+        $names = [];
+
+        foreach ($submission->values($policy->inputKeys('name')) as $name) {
+            foreach (preg_split('~[\s,]+~u', mb_scrub($name, 'UTF-8')) ?: [] as $word) {
+                if (mb_strlen($word) >= 2) {
+                    $names[] = $word;
+                }
+            }
+        }
+
+        return self::personalData(implode("\n\n", $policy->messages($submission)), $names);
+    }
+
+    /** @param list<string> $names */
+    private static function personalData(string $text, array $names): string
+    {
+        $text = (string) preg_replace_callback(self::URL, static fn (array $match): string => (string) preg_replace('~[?#].*$~su', '', $match[0]), $text);
+        $text = (string) preg_replace(self::EMAIL, '[email]', $text);
+        $text = (string) preg_replace_callback(
+            self::PHONE,
+            static fn (array $match): string => preg_match_all('~\d~', $match[0]) >= self::MIN_PHONE_DIGITS ? '[phone]' : $match[0],
+            $text,
+        );
+
+        // Longest first, so "Annabel" is replaced before "Ann" could split it.
+        usort($names, static fn (string $a, string $b): int => mb_strlen($b) <=> mb_strlen($a));
+
+        foreach (array_unique($names) as $name) {
+            $text = (string) preg_replace('~(?<![\p{L}\p{N}])'.preg_quote($name, '~').'(?![\p{L}\p{N}])~iu', '[name]', $text);
+        }
+
+        return $text;
     }
 
     /** @param list<string> $redact */

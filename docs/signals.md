@@ -53,6 +53,7 @@ The names are also cases of `Itxshakil\FormShield\Enums\BuiltInSignal`.
 | `reputation` | 2 | *Report mode.* The sender's address, network, email, email domain, a link's host, or a labelled campaign within `campaign.options.max_distance` of the message has a local score of at least `signals.reputation.options.min_score` (3): spam labels minus ham labels, halved every 30 days. Learned from `markAsSpam()` and `markAsHam()`. Needs the reputation table. See [reputation](reputation.md). | A shared free-mail domain, carrier network or popular link host that a few spammers also used. |
 | `edge_bot_score` | 2 | *Report mode, and off until you name the headers.* The edge says the sender is a bot: a Cloudflare bot score below `signals.edge_bot_score.options.max_score` (30), or Vercel BotID's verdict `bot`. Read only from requests through a trusted proxy; a verified bot never fires it and becomes an agent actor. See [edge signals](edge.md). | Trusted proxies set too wide, so a client can forge the headers; a score that is low for a legitimate API client or a privacy-focused browser. |
 | `injection_like` | 0 | The message holds an instruction override ("ignore all previous instructions", in English, Spanish, French, German and Portuguese), a role marker (`system:` at the start of a line, `<|im_start|>`, `[INST]`, `<<SYS>>`, `### Instruction`), an invisible control character (zero-width space, direction mark, word joiner, byte order mark, or a bidi embedding, override or isolate), or a base64 block of 200+ characters. The zero-width joiner and non-joiner are not flagged: emoji and scripts such as Persian need them. A label, not a score. See [injection-like messages](#injection-like-messages). | Pasted system info (`System: macOS 14` on its own line); text pasted from a right-to-left editor that adds direction marks. |
+| `classifier` | 3 | Off until you turn on the [AI classifier](classifier.md). The model gave a grey-zone message a spam probability of `classifier.spam_above` (0.8) or more. Runs only in the queued re-score. | A model that reads a blunt sales enquiry as spam; check its precision in report mode first. |
 
 `no_js` never fires on a profile with `requires_token` off, because such a form has no script to run.
 
@@ -136,8 +137,9 @@ A domain that isn't a valid hostname, including an internationalised one, is nev
 Make your own slow signals deferred by implementing `DeferredSignal`.
 
 When the verdict is still under the threshold, it carries the deferred signals as pending (`$verdict->hasDeferredPending()`).
+It is also pending when the [AI classifier](classifier.md) is on and the score is in its grey zone.
 Saving that verdict on a record queues a `RescoreSubmission` job: `store.auto`, `FormShield::record()`, `createWithVerdict()`, or `applyVerdict()` followed by `save()`.
-The job runs the deferred signals on the stored record, saves the result, and fires `SubmissionRescored($record, $before, $after)`.
+The job runs the deferred signals on the stored record, then the classifier when it applies, saves the result, and fires `SubmissionRescored($record, $before, $after)`.
 A re-score can move a clean record into quarantine, so run a queue worker.
 It leaves a row a reviewer already decided alone, and it uses the policy the verdict was made for.
 

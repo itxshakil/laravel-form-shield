@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
 use Itxshakil\FormShield\Challenges\ChallengeManager;
+use Itxshakil\FormShield\Classifiers\LaravelAiClassifier;
+use Itxshakil\FormShield\Classifiers\MonthlyBudget;
 use Itxshakil\FormShield\Config\LegacyConfig;
 use Itxshakil\FormShield\Database\ReputationTable;
 use Itxshakil\FormShield\Profile;
@@ -41,7 +43,7 @@ final class DoctorCommand extends Command
 
     private int $failures = 0;
 
-    public function handle(Config $config, SubmissionRecorder $recorder, ChallengeManager $challenges): int
+    public function handle(Config $config, SubmissionRecorder $recorder, ChallengeManager $challenges, MonthlyBudget $budget): int
     {
         $this->checkAppKey($config);
         $this->checkPreviousKeys($config);
@@ -49,6 +51,7 @@ final class DoctorCommand extends Command
         $this->checkHashKey($config);
         $this->checkRawIdentifiers($config);
         $this->checkOutbound($config, $challenges);
+        $this->checkClassifier($config, $budget);
         $this->checkAgentOrigins($config);
         $this->checkHoneypotName($config);
         $this->checkCacheStores($config);
@@ -165,6 +168,7 @@ final class DoctorCommand extends Command
             ['label' => 'hcaptcha challenge', 'kind' => 'driver', 'driver' => 'hcaptcha'],
             ['label' => 'friendly_captcha challenge', 'kind' => 'driver', 'driver' => 'friendly_captcha'],
             ['label' => 'agent key directory', 'kind' => 'config', 'enabled' => 'form-shield.agents.enabled', 'reason' => 'form-shield.agents.reason'],
+            ['label' => 'AI classifier', 'kind' => 'config', 'enabled' => 'form-shield.classifier.enabled', 'reason' => 'form-shield.classifier.reason'],
         ];
     }
 
@@ -229,6 +233,42 @@ final class DoctorCommand extends Command
         }
 
         return [$enabled, $reasoned, sprintf('signals.%s.options.reason', $signal)];
+    }
+
+    /** The classifier's driver can run, and this month's spend is under the cap. */
+    private function checkClassifier(Config $config, MonthlyBudget $budget): void
+    {
+        if (! Value::bool($config->get('form-shield.classifier.enabled'))) {
+            return;
+        }
+
+        $driver = Value::string($config->get('form-shield.classifier.driver'), 'openai_compatible');
+
+        if ($driver === 'laravel_ai' && ! LaravelAiClassifier::available()) {
+            $this->reportFailure('Classifier driver [laravel_ai]', 'The Laravel AI SDK is not installed, so nothing is classified. Run: composer require laravel/ai, or set classifier.driver to openai_compatible.');
+        } elseif ($driver === 'openai_compatible' && (Value::string($config->get('form-shield.classifier.openai_compatible.url')) === '' || Value::string($config->get('form-shield.classifier.openai_compatible.model')) === '')) {
+            $this->reportFailure('Classifier driver [openai_compatible]', 'Set classifier.openai_compatible.url and .model (FORM_SHIELD_CLASSIFIER_URL and FORM_SHIELD_CLASSIFIER_MODEL), or nothing is classified.');
+        } else {
+            $this->reportPass(sprintf('Classifier driver [%s]', $driver));
+        }
+
+        $connection = Value::string($config->get('queue.default'));
+
+        if (Value::string($config->get('queue.connections.'.$connection.'.driver')) === 'sync') {
+            $this->reportWarning('Classifier queue', sprintf('The [%s] queue connection runs jobs inside the request, so the classifier call holds up the response. Use a real queue connection and run a worker.', $connection));
+        }
+
+        if ($budget->reached()) {
+            $this->reportWarning('Classifier monthly cap', sprintf(
+                'Spent %d of %d micros this month, so grey-zone submissions are not classified until the month rolls over. Raise classifier.monthly_cap_micros to resume.',
+                $budget->spent(),
+                $budget->cap(),
+            ));
+
+            return;
+        }
+
+        $this->reportPass(sprintf('Classifier monthly cap (%d of %d micros spent)', $budget->spent(), $budget->cap()));
     }
 
     /** Verifying any agent lets a request name the server the key directory is fetched from. */

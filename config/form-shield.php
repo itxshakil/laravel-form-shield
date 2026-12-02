@@ -279,6 +279,11 @@ return [
         // below, and only from a request that came through a trusted proxy.
         // It never fires for a verified bot. See docs/edge.md.
         'edge_bot_score' => ['enabled' => true, 'weight' => 2, 'mode' => 'report', 'options' => ['max_score' => 30]],
+
+        // `classifier` is the AI classifier's finding (see `classifier`
+        // below). It is not a signal of its own: this block sets the weight a
+        // spam answer adds, its mode, and turns it off for one profile.
+        'classifier' => ['enabled' => true, 'weight' => 3, 'mode' => 'enforce', 'options' => []],
     ],
 
     /*
@@ -328,6 +333,56 @@ return [
             'enabled' => (bool) env('FORM_SHIELD_FORM_DESCRIPTIONS', false),
             'max_age' => 300,
             'middleware' => [],
+        ],
+    ],
+
+    /*
+    | The AI classifier: a second opinion from a language model on a message
+    | whose score is within `grey_zone` under the quarantine threshold. It
+    | runs only in the queued re-score, so only for a verdict saved on a
+    | record, and never for a hard flag. Off by default: it sends the message
+    | text to the model's provider, so say why in `reason`.
+    |
+    | Before sending, emails and phone numbers are replaced, query strings
+    | are cut from links, and the sender's name (the `inputs.name` values) is
+    | removed. Only the message inputs are sent: no IP, user agent or header.
+    |
+    | An answer of `spam_above` or more adds the `classifier` finding. An
+    | answer that says the message tries to steer a model adds `injection_like`.
+    | Any error leaves the verdict as it was and logs a warning.
+    |
+    | `driver` is `openai_compatible` (any chat/completions endpoint: OpenAI or
+    | a local model server) or `laravel_ai` (needs `composer require laravel/ai`).
+    |
+    | Spend is capped per calendar month at `monthly_cap_micros` (millionths
+    | of your currency). A call costs its reported tokens at the `pricing`
+    | rates, or `flat_micros_per_call` when the provider reports none. Once
+    | the cap is reached, nothing is classified until the next month.
+    | See docs/classifier.md.
+    */
+
+    'classifier' => [
+        'enabled' => (bool) env('FORM_SHIELD_CLASSIFIER', false),
+        'driver' => env('FORM_SHIELD_CLASSIFIER_DRIVER', 'openai_compatible'),
+        'reason' => null,
+        'grey_zone' => 2,
+        'spam_above' => 0.8,
+        'timeout' => 15,
+        'monthly_cap_micros' => 5_000_000,
+        'pricing' => [
+            'input_micros_per_million_tokens' => 150_000,
+            'output_micros_per_million_tokens' => 600_000,
+            'flat_micros_per_call' => 200,
+        ],
+        'openai_compatible' => [
+            'url' => env('FORM_SHIELD_CLASSIFIER_URL', 'https://api.openai.com/v1'),
+            'model' => env('FORM_SHIELD_CLASSIFIER_MODEL'),
+            'key' => env('FORM_SHIELD_CLASSIFIER_KEY'),
+        ],
+        // Null uses the laravel/ai defaults (`ai.default` and its model).
+        'laravel_ai' => [
+            'provider' => env('FORM_SHIELD_CLASSIFIER_PROVIDER'),
+            'model' => env('FORM_SHIELD_CLASSIFIER_MODEL'),
         ],
     ],
 

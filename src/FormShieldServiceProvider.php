@@ -7,6 +7,7 @@ namespace Itxshakil\FormShield;
 use Composer\InstalledVersions;
 use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
+use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Foundation\CachesConfiguration;
 use Illuminate\Contracts\View\Factory as ViewFactory;
@@ -19,8 +20,11 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
+use InvalidArgumentException;
 use Itxshakil\FormShield\Agents\KeyDirectory;
 use Itxshakil\FormShield\Challenges\ChallengeManager;
+use Itxshakil\FormShield\Classifiers\LaravelAiClassifier;
+use Itxshakil\FormShield\Classifiers\OpenAiCompatibleClassifier;
 use Itxshakil\FormShield\Console\ColumnsCommand;
 use Itxshakil\FormShield\Console\DigestCommand;
 use Itxshakil\FormShield\Console\DoctorCommand;
@@ -31,6 +35,7 @@ use Itxshakil\FormShield\Console\ReportCommand;
 use Itxshakil\FormShield\Console\TuneCommand;
 use Itxshakil\FormShield\Console\UpgradeCommand;
 use Itxshakil\FormShield\Contracts\ChallengeDriver;
+use Itxshakil\FormShield\Contracts\Classifier;
 use Itxshakil\FormShield\Contracts\HostResolver;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\MxResolver;
@@ -67,6 +72,11 @@ final class FormShieldServiceProvider extends ServiceProvider
         $this->app->bindIf(SenderExemption::class, KnownSenderExemption::class);
         $this->app->bindIf(InspectorContract::class, Inspector::class);
         $this->app->bindIf(Recorder::class, SubmissionRecorder::class);
+        $this->app->bindIf(Classifier::class, static fn (Application $app): Classifier => match ($driver = Value::string($app->make(Config::class)->get('form-shield.classifier.driver'), 'openai_compatible')) {
+            'openai_compatible' => $app->make(OpenAiCompatibleClassifier::class),
+            'laravel_ai' => $app->make(LaravelAiClassifier::class),
+            default => throw new InvalidArgumentException(sprintf('Unknown form-shield.classifier.driver [%s]: use openai_compatible or laravel_ai, or bind your own %s.', $driver, Classifier::class)),
+        });
         $this->app->singleton(ChallengeManager::class);
         $this->app->bindIf(ChallengeDriver::class, static fn (Application $app): ChallengeDriver => $app->make(ChallengeManager::class)->forPolicy());
 

@@ -336,6 +336,7 @@ class ContactTest extends TestCase
 - [Rate limits and bans](docs/rate-limits.md)
 - [Challenges](docs/challenges.md): proof of work, Turnstile, hCaptcha and Friendly Captcha for the grey zone
 - [Held actions](docs/held-actions.md): side effects that wait for a reviewer
+- [AI classifier](docs/classifier.md): an opt-in second opinion from a language model on grey-zone messages, with redaction and a monthly cost cap
 - [Report-only mode](docs/report-only.md): see what a rule would do before it does it
 - [Events](docs/events.md)
 - [Testing your app](docs/testing.md)

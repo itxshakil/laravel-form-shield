@@ -7,6 +7,7 @@ namespace Itxshakil\FormShield;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Carbon;
+use Itxshakil\FormShield\Classifiers\Classification;
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\SenderExemption;
@@ -114,6 +115,7 @@ final class Inspector implements InspectorContract
         private readonly Dispatcher $events,
         private readonly PolicyRegistry $policies,
         private readonly BanList $bans,
+        private readonly Classification $classification,
     ) {}
 
     public function inspect(Submission $submission, string $profile = 'default'): Verdict
@@ -296,7 +298,10 @@ final class Inspector implements InspectorContract
 
         $this->runDeferred($submission, $profile, $findings, $hard, inline: true);
 
-        $pending = ! $hard && $this->score($findings) < $threshold && $this->pendingDeferred($profile) !== []
+        // The re-score is queued for the deferred signals left, or for the
+        // classifier when the score is already in its grey zone.
+        $pending = ! $hard && $this->score($findings) < $threshold
+            && ($this->pendingDeferred($profile) !== [] || $this->classification->wants($profile, $this->score($findings), $hard))
             ? SubmissionSnapshot::fromSubmission($submission, $profile)
             : null;
 
@@ -313,7 +318,8 @@ final class Inspector implements InspectorContract
     }
 
     /**
-     * Run the deferred signals a first pass left out, and fold their findings
+     * Run the deferred signals a first pass left out, then the AI classifier
+     * on a grey-zone score (see Classification), and fold their findings
      * into the verdict. Used by the queued re-score, whose submission is
      * rebuilt from a redacted snapshot without the address: a quarantine
      * found here is no strike toward a ban.
@@ -330,6 +336,7 @@ final class Inspector implements InspectorContract
             static fn (Finding $finding): bool => $finding->signal !== Finding::WOULD_CHALLENGE,
         ));
         $this->runDeferred($submission, $profile, $findings, $this->hasEnforcedHard($findings), inline: false);
+        $this->classification->classify($submission, $profile, $findings);
         $hard = $this->hasEnforcedHard($findings);
 
         return Verdict::make(

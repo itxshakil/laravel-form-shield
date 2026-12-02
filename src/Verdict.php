@@ -234,9 +234,10 @@ final class Verdict implements JsonSerializable
     }
 
     /**
-     * Whether deferred signals are still waiting. They run in a queued
-     * re-score once the verdict is saved on a record; without one, they
-     * don't run (unless a signal opted in with `options.inline`).
+     * Whether a re-score is still waiting: deferred signals, or the AI
+     * classifier for a grey-zone score. It runs in a queued job once the
+     * verdict is saved on a record; without one, it doesn't run (unless a
+     * deferred signal opted in with `options.inline`).
      */
     public function hasDeferredPending(): bool
     {
