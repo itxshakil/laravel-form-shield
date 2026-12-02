@@ -124,6 +124,12 @@ final class ClassifierTest extends TestCase
         config()->set('form-shield.signals.classifier.enabled', false);
         $this->inspect();
         Http::assertSentCount(1);
+
+        // A 1.x profile signals list that doesn't name it leaves it out too.
+        config()->set('form-shield.signals.classifier.enabled', true);
+        config()->set('form-shield.profiles.default', ['signals' => ['disposable_email']]);
+        $this->inspect();
+        Http::assertSentCount(1);
     }
 
     #[Test]

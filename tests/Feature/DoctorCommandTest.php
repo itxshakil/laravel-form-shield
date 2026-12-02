@@ -61,6 +61,18 @@ final class DoctorCommandTest extends TestCase
     }
 
     #[Test]
+    public function a_1x_signals_list_that_leaves_out_v2_signals_warns(): void
+    {
+        config()->set('form-shield.profiles.contact', ['signals' => ['no_js', 'duplicate']]);
+
+        [, $output] = $this->doctor();
+
+        self::assertStringContainsString('Profile [contact] signals list', $output);
+        self::assertStringContainsString('campaign', $output);
+        self::assertStringNotContainsString('Profile [default] signals list', $output);
+    }
+
+    #[Test]
     public function a_1x_key_beside_the_default_signals_block_does_not_warn(): void
     {
         // The package's own signals block is always merged in: only a changed value counts as set.

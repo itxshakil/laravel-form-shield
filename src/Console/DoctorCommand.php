@@ -492,6 +492,13 @@ final class DoctorCommand extends Command
                 );
             }
 
+            if ($profile->listedOut() !== []) {
+                $this->reportWarning(
+                    sprintf('Profile [%s] signals list', $profile->name),
+                    sprintf('This 1.x list leaves out %s, so they don\'t run for it. Name them in the list, or replace it with a signals map.', implode(', ', $profile->listedOut())),
+                );
+            }
+
             foreach ($profile->weights() as $signal => $weight) {
                 if ($weight >= $profile->quarantineThreshold()) {
                     $this->reportWarning(

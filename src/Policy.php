@@ -50,6 +50,9 @@ class Policy
     /** The values of `agent_policy`. */
     public const AGENT_POLICIES = [self::AGENTS_ALLOW, self::AGENTS_SCORE, self::AGENTS_BLOCK];
 
+    /** Signals a 1.x profile `signals` list never turns off: see runsSignal(). */
+    private const NEVER_LISTED = ['honeypot_with_js', 'injection_like'];
+
     /**
      * The OWASP Automated Threats (OAT) a form can face, id => name, for
      * `threat()`. See docs/owasp.md for which form fits which.
@@ -684,10 +687,34 @@ class Policy
         return Value::bool($this->signals[$signal]['enabled'] ?? true, true);
     }
 
-    /** Whether a soft signal runs: enabled, and named by this profile's 1.x `signals` list when it has one. */
+    /**
+     * Whether a soft signal runs: enabled, and named by this profile's 1.x
+     * `signals` list when it has one. A list never turns off the labels
+     * listed in NEVER_LISTED: 1.x always ran `honeypot_with_js`, and
+     * `injection_like` adds no weight.
+     */
     public function runsSignal(string $signal): bool
     {
-        return $this->enabled($signal) && ($this->only === null || in_array($signal, $this->only, true));
+        return $this->enabled($signal)
+            && ($this->only === null || in_array($signal, $this->only, true) || in_array($signal, self::NEVER_LISTED, true));
+    }
+
+    /**
+     * The enabled signals this profile's 1.x `signals` list leaves out, so
+     * they don't run for it: often signals 1.x didn't have. Empty without a list.
+     *
+     * @return list<string>
+     */
+    public function listedOut(): array
+    {
+        if ($this->only === null) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            array_map(strval(...), array_keys($this->signals)),
+            fn (string $signal): bool => $this->enabled($signal) && ! $this->runsSignal($signal),
+        ));
     }
 
     public function mode(string $signal): SignalMode

@@ -120,6 +120,8 @@ Everything else is replaced.
 
 A disabled signal does not run for the profile, hard signals included.
 The 1.x keys (`weights`, `allowed_scripts`, `busy_network_after`, `email_dns_check`, `disposable_domains`, `content`) still work in a profile, and a 1.x `signals` list still means "run only these soft signals".
+Signals added in 2.0 (`campaign`, `reputation`, `classifier` and the others) don't run for a profile with a list unless the list names them, and `form-shield:doctor` warns about each one left out.
+A list never turns off `honeypot_with_js` or the weight-0 `injection_like` label.
 
 ## Forms without a token
 

@@ -24,8 +24,8 @@ use Throwable;
  * It runs in the queued re-score only, after the deferred signals, and only
  * while all of these hold:
  *
- *   - `classifier.enabled` is on, and the profile's `signals.classifier`
- *     block is not turned off;
+ *   - `classifier.enabled` is on, and the profile runs the `classifier`
+ *     signal (its block is not turned off, and a 1.x `signals` list names it);
  *   - no hard finding decided the verdict;
  *   - the score is under the quarantine threshold by at most `grey_zone`.
  *     At or over the threshold the classifier could only agree, so the call
@@ -54,7 +54,7 @@ final class Classification
     /** Whether a verdict with this score is one the classifier looks at: the budget aside. */
     public function wants(Policy $profile, int $score, bool $hard): bool
     {
-        if ($hard || ! $this->enabled() || ! $profile->enabled(self::SIGNAL)) {
+        if ($hard || ! $this->enabled() || ! $profile->runsSignal(self::SIGNAL)) {
             return false;
         }
 
@@ -97,7 +97,7 @@ final class Classification
             ], mode: $this->mode($profile, self::SIGNAL));
         }
 
-        if ($result->injection && $profile->enabled(self::INJECTION)) {
+        if ($result->injection && $profile->runsSignal(self::INJECTION)) {
             $this->labelInjection($profile, $findings);
         }
     }

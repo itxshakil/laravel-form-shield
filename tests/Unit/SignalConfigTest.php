@@ -153,6 +153,23 @@ final class SignalConfigTest extends TestCase
     }
 
     #[Test]
+    public function a_profile_signals_list_never_turns_off_the_labels_1x_had_no_name_for(): void
+    {
+        $config = $this->packageConfig();
+        $config['profiles']['contact'] = ['signals' => ['no_js']];
+
+        $profile = Profile::resolve('contact', $config);
+
+        self::assertTrue($profile->runsSignal('injection_like'));
+        self::assertTrue($profile->runsSignal('honeypot_with_js'));
+        self::assertFalse($profile->runsSignal('campaign'));
+        self::assertContains('campaign', $profile->listedOut());
+        self::assertNotContains('injection_like', $profile->listedOut());
+        self::assertNotContains('no_js', $profile->listedOut());
+        self::assertSame([], Profile::resolve('default', $config)->listedOut());
+    }
+
+    #[Test]
     public function profile_level_legacy_keys_override_the_top_level(): void
     {
         $config = $this->packageConfig();
