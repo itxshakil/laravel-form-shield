@@ -52,9 +52,13 @@ use Itxshakil\FormShield\Http\Controllers\ChallengeController;
 use Itxshakil\FormShield\Http\Controllers\FieldsController;
 use Itxshakil\FormShield\Http\Controllers\FormDescriptionController;
 use Itxshakil\FormShield\Http\Middleware\InspectSubmission;
+use Itxshakil\FormShield\Pulse\FormShieldCard;
+use Itxshakil\FormShield\Pulse\FormShieldRecorder;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\View\Components\FormShield as FormShieldComponent;
+use Laravel\Pulse\Pulse;
+use Livewire\LivewireManager;
 
 final class FormShieldServiceProvider extends ServiceProvider
 {
@@ -130,6 +134,8 @@ final class FormShieldServiceProvider extends ServiceProvider
         if (Value::bool($this->app->make('config')->get('form-shield.challenge.enabled'), true)) {
             $this->registerChallengeRoute();
         }
+
+        $this->registerPulse();
 
         if ($this->app->runningInConsole()) {
             $this->commands([ReportCommand::class, InstallCommand::class, ColumnsCommand::class, DoctorCommand::class, DigestCommand::class, UpgradeCommand::class, TuneCommand::class, PrivacyExportCommand::class, PrivacyEraseCommand::class]);
@@ -283,6 +289,27 @@ final class FormShieldServiceProvider extends ServiceProvider
     }
 
     /** The agent-facing form descriptions. Off by default: see docs/agents.md. */
+    /**
+     * The Pulse recorder and card, only when Pulse is installed.
+     * An app that lists the recorder in `pulse.recorders` itself keeps its own settings.
+     */
+    private function registerPulse(): void
+    {
+        if (! class_exists(Pulse::class) || ! class_exists(LivewireManager::class)) {
+            return;
+        }
+
+        $config = $this->app->make(Config::class);
+
+        if (Value::bool($config->get('pulse.enabled')) && ! array_key_exists(FormShieldRecorder::class, Value::map($config->get('pulse.recorders')))) {
+            $this->app->make(Pulse::class)->register([FormShieldRecorder::class => []]);
+        }
+
+        $this->callAfterResolving('livewire', static function (LivewireManager $livewire): void {
+            $livewire->component('form-shield-pulse', FormShieldCard::class);
+        });
+    }
+
     private function registerDescriptionRoute(): void
     {
         Route::name('form-shield.description')
