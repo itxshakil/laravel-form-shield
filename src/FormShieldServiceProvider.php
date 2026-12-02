@@ -8,10 +8,12 @@ use Composer\InstalledVersions;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Foundation\CachesConfiguration;
 use Illuminate\Contracts\View\Factory as ViewFactory;
+use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
@@ -30,6 +32,7 @@ use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\MxResolver;
 use Itxshakil\FormShield\Contracts\Recorder;
 use Itxshakil\FormShield\Contracts\SenderExemption;
+use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Database\ReputationTable;
 use Itxshakil\FormShield\Database\SpamColumns;
 use Itxshakil\FormShield\Dns\NativeMxResolver;
@@ -82,6 +85,9 @@ final class FormShieldServiceProvider extends ServiceProvider
 
         SpamColumns::register();
         ReputationTable::register();
+
+        // A migration run in this process may add what the probe remembered as missing.
+        Event::listen(MigrationsEnded::class, ColumnProbe::flush(...));
 
         Request::macro('spamVerdict', function (): ?Verdict {
             /** @var Request $this */

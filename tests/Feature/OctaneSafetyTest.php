@@ -93,7 +93,7 @@ final class OctaneSafetyTest extends TestCase
     }
 
     #[Test]
-    public function a_missing_column_is_probed_again(): void
+    public function a_missing_column_is_remembered_briefly_then_probed_again(): void
     {
         $model = new class extends \Illuminate\Database\Eloquent\Model
         {
@@ -104,9 +104,41 @@ final class OctaneSafetyTest extends TestCase
         \Illuminate\Support\Facades\Schema::create('fs_probe_tmp', static fn ($t) => $t->id());
 
         self::assertFalse(ColumnProbe::has($model, 'later'));
+        self::assertFalse(ColumnProbe::hasTable(null, 'fs_probe_later'));
 
         \Illuminate\Support\Facades\Schema::table('fs_probe_tmp', static fn ($t) => $t->string('later')->nullable());
+        \Illuminate\Support\Facades\Schema::create('fs_probe_later', static fn ($t) => $t->id());
+
+        // Another worker ran the migration: this one asks again once the answer expires.
+        self::assertFalse(ColumnProbe::has($model, 'later'));
+        self::assertFalse(ColumnProbe::hasTable(null, 'fs_probe_later'));
+
+        $this->travel(ColumnProbe::MISSING_TTL)->seconds();
 
         self::assertTrue(ColumnProbe::has($model, 'later'));
+        self::assertTrue(ColumnProbe::hasTable(null, 'fs_probe_later'));
+    }
+
+    #[Test]
+    public function a_migration_in_this_process_forgets_the_missing_answers(): void
+    {
+        self::assertFalse(ColumnProbe::hasTable(null, 'fs_probe_migrated'));
+
+        \Illuminate\Support\Facades\Schema::create('fs_probe_migrated', static fn ($t) => $t->id());
+        event(new \Illuminate\Database\Events\MigrationsEnded('up'));
+
+        self::assertTrue(ColumnProbe::hasTable(null, 'fs_probe_migrated'));
+    }
+
+    #[Test]
+    public function a_present_column_is_not_probed_again(): void
+    {
+        \Illuminate\Support\Facades\Schema::create('fs_probe_kept', static fn ($t) => $t->id());
+
+        self::assertTrue(ColumnProbe::hasTable(null, 'fs_probe_kept'));
+
+        \Illuminate\Support\Facades\DB::enableQueryLog();
+        self::assertTrue(ColumnProbe::hasTable(null, 'fs_probe_kept'));
+        self::assertSame([], \Illuminate\Support\Facades\DB::getQueryLog());
     }
 }

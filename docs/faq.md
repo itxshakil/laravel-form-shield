@@ -45,7 +45,7 @@ Nothing keeps per-request state in a worker.
 Signals are resolved fresh for every inspection.
 The disposable domain file is reread whenever its modification time or size changes, and a missing file is retried.
 Registrations (`FormShield::extend()` and code policies) are configuration: define them in a service provider's `boot()`, never while handling a request.
-A column that a migration added after the worker booted is picked up without a restart.
+A column or table that a migration added after the worker booted is picked up without a restart, within a minute: a missing one is remembered for 60 seconds, so requests don't ask the schema each time.
 
 **Does it work without a database?**
 Inspection does (it needs the cache only).
