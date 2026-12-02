@@ -50,6 +50,12 @@ final class Hasher
         return self::hash(mb_strtolower(trim($email)));
     }
 
+    /** The keyed hash of a domain name, such as an email's domain or a link's host. */
+    public static function domain(string $domain): string
+    {
+        return self::hash(mb_strtolower(trim($domain, " \t\n\r\0\x0B.")));
+    }
+
     /**
      * A message fingerprint (16 hex digits) as it is stored: XORed with a
      * mask derived from the hash key. XOR keeps the distance between any two

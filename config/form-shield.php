@@ -259,6 +259,25 @@ return [
         // no keystroke, and submitted under `min_ms` after the first input.
         // The shield script sends only that summary; it stays silent without it.
         'behaviour' => ['enabled' => true, 'weight' => 1, 'mode' => 'report', 'options' => ['min_ms' => 1500]],
+
+        // `reputation` fires when the sender's address, network, email, email
+        // domain, a link's host or the campaign of the message has a local
+        // score (spam labels minus ham labels, decayed) of at least
+        // `min_score`. It learns from markAsSpam() and markAsHam() only. It
+        // ships in report mode: free-mail domains, carrier networks and big
+        // link hosts are shared, so check its precision in the report before
+        // enforcing it. Needs the form_shield_reputation table.
+        'reputation' => ['enabled' => true, 'weight' => 2, 'mode' => 'report', 'options' => ['min_score' => 3]],
+    ],
+
+    /*
+    | Local reputation. Each review label counts once per identifier, and the
+    | counts halve every `half_life_days`, so an address that stops sending
+    | spam is forgiven. The keys are hashed with FORM_SHIELD_HASH_KEY.
+    */
+
+    'reputation' => [
+        'half_life_days' => 30,
     ],
 
     /*

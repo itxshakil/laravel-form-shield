@@ -27,6 +27,11 @@ final class Value
         return is_string($value) && is_numeric($value) ? (int) $value : $default;
     }
 
+    public static function float(mixed $value, float $default = 0.0): float
+    {
+        return is_int($value) || is_float($value) || (is_string($value) && is_numeric($value)) ? (float) $value : $default;
+    }
+
     public static function nullableInt(mixed $value): ?int
     {
         return is_int($value) || (is_string($value) && is_numeric($value)) ? (int) $value : null;

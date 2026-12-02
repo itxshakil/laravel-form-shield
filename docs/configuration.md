@@ -31,7 +31,8 @@ The important ones:
 | `middleware` | reject 429, pass expired | What the middleware rejects. |
 | `events` | `true` | Whether the package dispatches its events. |
 | `route` | disabled | The JSON fields endpoint. |
-| `hash_key` | `FORM_SHIELD_HASH_KEY` | Secret for the hashed identifiers in the log. Keep it apart from `APP_KEY`. |
+| `hash_key` | `FORM_SHIELD_HASH_KEY` | Secret for the hashed identifiers in the log and the reputation table. Keep it apart from `APP_KEY`. |
+| `reputation` | `half_life_days` 30 | How fast review labels fade from the local reputation. See [reputation](reputation.md). |
 | `store` | manual, encrypted, hashed, 90 days | The built-in submissions log, and `raw_identifiers` to keep the raw IP and email too. See [storing and reviewing](storing-and-reviewing.md#option-2-the-built-in-log). |
 | `digest` | no recipients | Who gets `form-shield:digest`, and its review link. See [the quarantine digest](storing-and-reviewing.md#the-quarantine-digest). |
 | `profiles` | `default` | Per-form overrides. See [policies](policies.md). |
@@ -53,7 +54,7 @@ The important ones:
 | Exemption model | Fails when the exemption is on and `exemption.model` isn't an Eloquent model. |
 | Log table | Fails when `store.auto` is on and the table doesn't exist, and warns when it lacks the 2.0 hash or `spam_held` columns. |
 | Deferred signal `no_mx` | Warns when it is on, `store.auto` is off and its `options.inline` is off: it then runs only for the verdicts your app saves. |
-| Reputation table | Warns when a profile runs the `campaign` signal and the `form_shield_reputation` table doesn't exist: the signal then never fires. |
+| Reputation table | Warns when a profile runs the `campaign` or `reputation` signal and the `form_shield_reputation` table doesn't exist: the signals then never fire, and review labels teach nothing. |
 | `pcre.jit` | Warns when it is off for the CLI. Check the web server's PHP too. |
 
 Trusted proxies can't be checked from the command line.

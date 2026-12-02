@@ -106,6 +106,7 @@ Under `Model::shouldBeStrict()` you get an exception instead.
 
 `markAsSpam()` and `markAsHam()` never touch `spam_reason`, `spam_score` or `spam_signals`, and they dispatch `SubmissionReviewed`.
 `markAsHam()` also runs the [held actions](held-actions.md) of the row, and `markAsSpam()` discards them.
+Both also teach the local [reputation](reputation.md) the identifiers the row holds.
 
 ## Option 2: the built-in log
 

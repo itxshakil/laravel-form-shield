@@ -325,12 +325,16 @@ final class DoctorCommand extends Command
         );
     }
 
-    /** The `campaign` signal stays quiet, without a failure, until its table exists. */
+    /** The `campaign` and `reputation` signals stay quiet, without a failure, until their table exists. */
     private function checkReputationTable(Config $config): void
     {
         $uses = array_filter(
             $this->profileNames($config),
-            static fn (string $name): bool => Profile::resolve($name, Value::map($config->get('form-shield')))->runsSignal('campaign'),
+            static function (string $name) use ($config): bool {
+                $profile = Profile::resolve($name, Value::map($config->get('form-shield')));
+
+                return $profile->runsSignal('campaign') || $profile->runsSignal('reputation');
+            },
         );
 
         if ($uses === []) {
@@ -342,7 +346,7 @@ final class DoctorCommand extends Command
         try {
             $exists = Schema::hasTable(ReputationTable::NAME);
         } catch (Throwable $e) {
-            $this->reportWarning($check, 'The campaign signal is on, but the database could not be reached: '.$e->getMessage());
+            $this->reportWarning($check, 'The campaign or reputation signal is on, but the database could not be reached: '.$e->getMessage());
 
             return;
         }
@@ -350,7 +354,7 @@ final class DoctorCommand extends Command
         if (! $exists) {
             $this->reportWarning(
                 $check,
-                'Missing, so the campaign never fires. Run: php artisan vendor:publish --tag=form-shield-reputation-migration && php artisan migrate',
+                'Missing, so campaign and reputation never fire, and review labels teach nothing. Run: php artisan vendor:publish --tag=form-shield-reputation-migration && php artisan migrate',
             );
 
             return;

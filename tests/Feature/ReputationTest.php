@@ -1,0 +1,352 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\Tests\Feature;
+
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Schema;
+use Itxshakil\FormShield\Content\SimHash;
+use Itxshakil\FormShield\Database\ReputationTable;
+use Itxshakil\FormShield\Facades\FormShield;
+use Itxshakil\FormShield\Finding;
+use Itxshakil\FormShield\Models\ShieldSubmission;
+use Itxshakil\FormShield\Submission;
+use Itxshakil\FormShield\Support\Hasher;
+use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
+use Itxshakil\FormShield\Tests\Fixtures\Inquiry;
+use Itxshakil\FormShield\Tests\Fixtures\ParaphrasedSpam;
+use Itxshakil\FormShield\Tests\TestCase;
+use Itxshakil\FormShield\Verdict;
+use PHPUnit\Framework\Attributes\Test;
+
+final class ReputationTest extends TestCase
+{
+    use CreatesTables;
+
+    private int $sender = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->createTables();
+        (require __DIR__.'/../../database/migrations/create_form_shield_submissions_table.php.stub')->up();
+        (require __DIR__.'/../../database/migrations/create_form_shield_reputation_table.php.stub')->up();
+    }
+
+    /** A logged submission from the address, with its own email and message so only the address repeats. */
+    private function logged(string $ip, ?string $email = null, ?string $message = null): ShieldSubmission
+    {
+        $this->sender++;
+        $submission = Submission::fromArray($this->humanPayload([
+            'email' => $email ?? 'sender'.$this->sender.'@example'.$this->sender.'.net',
+            'message' => $message ?? 'Message number '.$this->sender.' about my order.',
+        ]), $ip, 'Mozilla/5.0');
+
+        $record = FormShield::record($submission, FormShield::inspect($submission));
+        self::assertInstanceOf(ShieldSubmission::class, $record);
+
+        return $record;
+    }
+
+    /** @param array<string, mixed> $overrides */
+    private function inspect(string $ip = '192.0.2.200', array $overrides = []): Verdict
+    {
+        return FormShield::inspect(Submission::fromArray($this->humanPayload($overrides + [
+            'email' => 'someone@unrelated.org',
+            'message' => 'A message nobody has labelled yet.',
+        ]), $ip, 'Mozilla/5.0'));
+    }
+
+    private function reputation(Verdict $verdict): ?Finding
+    {
+        foreach ($verdict->findings as $finding) {
+            if ($finding->signal === 'reputation') {
+                return $finding;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array{spam: float, ham: float} */
+    private function counters(string $kind, string $key): array
+    {
+        $row = DB::table(ReputationTable::NAME)->where('kind', $kind)->where('key', $key)->whereNull('policy')->sole();
+
+        return ['spam' => (float) $row->spam, 'ham' => (float) $row->ham];
+    }
+
+    #[Test]
+    public function three_spam_labels_make_an_ip_bad(): void
+    {
+        $this->logged('198.51.100.7')->markAsSpam();
+        $this->logged('198.51.100.7')->markAsSpam();
+
+        self::assertNull($this->reputation($this->inspect('198.51.100.7')));
+
+        $this->logged('198.51.100.7')->markAsSpam();
+
+        $finding = $this->reputation($this->inspect('198.51.100.7'));
+
+        self::assertNotNull($finding);
+        self::assertSame(2, $finding->weight);
+        self::assertSame(['ip', 'network'], $finding->evidence['kinds']);
+        self::assertNull($this->reputation($this->inspect('203.0.113.9')));
+    }
+
+    #[Test]
+    public function a_ham_label_offsets_spam(): void
+    {
+        foreach (range(1, 3) as $label) {
+            $this->logged('198.51.100.7')->markAsSpam();
+        }
+
+        $this->logged('198.51.100.7')->markAsHam();
+
+        self::assertNull($this->reputation($this->inspect('198.51.100.7')));
+        self::assertEqualsWithDelta(['spam' => 3.0, 'ham' => 1.0], $this->counters('ip', Hasher::ip('198.51.100.7')), 0.0001);
+    }
+
+    #[Test]
+    public function reputation_decays(): void
+    {
+        foreach (range(1, 4) as $label) {
+            $this->logged('198.51.100.7')->markAsSpam();
+        }
+
+        self::assertNotNull($this->reputation($this->inspect('198.51.100.7')));
+
+        // One half-life later, 4 counts for 2.
+        Carbon::setTestNow(Carbon::now()->addDays(30));
+
+        self::assertNull($this->reputation($this->inspect('198.51.100.7')));
+
+        // Decayed on write too: 2 left, plus one new label.
+        $this->logged('198.51.100.7')->markAsSpam();
+
+        self::assertEqualsWithDelta(['spam' => 3.0, 'ham' => 0.0], $this->counters('ip', Hasher::ip('198.51.100.7')), 0.0001);
+        self::assertNotNull($this->reputation($this->inspect('198.51.100.7')));
+    }
+
+    #[Test]
+    public function reputation_survives_app_key_rotation(): void
+    {
+        foreach (range(1, 3) as $label) {
+            $this->logged('198.51.100.7')->markAsSpam();
+        }
+
+        config()->set('app.key', 'base64:'.base64_encode(str_repeat('r', 32)));
+        $this->app->forgetInstance('encrypter');
+        Crypt::clearResolvedInstance('encrypter');
+
+        self::assertSame(['ip', 'network'], $this->reputation($this->inspect('198.51.100.7'))?->evidence['kinds']);
+    }
+
+    #[Test]
+    public function relabel_moves_counts(): void
+    {
+        $record = $this->logged('198.51.100.7');
+        $key = Hasher::ip('198.51.100.7');
+
+        $record->markAsSpam();
+        $record->markAsSpam();
+
+        self::assertEqualsWithDelta(['spam' => 1.0, 'ham' => 0.0], $this->counters('ip', $key), 0.0001);
+
+        $record->markAsHam();
+
+        self::assertEqualsWithDelta(['spam' => 0.0, 'ham' => 1.0], $this->counters('ip', $key), 0.0001);
+
+        $record->markAsHam();
+        $record->markAsSpam();
+
+        self::assertEqualsWithDelta(['spam' => 1.0, 'ham' => 0.0], $this->counters('ip', $key), 0.0001);
+    }
+
+    #[Test]
+    public function a_relabel_takes_back_only_what_is_left_of_the_old_label(): void
+    {
+        $record = $this->logged('198.51.100.7');
+        $record->markAsSpam();
+        $this->logged('198.51.100.7')->markAsSpam();
+
+        Carbon::setTestNow(Carbon::now()->addDays(30));
+        $record->markAsHam();
+
+        // Two spam labels decayed to 1.0; the first one's 0.5 is taken back.
+        self::assertEqualsWithDelta(['spam' => 0.5, 'ham' => 1.0], $this->counters('ip', Hasher::ip('198.51.100.7')), 0.0001);
+    }
+
+    #[Test]
+    public function an_app_model_teaches_its_email_domain_and_link_hosts(): void
+    {
+        foreach (range(1, 3) as $label) {
+            Inquiry::createWithVerdict([
+                'name' => 'Seller '.$label,
+                'email' => 'seller'.$label.'@spammy-domain.test',
+                'message' => 'Cheap followers at https://www.followers-shop.test/offer'.$label,
+            ], Verdict::clean())->markAsSpam();
+        }
+
+        $verdict = $this->inspect(overrides: [
+            'email' => 'other@spammy-domain.test',
+            'message' => 'Have a look at http://followers-shop.test today.',
+        ]);
+
+        self::assertSame(['email_domain', 'url_host'], $this->reputation($verdict)?->evidence['kinds']);
+        self::assertSame(0, DB::table(ReputationTable::NAME)->whereIn('kind', ['ip', 'network'])->count());
+    }
+
+    #[Test]
+    public function an_app_model_teaches_the_address_of_its_linked_log_row(): void
+    {
+        foreach (range(1, 3) as $label) {
+            $submission = Submission::fromArray($this->humanPayload(['email' => 'l'.$label.'@example.com', 'message' => 'Order '.$label]), '198.51.100.7');
+            $verdict = FormShield::inspect($submission);
+            $inquiry = Inquiry::createWithVerdict(['email' => 'l'.$label.'@example.com', 'message' => 'Order '.$label], $verdict);
+            FormShield::record($submission, $verdict, $inquiry);
+
+            $inquiry->markAsSpam();
+        }
+
+        self::assertSame(['ip', 'network'], $this->reputation($this->inspect('198.51.100.7'))?->evidence['kinds']);
+    }
+
+    #[Test]
+    public function a_payload_that_no_longer_decrypts_still_teaches_the_hashes(): void
+    {
+        $records = array_map(fn (int $label): ShieldSubmission => $this->logged('198.51.100.7'), range(1, 3));
+
+        config()->set('app.key', 'base64:'.base64_encode(str_repeat('r', 32)));
+        $this->app->forgetInstance('encrypter');
+        Crypt::clearResolvedInstance('encrypter');
+        Exceptions::fake();
+
+        foreach ($records as $record) {
+            $record->markAsSpam();
+        }
+
+        Exceptions::assertReportedCount(3);
+        Exceptions::assertReported(DecryptException::class);
+        self::assertSame(['ip', 'network'], $this->reputation($this->inspect('198.51.100.7'))?->evidence['kinds']);
+    }
+
+    #[Test]
+    public function an_email_labelled_three_times_fires(): void
+    {
+        foreach (range(1, 3) as $label) {
+            Inquiry::createWithVerdict(['email' => 'Repeat@Example.com', 'message' => 'Order '.$label], Verdict::clean())->markAsSpam();
+        }
+
+        self::assertContains('email', $this->reputation($this->inspect(overrides: ['email' => 'repeat@example.com']))?->evidence['kinds'] ?? []);
+    }
+
+    #[Test]
+    public function a_labelled_campaign_marks_its_near_copies(): void
+    {
+        [$first, $second] = ParaphrasedSpam::campaigns()['explainer_video'];
+        $campaign = Hasher::fingerprint(SimHash::of($first));
+
+        foreach (range(1, 3) as $label) {
+            $record = Inquiry::createWithVerdict(['email' => 'c'.$label.'@example.com', 'message' => 'x'], Verdict::clean());
+            $record->forceFill(['spam_campaign' => $campaign])->save();
+            $record->markAsSpam();
+        }
+
+        self::assertSame(['fingerprint'], $this->reputation($this->inspect(overrides: ['message' => $second]))?->evidence['kinds']);
+        self::assertNull($this->reputation($this->inspect(overrides: ['message' => ParaphrasedSpam::unrelated()[0]])));
+    }
+
+    #[Test]
+    public function learned_fingerprints_stay_out_of_campaign_counts(): void
+    {
+        $campaign = Hasher::fingerprint(SimHash::of(ParaphrasedSpam::campaigns()['explainer_video'][0]));
+        $record = Inquiry::createWithVerdict(['email' => 'c@example.com', 'message' => 'x'], Verdict::clean());
+        $record->forceFill(['spam_campaign' => $campaign])->save();
+        $record->markAsSpam();
+
+        self::assertSame(1, DB::table(ReputationTable::NAME)->where('kind', 'fingerprint')->whereNull('policy')->count());
+        self::assertSame(0, DB::table(ReputationTable::NAME)->where('kind', 'fingerprint')->where('policy', 'default')->count());
+    }
+
+    #[Test]
+    public function rows_hold_keyed_hashes_and_evidence_holds_kinds_only(): void
+    {
+        foreach (range(1, 3) as $label) {
+            $this->logged('198.51.100.7', 'jane@leaky.test', 'See https://leaky.test/page')->markAsSpam();
+        }
+
+        $rows = json_encode(DB::table(ReputationTable::NAME)->get());
+        $finding = $this->reputation($this->inspect('198.51.100.7', ['email' => 'jane@leaky.test', 'message' => 'See https://leaky.test/page']));
+
+        self::assertIsString($rows);
+        self::assertStringNotContainsString('198.51.100', $rows);
+        self::assertStringNotContainsString('leaky', $rows);
+        self::assertSame(['email', 'email_domain', 'ip', 'network', 'url_host'], $finding?->evidence['kinds']);
+        self::assertSame(['kinds'], array_keys($finding->evidence));
+    }
+
+    #[Test]
+    public function a_detector_label_is_not_learned(): void
+    {
+        $this->logged('198.51.100.7');
+
+        self::assertSame(0, DB::table(ReputationTable::NAME)->count());
+    }
+
+    #[Test]
+    public function the_signal_ships_in_report_mode(): void
+    {
+        foreach (range(1, 3) as $label) {
+            $this->logged('198.51.100.7')->markAsSpam();
+        }
+
+        $verdict = $this->inspect('198.51.100.7');
+
+        self::assertFalse($this->reputation($verdict)?->enforced());
+        self::assertSame(0, $verdict->score);
+
+        config()->set('form-shield.signals.reputation.mode', 'enforce');
+
+        self::assertSame(2, $this->inspect('198.51.100.7', ['email' => 'second@unrelated.org'])->score);
+    }
+
+    #[Test]
+    public function a_missing_table_skips_learning_and_scoring_quietly(): void
+    {
+        Schema::drop(ReputationTable::NAME);
+
+        foreach (range(1, 3) as $label) {
+            $record = $this->logged('198.51.100.7')->markAsSpam();
+            self::assertTrue($record->fresh()?->is_spam);
+        }
+
+        $verdict = $this->inspect('198.51.100.7');
+
+        self::assertNull($this->reputation($verdict));
+        self::assertNotContains('signal_failed', array_map(static fn (Finding $finding): string => $finding->signal, $verdict->findings));
+    }
+
+    #[Test]
+    public function the_doctor_warns_when_the_table_is_missing(): void
+    {
+        config()->set('form-shield.signals.campaign.enabled', false);
+
+        Artisan::call('form-shield:doctor');
+        self::assertMatchesRegularExpression('/Reputation table \[form_shield_reputation\] \.+ OK/', Artisan::output());
+
+        Schema::drop(ReputationTable::NAME);
+
+        self::assertSame(0, Artisan::call('form-shield:doctor'));
+        $output = Artisan::output();
+        self::assertMatchesRegularExpression('/Reputation table \[form_shield_reputation\] \.+ WARN/', $output);
+        self::assertStringContainsString('reputation never fire', $output);
+    }
+}

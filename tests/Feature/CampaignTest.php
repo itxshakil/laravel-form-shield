@@ -240,7 +240,7 @@ final class CampaignTest extends TestCase
         self::assertSame(0, Artisan::call('form-shield:doctor'));
         $output = Artisan::output();
         self::assertMatchesRegularExpression('/Reputation table \[form_shield_reputation\] \.+ WARN/', $output);
-        self::assertStringContainsString('campaign never fires', $output);
+        self::assertStringContainsString('campaign and reputation never fire', $output);
     }
 
     #[Test]

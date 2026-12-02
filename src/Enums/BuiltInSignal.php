@@ -20,6 +20,7 @@ use Itxshakil\FormShield\Signals\LinkMarkup;
 use Itxshakil\FormShield\Signals\NoJavaScript;
 use Itxshakil\FormShield\Signals\NoMxRecord;
 use Itxshakil\FormShield\Signals\NoUserAgent;
+use Itxshakil\FormShield\Signals\Reputation;
 use Itxshakil\FormShield\Signals\UnexpectedFields;
 use Itxshakil\FormShield\Signals\UrlInName;
 
@@ -48,6 +49,7 @@ enum BuiltInSignal: string
     case InjectionLike = 'injection_like';
     case HeaderMismatch = 'header_mismatch';
     case Behaviour = 'behaviour';
+    case Reputation = 'reputation';
 
     public function kind(): SignalKind
     {
@@ -75,6 +77,7 @@ enum BuiltInSignal: string
             self::InjectionLike => InjectionLike::class,
             self::HeaderMismatch => HeaderMismatch::class,
             self::Behaviour => Behaviour::class,
+            self::Reputation => Reputation::class,
         };
     }
 }

@@ -15,6 +15,7 @@ use Itxshakil\FormShield\Events\SubmissionReleased;
 use Itxshakil\FormShield\Events\SubmissionReviewed;
 use Itxshakil\FormShield\HeldActions;
 use Itxshakil\FormShield\Jobs\RescoreSubmission;
+use Itxshakil\FormShield\Reputation\ReputationStore;
 use Itxshakil\FormShield\SubmissionSnapshot;
 use Itxshakil\FormShield\Verdict;
 use Throwable;
@@ -200,6 +201,9 @@ trait HasSpamVerdict
             $fresh = $this->newQuery()->whereKey($this->getKey())->lockForUpdate()->first();
             $held = $fresh?->getAttribute('spam_held');
 
+            // Learn from the label while the row still holds the one it replaces.
+            $this->learnReputation($fresh ?? $this, $isSpam);
+
             $this->forceFill([
                 'is_spam' => $isSpam,
                 'spam_source' => SpamSource::Reviewer,
@@ -228,6 +232,19 @@ trait HasSpamVerdict
         }
 
         return $this;
+    }
+
+    /**
+     * A failure to learn is reported and never undoes the review. On the
+     * same connection the learning runs in a savepoint, rolled back alone.
+     */
+    private function learnReputation(Model $previous, bool $isSpam): void
+    {
+        try {
+            app(ReputationStore::class)->learn($previous, $isSpam);
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 
     /**

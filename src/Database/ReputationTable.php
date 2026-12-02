@@ -17,7 +17,9 @@ use Illuminate\Database\Schema\Blueprint;
  *
  *   - `bucket` narrows a lookup (for a fingerprint, its top 16 bits);
  *   - `spam` and `ham` are counters, stored as floats;
- *   - `policy` scopes a row to one form's policy, when it belongs to one;
+ *   - `policy` scopes a row to one form's policy, when it belongs to one:
+ *     the `campaign` signal's fingerprints have one, the review-learned
+ *     counters (see ReputationStore) never do;
  *   - `seen_at` is when the evidence was last seen.
  *
  * @internal
