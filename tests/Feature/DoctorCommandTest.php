@@ -69,7 +69,15 @@ final class DoctorCommandTest extends TestCase
 
         self::assertStringContainsString('Profile [contact] signals list', $output);
         self::assertStringContainsString('campaign', $output);
+        // A 1.x signal left out was the list's choice; the classifier is off.
+        self::assertStringNotContainsString('gibberish', $output);
+        self::assertStringNotContainsString('classifier', $output);
         self::assertStringNotContainsString('Profile [default] signals list', $output);
+
+        config()->set('form-shield.classifier.enabled', true);
+        [, $output] = $this->doctor();
+
+        self::assertMatchesRegularExpression('/leaves out [^\n]*classifier/', $output);
     }
 
     #[Test]

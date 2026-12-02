@@ -166,6 +166,7 @@ final class SignalConfigTest extends TestCase
         self::assertContains('campaign', $profile->listedOut());
         self::assertNotContains('injection_like', $profile->listedOut());
         self::assertNotContains('no_js', $profile->listedOut());
+        self::assertNotContains('gibberish', $profile->listedOut(), 'a 1.x signal left out was the list\'s choice');
         self::assertSame([], Profile::resolve('default', $config)->listedOut());
     }
 

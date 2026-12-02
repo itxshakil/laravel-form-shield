@@ -700,8 +700,9 @@ class Policy
     }
 
     /**
-     * The enabled signals this profile's 1.x `signals` list leaves out, so
-     * they don't run for it: often signals 1.x didn't have. Empty without a list.
+     * The enabled signals 1.x didn't have that this profile's 1.x `signals`
+     * list leaves out, so they don't run for it. A 1.x signal left out was
+     * the list's choice. Empty without a list.
      *
      * @return list<string>
      */
@@ -713,7 +714,7 @@ class Policy
 
         return array_values(array_filter(
             array_map(strval(...), array_keys($this->signals)),
-            fn (string $signal): bool => $this->enabled($signal) && ! $this->runsSignal($signal),
+            fn (string $signal): bool => ! in_array($signal, LegacyConfig::SIGNALS, true) && $this->enabled($signal) && ! $this->runsSignal($signal),
         ));
     }
 

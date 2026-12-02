@@ -40,6 +40,12 @@ final class LegacyConfig
 
     private const CONTENT_SIGNALS = ['excessive_links', 'link_markup', 'blocked_phrase'];
 
+    /** The soft signals 1.x had: the names a 1.x profile `signals` list could hold. */
+    public const SIGNALS = [
+        'honeypot_with_js', 'no_js', 'duplicate', 'disposable_email', 'no_mx', 'foreign_script', 'no_user_agent',
+        'url_in_name', 'gibberish', 'unexpected_fields', 'excessive_links', 'link_markup', 'blocked_phrase', 'busy_network',
+    ];
+
     /** @var array<string, array<string, mixed>>|null */
     private static ?array $defaults = null;
 

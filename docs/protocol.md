@@ -332,7 +332,7 @@ The steps run in this order:
 2. Keep the first 20,000 code points and drop the rest (PHP `mb_substr($text, 0, 20000)`).
    The cut is counted in code points, not bytes, and comes before composing and lowercasing, which can change the count.
 3. Compose to Unicode Normalization Form C (NFC), PHP `Normalizer::normalize($text, Normalizer::FORM_C)`.
-   This always runs: without ext-intl, the polyfill that Laravel requires does the same.
+   This always runs: without ext-intl, symfony/polyfill-intl-normalizer, which Laravel installs through symfony/console and symfony/string, does the same.
 4. Lowercase with full Unicode case mapping (PHP `mb_strtolower`).
    This includes the one-to-many mappings, such as `İ` (U+0130) to `i` followed by U+0307.
    A capital sigma at the end of a word becomes `ς` (U+03C2), as PHP 8.3 and later do.

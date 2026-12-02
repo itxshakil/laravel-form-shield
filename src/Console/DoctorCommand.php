@@ -15,6 +15,7 @@ use InvalidArgumentException;
 use Itxshakil\FormShield\Agents\AppHosts;
 use Itxshakil\FormShield\Agents\KeyDirectory;
 use Itxshakil\FormShield\Challenges\ChallengeManager;
+use Itxshakil\FormShield\Classifiers\Classification;
 use Itxshakil\FormShield\Classifiers\LaravelAiClassifier;
 use Itxshakil\FormShield\Classifiers\MonthlyBudget;
 use Itxshakil\FormShield\Config\LegacyConfig;
@@ -504,10 +505,16 @@ final class DoctorCommand extends Command
                 );
             }
 
-            if ($profile->listedOut() !== []) {
+            // The classifier counts only when it is on at all.
+            $listedOut = array_values(array_filter(
+                $profile->listedOut(),
+                static fn (string $signal): bool => $signal !== Classification::SIGNAL || Value::bool($config->get('form-shield.classifier.enabled')),
+            ));
+
+            if ($listedOut !== []) {
                 $this->reportWarning(
                     sprintf('Profile [%s] signals list', $profile->name),
-                    sprintf('This 1.x list leaves out %s, so they don\'t run for it. Name them in the list, or replace it with a signals map.', implode(', ', $profile->listedOut())),
+                    sprintf('This 1.x list leaves out %s, added in 2.0, so they don\'t run for it. Name them in the list, or replace it with a signals map.', implode(', ', $listedOut)),
                 );
             }
 
