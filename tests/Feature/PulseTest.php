@@ -40,6 +40,8 @@ final class PulseTest extends TestCase
             self::markTestSkipped('laravel/pulse\'s migration does not run on MySQL 9.');
         }
 
+        parent::defineDatabaseMigrations();
+
         $this->loadMigrationsFrom(dirname((string) (new ReflectionClass(PulseServiceProvider::class))->getFileName(), 2).'/database/migrations');
     }
 

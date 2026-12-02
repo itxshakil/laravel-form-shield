@@ -25,11 +25,6 @@ abstract class TestCase extends Orchestra
     {
         parent::setUp();
 
-        // A server database outlives the test: start each one on an empty schema.
-        if (DB::connection()->getDriverName() !== 'sqlite') {
-            Schema::dropAllTables();
-        }
-
         ColumnProbe::flush();
         DisposableEmail::flush();
         Carbon::setTestNow('2026-10-03 12:00:00');
@@ -40,6 +35,17 @@ abstract class TestCase extends Orchestra
         // The known-sender exemption queries a users table; only DB-backed tests turn it on.
         config()->set('form-shield.exemption.model', Fixtures\User::class);
         config()->set('form-shield.exemption.enabled', false);
+    }
+
+    /**
+     * A server database outlives the test: start each one on an empty schema,
+     * before any test's own migrations run.
+     */
+    protected function defineDatabaseMigrations(): void
+    {
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            Schema::dropAllTables();
+        }
     }
 
     protected function tearDown(): void
