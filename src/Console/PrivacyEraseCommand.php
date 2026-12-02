@@ -55,16 +55,15 @@ final class PrivacyEraseCommand extends Command
             return self::FAILURE;
         }
 
-        $data = PersonalData::for($email);
-        $columns = Value::strings($this->option('column'));
+        $erased = PersonalData::for($email)->erase($models, Value::strings($this->option('column')));
 
-        $this->components->twoColumnDetail('Log rows deleted', (string) $data->eraseLog());
+        $this->components->twoColumnDetail('Log rows deleted', (string) $erased['log']);
 
-        foreach ($models as $model) {
-            $this->components->twoColumnDetail(sprintf('[%s] rows cleared', $model), (string) $data->eraseModel($model, $columns));
+        foreach ($erased['models'] as $model => $count) {
+            $this->components->twoColumnDetail(sprintf('[%s] rows cleared', $model), (string) $count);
         }
 
-        $this->components->twoColumnDetail('Reputation rows deleted', (string) $data->eraseReputation());
+        $this->components->twoColumnDetail('Reputation rows deleted', (string) $erased['reputation']);
 
         return self::SUCCESS;
     }

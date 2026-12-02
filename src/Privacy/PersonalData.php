@@ -154,31 +154,31 @@ final class PersonalData
             ->all());
     }
 
-    /** Delete the address's built-in log rows. Returns how many. */
-    public function eraseLog(): int
-    {
-        return $this->logQuery()?->toBase()->delete() ?? 0;
-    }
-
     /**
-     * Reset the spam columns of the address's rows in an app model, without
-     * model events, so no re-score is queued. Returns how many rows.
+     * Erase what is held about the address, and say how many rows changed.
      *
-     * @param  class-string<Model>  $model
-     * @param  list<string>  $columns
+     * The app models go first: their rows are found partly through the log
+     * rows linked to them, which are deleted next. Their spam columns are
+     * reset without model events, so no re-score is queued.
+     *
+     * @param  list<class-string<Model>>  $models
+     * @param  list<string>  $columns  The email columns to match on the models; empty for every `inputs.email` key.
+     * @return array{models: array<class-string<Model>, int>, log: int, reputation: int}
      */
-    public function eraseModel(string $model, array $columns = []): int
+    public function erase(array $models, array $columns = []): array
     {
-        $instance = new $model;
-        $values = array_intersect_key(self::CLEARED, array_flip($this->spamColumns($instance)));
+        $cleared = [];
 
-        return $this->modelQuery($model, $columns)->toBase()->update($values);
-    }
+        foreach ($models as $model) {
+            $values = array_intersect_key(self::CLEARED, array_flip($this->spamColumns(new $model)));
+            $cleared[$model] = $this->modelQuery($model, $columns)->toBase()->update($values);
+        }
 
-    /** Delete the address's reputation rows. Returns how many. */
-    public function eraseReputation(): int
-    {
-        return $this->reputationQuery()?->delete() ?? 0;
+        return [
+            'models' => $cleared,
+            'log' => $this->logQuery()?->toBase()->delete() ?? 0,
+            'reputation' => $this->reputationQuery()?->delete() ?? 0,
+        ];
     }
 
     /** @return Builder<ShieldSubmission>|null Null when the log table doesn't exist. */

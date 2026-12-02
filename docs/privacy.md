@@ -5,13 +5,14 @@ It describes the package's behaviour; what your privacy notice says is up to you
 
 ## What is stored
 
-Form Shield stores nothing about a visitor until your app stores a verdict, or turns on the built-in log.
+Every inspection writes short-lived counters to your cache, and, once the reputation table exists, the `campaign` signal keeps a masked fingerprint of each message long enough to group it.
+Rows about a submission itself are written only when your app stores a verdict, or turns on the built-in log.
 
 | Where | What | How long |
 |---|---|---|
 | Your own table (`spamColumns()`) | The verdict: action, reason, score, signal names and weights, the policy name, the review label, and a campaign fingerprint. No address or message. | As long as your record. |
 | `form_shield_submissions` (the built-in log) | The posted input minus the shield fields and the `store.redact` keys, encrypted with your app key; keyed hashes of the IP address, network and email; the user agent; the verdict columns. | Unreviewed rows: `store.retention_days`, or the policy's `retainDays()`. Reviewed rows: until you delete them. |
-| `form_shield_reputation` | Spam and ham counts under keyed hashes of an address, network, email, email domain or link host, and masked message fingerprints. Never a raw address or message. | Counts halve every `reputation.half_life_days` (30). |
+| `form_shield_reputation` | Spam and ham counts learned from review labels, under keyed hashes of an address, network, email, email domain or link host, or a masked message fingerprint; and the `campaign` signal's masked fingerprints per policy. Never a raw address or message. | Learned counts lose half their weight every `reputation.half_life_days` (30), but the rows stay until you delete them. Campaign fingerprints are pruned once older than the signal's `window_seconds`. |
 | Your cache | Rate-limit, ban, duplicate and exemption counters, keyed by keyed hashes. A parked submission during a challenge, encrypted. | A day or less for counters; bans up to `bans.memory_seconds`; a parked submission for `challenge.park_seconds`. |
 
 The raw `ip` and `email` columns of the log stay empty unless `store.raw_identifiers` is on.

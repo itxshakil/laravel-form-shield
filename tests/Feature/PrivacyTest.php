@@ -176,6 +176,23 @@ final class PrivacyTest extends TestCase
     }
 
     #[Test]
+    public function erase_clears_app_records_found_only_through_the_log(): void
+    {
+        $linked = Inquiry::createWithVerdict(['email' => null, 'message' => 'Keep me'], Verdict::flagged('honeypot'));
+        $row = $this->log('jane@example.com', subject: $linked);
+
+        $code = Artisan::call('form-shield:privacy:erase', ['email' => 'jane@example.com', '--model' => [Inquiry::class], '--force' => true]);
+
+        self::assertSame(0, $code, Artisan::output());
+        self::assertNull(ShieldSubmission::query()->find($row->id));
+
+        $fresh = Inquiry::query()->findOrFail($linked->id);
+        self::assertNull($fresh->spam_reason);
+        self::assertFalse($fresh->is_spam);
+        self::assertSame('Keep me', $fresh->getAttribute('message'));
+    }
+
+    #[Test]
     public function retention_is_per_policy(): void
     {
         config()->set('form-shield.store.retention_days', 90);
