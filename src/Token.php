@@ -31,7 +31,12 @@ final class Token
         return $this->v2->mint($profile, $this->session($sessionId));
     }
 
-    /** Mint as if the form was rendered at `$issuedAt`. For tests. */
+    /**
+     * Mint as if the form was rendered at `$issuedAt`. For tests: use
+     * `InteractsWithFormShield::formShieldFields()` rather than calling it.
+     *
+     * @internal
+     */
     public function mintAt(int $issuedAt, string $profile = 'default', ?string $sessionId = null): string
     {
         return $this->v2->mint($profile, $this->session($sessionId), $issuedAt);
