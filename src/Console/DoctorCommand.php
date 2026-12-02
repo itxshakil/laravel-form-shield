@@ -6,9 +6,12 @@ namespace Itxshakil\FormShield\Console;
 
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Config\Repository as Config;
+use Illuminate\Contracts\Routing\UrlGenerator;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Routing\Router;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
+use InvalidArgumentException;
 use Itxshakil\FormShield\Agents\AppHosts;
 use Itxshakil\FormShield\Agents\KeyDirectory;
 use Itxshakil\FormShield\Challenges\ChallengeManager;
@@ -47,7 +50,7 @@ final class DoctorCommand extends Command
 
     private int $failures = 0;
 
-    public function handle(Config $config, SubmissionRecorder $recorder, ChallengeManager $challenges, MonthlyBudget $budget, PolicyRegistry $policies): int
+    public function handle(Config $config, SubmissionRecorder $recorder, ChallengeManager $challenges, MonthlyBudget $budget, PolicyRegistry $policies, Router $router, UrlGenerator $url): int
     {
         // Artisan keeps one command instance: a second run counts afresh.
         $this->failures = 0;
@@ -63,6 +66,7 @@ final class DoctorCommand extends Command
         $this->checkAgentHosts($config);
         $this->checkAgentFetch($config);
         $this->checkAllowedAgents($config, $policies);
+        $this->checkFormDescriptions($config, $policies, $router, $url);
         $this->checkEdgeSecret($config);
         $this->checkHoneypotName($config);
         $this->checkCacheStores($config);
@@ -356,6 +360,42 @@ final class DoctorCommand extends Command
                     'agent_policy is allow with no allowed_agents, so it acts as score: a verified signature proves key ownership, not trust, and anyone with a domain can publish keys. List the agent identities to allow.',
                 );
             }
+        }
+    }
+
+    /**
+     * Each described form: the block must be well formed, and an action that
+     * is neither a URL nor a path must name a route. Any other action would be
+     * served as a relative path, sending agents to a page that isn't there.
+     */
+    private function checkFormDescriptions(Config $config, PolicyRegistry $policies, Router $router, UrlGenerator $url): void
+    {
+        $shield = Value::map($config->get('form-shield'));
+
+        foreach (array_values(array_unique([...$this->profileNames($config), ...$policies->names()])) as $name) {
+            $label = sprintf('Form description [%s]', $name);
+
+            try {
+                $description = $policies->resolve($name, $shield)->description();
+            } catch (InvalidArgumentException $exception) {
+                $this->reportFailure($label, $exception->getMessage());
+
+                continue;
+            }
+
+            if ($description === null) {
+                continue;
+            }
+
+            $action = $description->action;
+
+            if ($action !== null && ! $url->isValidUrl($action) && ! str_starts_with($action, '/') && ! $router->has($action)) {
+                $this->reportFailure($label, sprintf('The action [%s] is not a route name. Name a route, or give a path starting with / or a full URL.', $action));
+
+                continue;
+            }
+
+            $this->reportPass($label);
         }
     }
 

@@ -220,6 +220,7 @@ The action is a full URL, a path such as `/contact`, or a route name.
 A path or a route name is made absolute with `app.url`, never with the host of the request that reads the description, so set `APP_URL` to your public URL.
 The method is `POST` (the default) or `GET`.
 An unknown type, an empty purpose or another method throws an `InvalidArgumentException` when the policy is declared.
+`form-shield:doctor` reports an error for a malformed description in config, and for an action that is neither a URL, a path starting with `/`, nor the name of a route.
 
 Or describe it in the config, under the profile of the same name:
 

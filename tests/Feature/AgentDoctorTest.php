@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Route;
 use Itxshakil\FormShield\Agents\KeyDirectory;
 use Itxshakil\FormShield\Facades\FormShield;
 use Itxshakil\FormShield\Tests\TestCase;
@@ -130,5 +131,37 @@ final class AgentDoctorTest extends TestCase
 
         self::assertSame(1, $code, $output);
         self::assertMatchesRegularExpression('/Agent key fetch \[ext-curl\] \.+ FAIL/', $output);
+    }
+
+    #[Test]
+    public function a_described_action_naming_an_unknown_route_is_an_error(): void
+    {
+        Route::post('/contact', static fn () => 'ok')->name('contact.store');
+        $this->app['router']->getRoutes()->refreshNameLookups();
+        config()->set('form-shield.profiles.contact', ['description' => ['purpose' => 'Ask a question.', 'fields' => ['email' => 'email'], 'action' => 'contact.store']]);
+        config()->set('form-shield.profiles.signup', ['description' => ['purpose' => 'Sign up.', 'fields' => ['email' => 'email'], 'action' => 'signup.store']]);
+        config()->set('form-shield.profiles.quote', ['description' => ['purpose' => 'Get a quote.', 'fields' => ['email' => 'email'], 'action' => '/quote']]);
+
+        [$code, $output] = $this->doctor();
+
+        self::assertSame(1, $code, $output);
+        self::assertMatchesRegularExpression('/Form description \[signup\] \.+ FAIL/', $output);
+        self::assertStringContainsString('[signup.store] is not a route name', $output);
+        self::assertMatchesRegularExpression('/Form description \[contact\] \.+ OK/', $output);
+        self::assertMatchesRegularExpression('/Form description \[quote\] \.+ OK/', $output);
+    }
+
+    #[Test]
+    public function a_malformed_form_description_is_an_error(): void
+    {
+        config()->set('form-shield.profiles.contact', ['description' => ['purpose' => 'Ask a question.', 'fields' => ['email' => 'email'], 'method' => 'PUT']]);
+        FormShield::policy('signup')->describe('Sign up.', ['email' => 'email'], action: 'https://shop.example/signup');
+
+        [$code, $output] = $this->doctor();
+
+        self::assertSame(1, $code, $output);
+        self::assertMatchesRegularExpression('/Form description \[contact\] \.+ FAIL/', $output);
+        self::assertStringContainsString('use GET or POST', $output);
+        self::assertMatchesRegularExpression('/Form description \[signup\] \.+ OK/', $output);
     }
 }
