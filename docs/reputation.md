@@ -38,10 +38,12 @@ A record can only teach what it still holds:
 
 A key's score is its spam count minus its ham count.
 Counts halve every `reputation.half_life_days` (30), so an address that stops sending spam is forgiven, and a reused address that changed hands recovers.
+A row whose spam and ham counts have both faded under 0.05 is deleted on about one label in a hundred, so the table needs no scheduled job.
 Each row stores its counts as they were at its `updated_at`, and they are decayed on every read and write.
 
 The signal fires when any key's score is at least `signals.reputation.options.min_score` (3).
 For a message long enough to fingerprint, a labelled campaign counts when it is within `signals.campaign.options.max_distance` (14) bits of the message, so a reworded copy still matches.
+The lookup reads at most `signals.reputation.options.max_scan` (1000) of the most recently labelled fingerprints.
 The finding's evidence lists the kinds that fired, such as `['ip', 'network']`, never the keys.
 
 ```php

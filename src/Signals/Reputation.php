@@ -27,7 +27,10 @@ use Itxshakil\FormShield\Support\Value;
  * quarantined, so ham labels that would offset a shared key are rare. Watch
  * its precision in the report before you enforce it.
  *
- * One local query; until the table exists the signal doesn't run.
+ * A labelled campaign is looked for among at most `max_scan` (1000) of the
+ * most recently labelled fingerprints.
+ *
+ * Two local queries; until the table exists the signal doesn't run.
  */
 final class Reputation implements Evaluates
 {
@@ -49,6 +52,7 @@ final class Reputation implements Evaluates
             $this->store->keysFor($submission, $profile),
             $fingerprint,
             Value::int($profile->option('campaign', 'max_distance'), Campaign::MAX_DISTANCE),
+            Value::int($profile->option($this->name(), 'max_scan'), ReputationStore::MAX_SCAN),
         );
 
         $minimum = Value::int($profile->option($this->name(), 'min_score'), self::MIN_SCORE);

@@ -11,6 +11,7 @@ use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Lottery;
 use Itxshakil\FormShield\Content\SimHash;
 use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Database\ReputationTable;
@@ -43,6 +44,9 @@ use Throwable;
  * label changes nothing, and flipping it takes back what is left of the old
  * label (decayed since `reviewed_at`) before adding the new one.
  *
+ * A row whose decayed spam and ham have both faded under 0.05 is deleted,
+ * on about one label in a hundred, so the table needs no scheduled job.
+ *
  * Until the table exists, nothing is learned or read.
  */
 final class ReputationStore
@@ -56,6 +60,18 @@ final class ReputationStore
 
     /** Beyond ten half-lives, less than a thousandth of a count is left. */
     private const READ_HALF_LIVES = 10;
+
+    /** The most labelled fingerprints one lookup reads: the most recently labelled. */
+    public const MAX_SCAN = 1000;
+
+    /** A row whose decayed spam and ham are both under this is pruned. */
+    public const PRUNE_BELOW = 0.05;
+
+    /** One write in this many prunes, on its way out. */
+    private const PRUNE_ODDS = 100;
+
+    /** The most rows one prune looks at, the longest unchanged first. */
+    private const PRUNE_BATCH = 1000;
 
     public function __construct(
         private readonly DatabaseManager $db,
@@ -103,6 +119,46 @@ final class ReputationStore
                 }
             }
         });
+
+        Lottery::odds(1, self::PRUNE_ODDS)->winner(fn () => $this->prune($connection, $now))->choose();
+    }
+
+    /**
+     * Delete the learned rows whose decayed spam and ham are both under
+     * PRUNE_BELOW, among the longest unchanged. Decay can't be computed
+     * portably in SQL, so it is computed here and the rows are deleted by id.
+     * In its own savepoint: a failure is reported, rolls back alone, and
+     * never undoes the label.
+     */
+    private function prune(ConnectionInterface $connection, Carbon $now): void
+    {
+        try {
+            $connection->transaction(function () use ($connection, $now): void {
+                $faded = [];
+
+                $rows = $connection->table(ReputationTable::NAME)
+                    ->whereNull('policy')
+                    ->orderBy('updated_at')
+                    ->orderBy('id')
+                    ->limit(self::PRUNE_BATCH)
+                    ->get(['id', 'spam', 'ham', 'updated_at']);
+
+                foreach ($rows as $row) {
+                    $updated = $this->updatedAt($row->updated_at, $now);
+
+                    if ($this->decay(Value::float($row->spam), $updated, $now) < self::PRUNE_BELOW
+                        && $this->decay(Value::float($row->ham), $updated, $now) < self::PRUNE_BELOW) {
+                        $faded[] = $row->id;
+                    }
+                }
+
+                if ($faded !== []) {
+                    $connection->table(ReputationTable::NAME)->whereIn('id', $faded)->delete();
+                }
+            });
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 
     /**
@@ -129,12 +185,13 @@ final class ReputationStore
     /**
      * The decayed score of each kind: the highest of its keys. A stored
      * fingerprint counts when it is within `$maxDistance` bits of
-     * `$fingerprint`. One query.
+     * `$fingerprint`; of those, at most `$maxScan` of the most recently
+     * labelled are read. One query for the keys, one for the fingerprints.
      *
      * @param  array<string, list<string>>  $keys
      * @return array<string, float>
      */
-    public function scores(array $keys, ?string $fingerprint, int $maxDistance): array
+    public function scores(array $keys, ?string $fingerprint, int $maxDistance, int $maxScan = self::MAX_SCAN): array
     {
         $keys = array_filter($keys);
 
@@ -143,20 +200,32 @@ final class ReputationStore
         }
 
         $now = Carbon::now();
-        $rows = $this->db->connection()->table(ReputationTable::NAME)
-            ->whereNull('policy')
-            ->where(function (Builder $query) use ($keys, $fingerprint, $now): void {
-                foreach ($keys as $kind => $values) {
-                    $query->orWhere(static fn (Builder $query): Builder => $query->where('kind', $kind)->whereIn('key', $values));
-                }
+        $connection = $this->db->connection();
+        $rows = [];
 
-                if ($fingerprint !== null) {
-                    $query->orWhere(fn (Builder $query): Builder => $query
-                        ->where('kind', 'fingerprint')
-                        ->where('updated_at', '>=', $now->copy()->subDays(self::READ_HALF_LIVES * $this->halfLife())));
-                }
-            })
-            ->get(['kind', 'key', 'spam', 'ham', 'updated_at']);
+        if ($keys !== []) {
+            $rows = $connection->table(ReputationTable::NAME)
+                ->whereNull('policy')
+                ->where(static function (Builder $query) use ($keys): void {
+                    foreach ($keys as $kind => $values) {
+                        $query->orWhere(static fn (Builder $query): Builder => $query->where('kind', $kind)->whereIn('key', $values));
+                    }
+                })
+                ->get(['kind', 'key', 'spam', 'ham', 'updated_at'])
+                ->all();
+        }
+
+        if ($fingerprint !== null) {
+            $rows = [...$rows, ...$connection->table(ReputationTable::NAME)
+                ->whereNull('policy')
+                ->where('kind', 'fingerprint')
+                ->where('updated_at', '>=', $now->copy()->subDays(self::READ_HALF_LIVES * $this->halfLife()))
+                ->orderByDesc('updated_at')
+                ->orderByDesc('id')
+                ->limit(max(1, $maxScan))
+                ->get(['kind', 'key', 'spam', 'ham', 'updated_at'])
+                ->all()];
+        }
 
         $sums = [];
 

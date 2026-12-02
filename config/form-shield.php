@@ -268,8 +268,10 @@ return [
         // `min_score`. It learns from markAsSpam() and markAsHam() only. It
         // ships in report mode: free-mail domains, carrier networks and big
         // link hosts are shared, so check its precision in the report before
-        // enforcing it. Needs the form_shield_reputation table.
-        'reputation' => ['enabled' => true, 'weight' => 2, 'mode' => 'report', 'options' => ['min_score' => 3]],
+        // enforcing it. A labelled campaign is looked for among at most
+        // `max_scan` of the most recently labelled fingerprints. Needs the
+        // form_shield_reputation table.
+        'reputation' => ['enabled' => true, 'weight' => 2, 'mode' => 'report', 'options' => ['min_score' => 3, 'max_scan' => 1000]],
 
         // `edge_bot_score` fires when the edge in front of the app says the
         // sender is a bot: a Cloudflare bot score below `max_score`, or

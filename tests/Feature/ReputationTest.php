@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Lottery;
 use Itxshakil\FormShield\Content\SimHash;
 use Itxshakil\FormShield\Database\ReputationTable;
 use Itxshakil\FormShield\Facades\FormShield;
@@ -262,6 +263,96 @@ final class ReputationTest extends TestCase
 
         self::assertSame(['fingerprint'], $this->reputation($this->inspect(overrides: ['message' => $second]))?->evidence['kinds']);
         self::assertNull($this->reputation($this->inspect(overrides: ['message' => ParaphrasedSpam::unrelated()[0]])));
+    }
+
+    #[Test]
+    public function the_labelled_fingerprint_scan_reads_at_most_max_scan_of_the_newest(): void
+    {
+        [$first, $second] = ParaphrasedSpam::campaigns()['explainer_video'];
+        DB::table(ReputationTable::NAME)->insert([
+            'kind' => 'fingerprint',
+            'key' => Hasher::fingerprint(SimHash::of($first)),
+            'bucket' => 0,
+            'spam' => 5,
+            'ham' => 0,
+            'seen_at' => Carbon::now()->subHour(),
+            'updated_at' => Carbon::now()->subHour(),
+        ]);
+
+        foreach (range(1, 2) as $i) {
+            DB::table(ReputationTable::NAME)->insert([
+                'kind' => 'fingerprint',
+                'key' => str_repeat($i === 1 ? '0' : 'f', 16),
+                'bucket' => 0,
+                'spam' => 5,
+                'ham' => 0,
+                'seen_at' => Carbon::now()->subMinutes($i),
+                'updated_at' => Carbon::now()->subMinutes($i),
+            ]);
+        }
+
+        self::assertSame(['fingerprint'], $this->reputation($this->inspect(overrides: ['message' => $second]))?->evidence['kinds']);
+
+        config()->set('form-shield.signals.reputation.options.max_scan', 2);
+
+        self::assertNull($this->reputation($this->inspect(overrides: ['message' => $second])));
+    }
+
+    #[Test]
+    public function faded_reputation_rows_are_pruned_now_and_then(): void
+    {
+        Lottery::alwaysWin();
+
+        try {
+            $row = static fn (string $key, float $spam, float $ham, Carbon $at, ?string $policy = null): array => [
+                'kind' => 'ip', 'key' => $key, 'bucket' => null, 'spam' => $spam, 'ham' => $ham, 'policy' => $policy, 'seen_at' => $at, 'updated_at' => $at,
+            ];
+
+            DB::table(ReputationTable::NAME)->insert([
+                // A year at a 30-day half-life: one count is about 0.0002.
+                $row('faded', 1, 1, Carbon::now()->subDays(365)),
+                // Small, but not yet under 0.05.
+                $row('fresh', 0.06, 0, Carbon::now()),
+                // Old, but a big count still weighs about 10.
+                $row('heavy', 1000, 0, Carbon::now()->subDays(300)),
+                // Campaign rows belong to a policy and are pruned by their window, never here.
+                $row('campaign', 0, 0, Carbon::now()->subDays(365), 'default'),
+            ]);
+
+            Inquiry::createWithVerdict(['email' => 'p@example.com', 'message' => 'x'], Verdict::clean())->markAsSpam();
+        } finally {
+            Lottery::determineResultNormally();
+        }
+
+        $keys = DB::table(ReputationTable::NAME)->where('kind', 'ip')->pluck('key')->all();
+
+        self::assertNotContains('faded', $keys);
+        self::assertContains('fresh', $keys);
+        self::assertContains('heavy', $keys);
+        self::assertContains('campaign', $keys);
+        self::assertSame(1, DB::table(ReputationTable::NAME)->where('kind', 'email')->count());
+    }
+
+    #[Test]
+    public function a_failed_prune_is_reported_and_keeps_the_review(): void
+    {
+        Exceptions::fake();
+        Lottery::alwaysWin();
+        $record = Inquiry::createWithVerdict(['email' => 'p@example.com', 'message' => 'x'], Verdict::clean());
+        DB::table(ReputationTable::NAME)->insert([
+            'kind' => 'ip', 'key' => 'bad', 'spam' => 1, 'ham' => 0, 'seen_at' => Carbon::now(), 'updated_at' => 'not a date',
+        ]);
+
+        try {
+            $record->markAsSpam();
+        } finally {
+            Lottery::determineResultNormally();
+        }
+
+        self::assertTrue($record->fresh()?->is_spam);
+        self::assertNotNull($record->fresh()?->reviewed_at);
+        self::assertSame(1, DB::table(ReputationTable::NAME)->where('kind', 'email')->count());
+        Exceptions::assertReportedCount(1);
     }
 
     #[Test]
