@@ -21,7 +21,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * same 404, so the route never reveals which policies exist.
  *
  * Nothing secret is served: no shield field names, tokens, thresholds,
- * weights or allowed agent identities.
+ * weights, allowed agent identities, or whether any are listed.
  */
 final class FormDescriptionController
 {
@@ -46,7 +46,7 @@ final class FormDescriptionController
             'version' => self::VERSION,
             'policy' => $policy,
             'description' => $description->purpose,
-            'action' => $this->action($description, $url, $router),
+            'action' => $this->action($description, $url, $router, Value::string($config->get('app.url'))),
             'method' => $description->method,
             'fields' => $description->schema([...array_values($shield->fieldNames()), '_token', '_method']),
             'agents' => $this->agents($shield->profile($policy), $config),
@@ -59,33 +59,39 @@ final class FormDescriptionController
             ->setMaxAge($maxAge);
     }
 
-    /** An absolute URL from a URL, a path or a route name. */
-    private function action(FormDescription $description, UrlGenerator $url, Router $router): ?string
+    /**
+     * An absolute URL from a URL, a path or a route name. A path or a route
+     * is resolved against `app.url`, never the request's host: the response
+     * is cached publicly, so a forged Host header must not choose where
+     * agents post. Without an `app.url` it stays a root-relative path.
+     */
+    private function action(FormDescription $description, UrlGenerator $url, Router $router, string $appUrl): ?string
     {
         $action = $description->action;
 
-        return match (true) {
-            $action === null => null,
-            $url->isValidUrl($action) => $action,
-            $router->has($action) => $url->route($action),
-            default => $url->to($action),
-        };
+        if ($action === null || $url->isValidUrl($action)) {
+            return $action;
+        }
+
+        $path = $router->has($action) ? $url->route($action, [], false) : $action;
+
+        return rtrim($appUrl, '/').'/'.ltrim($path, '/');
     }
 
     /**
-     * What this form does with a verified agent. `restricted` is true when
-     * only some agents get that treatment, without naming them.
+     * What this form does with a verified agent. A `block` is served as
+     * `score`, so a blocked agent is not told to look elsewhere, and nothing
+     * says whether `allowed_agents` or `agents.origins` list anyone.
      *
      * @return array<string, mixed>
      */
     private function agents(Policy $policy, Config $config): array
     {
         $verifies = Value::bool($config->get('form-shield.agents.enabled'));
-        $rule = $policy->agentPolicyInEffect();
+        $rule = $policy->agentPolicyInEffect() === Policy::AGENTS_ALLOW ? Policy::AGENTS_ALLOW : Policy::AGENTS_SCORE;
 
         $agents = [
             'policy' => $rule,
-            'restricted' => ($rule === Policy::AGENTS_ALLOW && $policy->strings('allowed_agents') !== []) || ($verifies && Value::strings($config->get('form-shield.agents.origins')) !== []),
             'authentication' => $verifies ? [
                 'scheme' => 'web-bot-auth',
                 'specification' => self::SPECIFICATION,
@@ -94,6 +100,7 @@ final class FormDescriptionController
                 'parameters' => ['created', 'expires', 'keyid', 'tag'],
                 'covered_components' => ['all_of' => ['signature-agent'], 'one_of' => ['@authority', '@target-uri']],
                 'max_validity_seconds' => 86400,
+                'max_age_seconds' => max(0, Value::int($config->get('form-shield.agents.max_signature_age'), 300)),
             ] : null,
         ];
 

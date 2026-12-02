@@ -262,7 +262,8 @@ final class ProtocolVectorsTest extends TestCase
         config()->set('form-shield.agents.enabled', $case['agents']['enabled']);
         config()->set('form-shield.agents.origins', $case['agents']['origins']);
 
-        $response = $this->get('/.well-known/form-shield/'.$case['policy']);
+        // A Host header other than the app URL's must not change the body.
+        $response = $this->get((isset($case['host']) ? 'http://'.$case['host'] : '').'/.well-known/form-shield/'.$case['policy']);
         $expected = $case['expected'];
 
         $response->assertStatus($expected['status']);

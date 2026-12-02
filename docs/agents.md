@@ -217,6 +217,7 @@ A field is a type name, or an array with `type`, `required`, `max_length` and `d
 The types are `string`, `email`, `url`, `integer`, `number` and `boolean`.
 `required` is false unless you set it.
 The action is a full URL, a path such as `/contact`, or a route name.
+A path or a route name is made absolute with `app.url`, never with the host of the request that reads the description, so set `APP_URL` to your public URL.
 The method is `POST` (the default) or `GET`.
 An unknown type, an empty purpose or another method throws an `InvalidArgumentException` when the policy is declared.
 
@@ -281,7 +282,6 @@ It is off by default, and it makes no outbound call.
     },
     "agents": {
         "policy": "allow",
-        "restricted": false,
         "authentication": {
             "scheme": "web-bot-auth",
             "specification": "https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/",
@@ -289,7 +289,8 @@ It is off by default, and it makes no outbound call.
             "algorithm": "ed25519",
             "parameters": ["created", "expires", "keyid", "tag"],
             "covered_components": {"all_of": ["signature-agent"], "one_of": ["@authority", "@target-uri"]},
-            "max_validity_seconds": 86400
+            "max_validity_seconds": 86400,
+            "max_age_seconds": 300
         },
         "browser_token": "Signed agents may submit without a browser token when this form allows agents."
     }
@@ -297,10 +298,10 @@ It is off by default, and it makes no outbound call.
 ```
 
 `fields` is a JSON Schema object.
-`agents.policy` is the form's agent policy: `allow`, `score` or `block`.
-`agents.restricted` is true when only some agents get that policy, because `allowed_agents` or `agents.origins` lists them.
-The lists themselves are never shown.
-`agents.authentication` says how to sign with Web Bot Auth.
+`agents.policy` is `allow` when the form allows listed agents, and `score` otherwise.
+A `block` form is described as `score`, so a blocked agent is not told to try elsewhere.
+Nothing in the description says which agents are listed, or whether any are, in `allowed_agents` or `agents.origins`.
+`agents.authentication` says how to sign with Web Bot Auth, and `max_age_seconds` is `agents.max_signature_age`.
 It is null while `agents.enabled` is off, because no signature is verified then.
 `agents.browser_token` appears only on an `allow` form, and only while signatures are verified.
 

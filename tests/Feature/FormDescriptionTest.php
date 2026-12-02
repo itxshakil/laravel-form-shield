@@ -59,7 +59,6 @@ final class FormDescriptionTest extends TestCase
                 ],
                 'agents' => [
                     'policy' => 'score',
-                    'restricted' => false,
                     'authentication' => null,
                 ],
             ]);
@@ -173,7 +172,7 @@ final class FormDescriptionTest extends TestCase
         // Signatures are not verified while agents.enabled is off, so no signing is offered.
         // allow with no listed agent acts as score.
         $this->getJson('/.well-known/form-shield/open')
-            ->assertJsonPath('agents', ['policy' => 'score', 'restricted' => false, 'authentication' => null]);
+            ->assertJsonPath('agents', ['policy' => 'score', 'authentication' => null]);
 
         config()->set('form-shield.agents.enabled', true);
 
@@ -185,21 +184,42 @@ final class FormDescriptionTest extends TestCase
             'parameters' => ['created', 'expires', 'keyid', 'tag'],
             'covered_components' => ['all_of' => ['signature-agent'], 'one_of' => ['@authority', '@target-uri']],
             'max_validity_seconds' => 86400,
+            'max_age_seconds' => 300,
         ];
         $waiver = 'Signed agents may submit without a browser token when this form allows agents.';
 
         $this->getJson('/.well-known/form-shield/scored')
-            ->assertJsonPath('agents', ['policy' => 'score', 'restricted' => false, 'authentication' => $authentication]);
+            ->assertJsonPath('agents', ['policy' => 'score', 'authentication' => $authentication]);
+        // A block is served as score: the description never tells a blocked agent to go elsewhere.
         $this->getJson('/.well-known/form-shield/blocked')
-            ->assertJsonPath('agents', ['policy' => 'block', 'restricted' => false, 'authentication' => $authentication]);
+            ->assertJsonPath('agents', ['policy' => 'score', 'authentication' => $authentication]);
         $this->getJson('/.well-known/form-shield/open')
-            ->assertJsonPath('agents', ['policy' => 'score', 'restricted' => false, 'authentication' => $authentication]);
+            ->assertJsonPath('agents', ['policy' => 'score', 'authentication' => $authentication]);
         $this->getJson('/.well-known/form-shield/listed')
-            ->assertJsonPath('agents', ['policy' => 'allow', 'restricted' => true, 'authentication' => $authentication, 'browser_token' => $waiver]);
+            ->assertJsonPath('agents', ['policy' => 'allow', 'authentication' => $authentication, 'browser_token' => $waiver]);
 
+        // Nothing says whether agents.origins or allowed_agents list anyone.
         config()->set('form-shield.agents.origins', ['https://agent.example']);
+        config()->set('form-shield.agents.max_signature_age', 60);
 
-        $this->getJson('/.well-known/form-shield/open')->assertJsonPath('agents.restricted', true);
+        $this->getJson('/.well-known/form-shield/open')
+            ->assertJsonPath('agents', ['policy' => 'score', 'authentication' => [...$authentication, 'max_age_seconds' => 60]]);
+    }
+
+    #[Test]
+    #[DefineEnvironment('enableDescriptions')]
+    public function the_action_comes_from_the_app_url_not_the_request_host(): void
+    {
+        // The response is cached publicly: a Host header must not choose where agents post.
+        config()->set('app.url', 'https://shop.example/base/');
+        FormShield::policy('contact')->describe('Contact.', [], 'contact.store');
+        FormShield::policy('quote')->describe('Quote.', [], 'quote');
+
+        $this->getJson('http://evil.example/.well-known/form-shield/contact')
+            ->assertOk()
+            ->assertJsonPath('action', 'https://shop.example/base/contact');
+        $this->getJson('http://evil.example/.well-known/form-shield/quote')
+            ->assertJsonPath('action', 'https://shop.example/base/quote');
     }
 
     #[Test]

@@ -480,8 +480,13 @@ The encoding is PHP `json_encode` with `JSON_UNESCAPED_SLASHES` and `JSON_UNESCA
 
 1. None gives `null`.
 2. A value that starts with `#`, `//`, `http://`, `https://`, `mailto:`, `tel:` or `sms:`, or that PHP's URL filter accepts, is used as it is.
-3. A route name gives that route's URL.
-4. Anything else is a path, resolved against the app URL.
+3. A route name gives that route's path, relative to the app root.
+4. Anything else is used as a path.
+5. The path is resolved against `app.url`: `app.url` without its trailing `/`, then `/`, then the path without its leading `/`.
+   With an empty `app.url` the result is that root-relative path.
+
+The request's own host never appears in `action`.
+The response is cached publicly, so a forged `Host` header must not choose where agents post.
 
 `fields` is built from the fields in declaration order, leaving out any field named like a shield field (`form_reference`, `_fs_started`, `_fs_js`, `_fs_behaviour`, or their configured names), `_token` or `_method`:
 
@@ -502,14 +507,19 @@ Each property is, in this key order:
 
 | Key | Value |
 |---|---|
-| `policy` | the policy's `agent_policy`, trimmed and lowercased, when it is `allow`, `score` or `block`; `score` otherwise |
-| `restricted` | `true` when the policy is `allow` and `allowed_agents` is not empty, or when `agents.enabled` is on and `agents.origins` is not empty; `false` otherwise |
-| `authentication` | `null` while `agents.enabled` is off; otherwise the fixed object below. |
-| `browser_token` | present only while `agents.enabled` is on and the policy is `allow`: the fixed sentence `Signed agents may submit without a browser token when this form allows agents.` |
+| `policy` | `allow` when the policy's `agent_policy`, trimmed and lowercased, is `allow` and its `allowed_agents` is not empty; `score` otherwise, including for `block` |
+| `authentication` | `null` while `agents.enabled` is off; otherwise the object below. |
+| `browser_token` | present only while `agents.enabled` is on and `policy` is `allow`: the fixed sentence `Signed agents may submit without a browser token when this form allows agents.` |
+
+`block` is served as `score`, so a blocked agent is not told to try elsewhere.
+Nothing says whether `allowed_agents` or `agents.origins` list anyone.
 
 ```json
-{"scheme":"web-bot-auth","specification":"https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/","tag":"web-bot-auth","algorithm":"ed25519","parameters":["created","expires","keyid","tag"],"covered_components":{"all_of":["signature-agent"],"one_of":["@authority","@target-uri"]},"max_validity_seconds":86400}
+{"scheme":"web-bot-auth","specification":"https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/","tag":"web-bot-auth","algorithm":"ed25519","parameters":["created","expires","keyid","tag"],"covered_components":{"all_of":["signature-agent"],"one_of":["@authority","@target-uri"]},"max_validity_seconds":86400,"max_age_seconds":300}
 ```
+
+`max_age_seconds` is `agents.max_signature_age` (default 300, at least 0): how long after `created` a signature is accepted.
+The rest of the object is fixed.
 
 ### WebMCP attributes
 
@@ -535,3 +545,4 @@ Nothing else is escaped.
 
 `tests/Fixtures/vectors/form-description.json` gives, for each case, the profile's config block and the `agents` config, then the status, the exact body, the `Cache-Control` header and the attributes both directives write.
 The app URL is `http://localhost`.
+A case with a `host` key is requested with that `Host` header, and its body is the same as with the app URL's host.

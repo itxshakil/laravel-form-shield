@@ -26,7 +26,7 @@
             "expected": {
                 "status": 200,
                 "cache_control": "max-age=300, public",
-                "body": "{\"format\":\"form-shield-form-description\",\"version\":\"1-experimental\",\"policy\":\"contact\",\"description\":\"Send a message to the support team.\",\"action\":\"http://localhost/contact\",\"method\":\"POST\",\"fields\":{\"type\":\"object\",\"properties\":{\"email\":{\"type\":\"string\",\"format\":\"email\",\"maxLength\":255,\"description\":\"Where we reply.\"},\"name\":{\"type\":\"string\"},\"message\":{\"type\":\"string\",\"maxLength\":5000},\"copies\":{\"type\":\"integer\"},\"website\":{\"type\":\"string\",\"format\":\"uri\"},\"budget\":{\"type\":\"number\"},\"subscribe\":{\"type\":\"boolean\"}},\"required\":[\"email\",\"message\"]},\"agents\":{\"policy\":\"score\",\"restricted\":false,\"authentication\":null}}",
+                "body": "{\"format\":\"form-shield-form-description\",\"version\":\"1-experimental\",\"policy\":\"contact\",\"description\":\"Send a message to the support team.\",\"action\":\"http://localhost/contact\",\"method\":\"POST\",\"fields\":{\"type\":\"object\",\"properties\":{\"email\":{\"type\":\"string\",\"format\":\"email\",\"maxLength\":255,\"description\":\"Where we reply.\"},\"name\":{\"type\":\"string\"},\"message\":{\"type\":\"string\",\"maxLength\":5000},\"copies\":{\"type\":\"integer\"},\"website\":{\"type\":\"string\",\"format\":\"uri\"},\"budget\":{\"type\":\"number\"},\"subscribe\":{\"type\":\"boolean\"}},\"required\":[\"email\",\"message\"]},\"agents\":{\"policy\":\"score\",\"authentication\":null}}",
                 "tool_attributes": "toolname=\"contact\" tooldescription=\"Send a message to the support team.\"",
                 "tool_attributes_autosubmit": "toolname=\"contact\" tooldescription=\"Send a message to the support team.\" toolautosubmit",
                 "tool_param_attributes": {
@@ -54,7 +54,7 @@
             "expected": {
                 "status": 200,
                 "cache_control": "max-age=300, public",
-                "body": "{\"format\":\"form-shield-form-description\",\"version\":\"1-experimental\",\"policy\":\"quote\",\"description\":\"Ask for a quote.\",\"action\":\"https://forms.example/quote?ref=a&b=c\",\"method\":\"POST\",\"fields\":{\"type\":\"object\",\"properties\":{\"email\":{\"type\":\"string\",\"format\":\"email\"}},\"required\":[\"email\"]},\"agents\":{\"policy\":\"allow\",\"restricted\":true,\"authentication\":{\"scheme\":\"web-bot-auth\",\"specification\":\"https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/\",\"tag\":\"web-bot-auth\",\"algorithm\":\"ed25519\",\"parameters\":[\"created\",\"expires\",\"keyid\",\"tag\"],\"covered_components\":{\"all_of\":[\"signature-agent\"],\"one_of\":[\"@authority\",\"@target-uri\"]},\"max_validity_seconds\":86400},\"browser_token\":\"Signed agents may submit without a browser token when this form allows agents.\"}}",
+                "body": "{\"format\":\"form-shield-form-description\",\"version\":\"1-experimental\",\"policy\":\"quote\",\"description\":\"Ask for a quote.\",\"action\":\"https://forms.example/quote?ref=a&b=c\",\"method\":\"POST\",\"fields\":{\"type\":\"object\",\"properties\":{\"email\":{\"type\":\"string\",\"format\":\"email\"}},\"required\":[\"email\"]},\"agents\":{\"policy\":\"allow\",\"authentication\":{\"scheme\":\"web-bot-auth\",\"specification\":\"https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/\",\"tag\":\"web-bot-auth\",\"algorithm\":\"ed25519\",\"parameters\":[\"created\",\"expires\",\"keyid\",\"tag\"],\"covered_components\":{\"all_of\":[\"signature-agent\"],\"one_of\":[\"@authority\",\"@target-uri\"]},\"max_validity_seconds\":86400,\"max_age_seconds\":300},\"browser_token\":\"Signed agents may submit without a browser token when this form allows agents.\"}}",
                 "tool_attributes": "toolname=\"quote\" tooldescription=\"Ask for a quote.\"",
                 "tool_attributes_autosubmit": "toolname=\"quote\" tooldescription=\"Ask for a quote.\" toolautosubmit",
                 "tool_param_attributes": {"email": ""}
@@ -78,7 +78,7 @@
             "expected": {
                 "status": 200,
                 "cache_control": "max-age=300, public",
-                "body": "{\"format\":\"form-shield-form-description\",\"version\":\"1-experimental\",\"policy\":\"notes\",\"description\":\"Ask \\\"us\\\" & <b>don't</b> wait: café/ü\",\"action\":null,\"method\":\"GET\",\"fields\":{\"type\":\"object\",\"properties\":{}},\"agents\":{\"policy\":\"score\",\"restricted\":false,\"authentication\":null}}",
+                "body": "{\"format\":\"form-shield-form-description\",\"version\":\"1-experimental\",\"policy\":\"notes\",\"description\":\"Ask \\\"us\\\" & <b>don't</b> wait: café/ü\",\"action\":null,\"method\":\"GET\",\"fields\":{\"type\":\"object\",\"properties\":{}},\"agents\":{\"policy\":\"score\",\"authentication\":null}}",
                 "tool_attributes": "toolname=\"notes\" tooldescription=\"Ask &quot;us&quot; &amp; &lt;b&gt;don&#039;t&lt;/b&gt; wait: café/ü\"",
                 "tool_attributes_autosubmit": "toolname=\"notes\" tooldescription=\"Ask &quot;us&quot; &amp; &lt;b&gt;don&#039;t&lt;/b&gt; wait: café/ü\" toolautosubmit",
                 "tool_param_attributes": {"_fs_js": ""}
@@ -98,10 +98,27 @@
             "expected": {
                 "status": 200,
                 "cache_control": "max-age=300, public",
-                "body": "{\"format\":\"form-shield-form-description\",\"version\":\"1-experimental\",\"policy\":\"signup\",\"description\":\"Create an account &amp; start.\",\"action\":null,\"method\":\"POST\",\"fields\":{\"type\":\"object\",\"properties\":{\"email\":{\"type\":\"string\",\"format\":\"email\",\"description\":\"Use \\\"work\\\" mail & <no> aliases.\"}},\"required\":[\"email\"]},\"agents\":{\"policy\":\"block\",\"restricted\":true,\"authentication\":{\"scheme\":\"web-bot-auth\",\"specification\":\"https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/\",\"tag\":\"web-bot-auth\",\"algorithm\":\"ed25519\",\"parameters\":[\"created\",\"expires\",\"keyid\",\"tag\"],\"covered_components\":{\"all_of\":[\"signature-agent\"],\"one_of\":[\"@authority\",\"@target-uri\"]},\"max_validity_seconds\":86400}}}",
+                "body": "{\"format\":\"form-shield-form-description\",\"version\":\"1-experimental\",\"policy\":\"signup\",\"description\":\"Create an account &amp; start.\",\"action\":null,\"method\":\"POST\",\"fields\":{\"type\":\"object\",\"properties\":{\"email\":{\"type\":\"string\",\"format\":\"email\",\"description\":\"Use \\\"work\\\" mail & <no> aliases.\"}},\"required\":[\"email\"]},\"agents\":{\"policy\":\"score\",\"authentication\":{\"scheme\":\"web-bot-auth\",\"specification\":\"https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/\",\"tag\":\"web-bot-auth\",\"algorithm\":\"ed25519\",\"parameters\":[\"created\",\"expires\",\"keyid\",\"tag\"],\"covered_components\":{\"all_of\":[\"signature-agent\"],\"one_of\":[\"@authority\",\"@target-uri\"]},\"max_validity_seconds\":86400,\"max_age_seconds\":300}}}",
                 "tool_attributes": "toolname=\"signup\" tooldescription=\"Create an account &amp;amp; start.\"",
                 "tool_attributes_autosubmit": "toolname=\"signup\" tooldescription=\"Create an account &amp;amp; start.\" toolautosubmit",
                 "tool_param_attributes": {"email": "toolparamdescription=\"Use &quot;work&quot; mail &amp; &lt;no&gt; aliases.\""}
+            }
+        },
+        {
+            "name": "a path action requested with another Host header",
+            "policy": "visit",
+            "host": "evil.example",
+            "profile": {
+                "description": {"purpose": "Book a visit.", "fields": {}, "action": "visit?day=1"}
+            },
+            "agents": {"enabled": false, "origins": []},
+            "expected": {
+                "status": 200,
+                "cache_control": "max-age=300, public",
+                "body": "{\"format\":\"form-shield-form-description\",\"version\":\"1-experimental\",\"policy\":\"visit\",\"description\":\"Book a visit.\",\"action\":\"http://localhost/visit?day=1\",\"method\":\"POST\",\"fields\":{\"type\":\"object\",\"properties\":{}},\"agents\":{\"policy\":\"score\",\"authentication\":null}}",
+                "tool_attributes": "toolname=\"visit\" tooldescription=\"Book a visit.\"",
+                "tool_attributes_autosubmit": "toolname=\"visit\" tooldescription=\"Book a visit.\" toolautosubmit",
+                "tool_param_attributes": {}
             }
         },
         {
