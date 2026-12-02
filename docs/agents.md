@@ -38,8 +38,9 @@ Leave `origins` empty to verify any agent on a public HTTPS origin.
 List origins, such as `['https://agent.example']`, to fetch keys only from those agents.
 A signature from any other origin is treated as unsigned.
 
-A queue worker must be running.
 The key directory is fetched in a queued job, never inside a request.
+On a real queue, a worker must be running.
+On the `sync` queue, the fetch runs after the response is sent.
 
 ## What counts as verified
 
