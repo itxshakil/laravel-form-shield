@@ -13,6 +13,7 @@ use Itxshakil\FormShield\Agents\StructuredFields\InnerList;
 use Itxshakil\FormShield\Agents\StructuredFields\Item;
 use Itxshakil\FormShield\Agents\StructuredFields\Parser;
 use Itxshakil\FormShield\Support\Value;
+use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 
 /**
  * Verifies a Web Bot Auth request signature: RFC 9421 HTTP message
@@ -22,9 +23,12 @@ use Itxshakil\FormShield\Support\Value;
  *
  *   - Its `tag` is `web-bot-auth`, and it carries `created`, `expires` and
  *     `keyid` (`nonce` is allowed). An `alg`, if given, is `ed25519`.
+ *   - The request is for one of the app's own hosts (see AppHosts), so a
+ *     signature made for another site and relayed here never counts.
  *   - `created` is not in the future and `expires` has not passed, each
  *     with 60 seconds of clock skew, and `expires` is at most 24 hours
- *     after `created`.
+ *     after `created`. `created` is at most `agents.max_signature_age`
+ *     seconds ago (300 by default), so a captured signature is soon stale.
  *   - It covers `@authority` or `@target-uri`, and the Signature-Agent
  *     member it is attributed to: `"signature-agent";key="<member>"` for
  *     the dictionary form, or `"signature-agent"` for the legacy bare
@@ -46,6 +50,9 @@ final class SignatureVerifier
 
     private const int MAX_LIFETIME_SECONDS = 86400;
 
+    /** The default `agents.max_signature_age`: how long after `created` a signature is accepted. */
+    private const int MAX_AGE_SECONDS = 300;
+
     private const array ALLOWED_PARAMS = ['created', 'expires', 'keyid', 'tag', 'alg', 'nonce'];
 
     public function __construct(
@@ -65,6 +72,11 @@ final class SignatureVerifier
 
         if ($input === null || $signature === null || $agent === null) {
             return null;
+        }
+
+        // A signature made while visiting another site and relayed here.
+        if (! $this->forThisApp($request)) {
+            return $this->unsigned('the request is not for one of this app\'s hosts (agents.hosts)');
         }
 
         $inputs = Parser::dictionary($input);
@@ -134,11 +146,29 @@ final class SignatureVerifier
     private function fresh(int $created, int $expires): bool
     {
         $now = Carbon::now()->getTimestamp();
+        $maxAge = max(0, Value::int($this->config->get('form-shield.agents.max_signature_age'), self::MAX_AGE_SECONDS));
 
         return $created <= $now + self::SKEW_SECONDS
+            && $now - $created <= $maxAge
             && $expires >= $now - self::SKEW_SECONDS
             && $expires >= $created
             && $expires - $created <= self::MAX_LIFETIME_SECONDS;
+    }
+
+    /**
+     * Whether the request's host, which `@authority` and `@target-uri` are
+     * built from, is one of the app's own. Behind a proxy trusted for
+     * X-Forwarded-Host it is the forwarded host, so a relay can't name it.
+     */
+    private function forThisApp(Request $request): bool
+    {
+        try {
+            $host = $request->getHost();
+        } catch (SuspiciousOperationException) {
+            return false;
+        }
+
+        return AppHosts::resolve($this->config)?->matches($host) ?? false;
     }
 
     private function coversTarget(InnerList $covered): bool

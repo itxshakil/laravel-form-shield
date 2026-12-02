@@ -140,6 +140,29 @@ final class AgentPolicyTest extends TestCase
     }
 
     #[Test]
+    public function a_signature_relayed_from_another_site_gets_nothing_waived(): void
+    {
+        FormShield::policy('contact')->allowAgents(['signature-agent.test']);
+        // trustProxies('*'): the connecting client is trusted to name the host.
+        Request::setTrustedProxies(['203.0.113.9'], Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_HOST | Request::HEADER_X_FORWARDED_PROTO);
+        $now = Carbon::now()->getTimestamp();
+
+        $relayed = $this->sign(
+            $this->unsignedRequest($this->agentPayload(), ['HTTP_X_FORWARDED_HOST' => 'attacker.example']),
+            'sig1',
+            '"@authority" "signature-agent";key="sig1"',
+            sprintf(';created=%d;expires=%d;keyid="%s";tag="web-bot-auth"', $now, $now + 300, self::TEST_KEY_ID),
+            ['"@authority": attacker.example', '"signature-agent";key="sig1": "https://signature-agent.test"'],
+        );
+
+        $verdict = $this->inspect($relayed);
+
+        self::assertSame('unknown', (string) $verdict->actor);
+        self::assertSame(Action::Quarantine, $verdict->action);
+        self::assertContains('no_token', $this->signals($verdict));
+    }
+
+    #[Test]
     public function an_agent_still_hits_rate_caps(): void
     {
         config()->set('form-shield.rate_limits.per_ip_per_day', 1);

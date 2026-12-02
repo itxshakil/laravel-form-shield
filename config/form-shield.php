@@ -318,6 +318,11 @@ return [
     | Turning it on calls out to the agent's server: say why in `reason`, or
     | `form-shield:doctor` warns. See docs/agents.md.
     |
+    | A signature counts only when it was made for one of this app's hosts:
+    | `hosts`, else the trusted host patterns, else the host of `app.url`.
+    | With none, every request is unsigned. A signature is accepted for
+    | `max_signature_age` seconds after it was created.
+    |
     | `descriptions` (experimental) serves GET /.well-known/form-shield/{policy}:
     | a JSON description of each form declared with a policy's describe() or a
     | profile's `description` block, cached for `max_age` seconds. A name
@@ -327,6 +332,8 @@ return [
     'agents' => [
         'enabled' => (bool) env('FORM_SHIELD_AGENTS', false),
         'origins' => [],
+        'hosts' => [],
+        'max_signature_age' => 300,
         'max_warmups_per_hour' => 60,
         'reason' => null,
         'descriptions' => [

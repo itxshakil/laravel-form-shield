@@ -202,10 +202,10 @@ final class SignatureVerifierTest extends TestCase
     {
         $now = Carbon::now()->getTimestamp();
 
-        self::assertNull($this->verifier()->verify($this->agentRequest($this->params($now - 600, $now - 61))));
+        self::assertNull($this->verifier()->verify($this->agentRequest($this->params($now - 200, $now - 61))));
 
         // Within the 60 second skew it still verifies.
-        self::assertNotNull($this->verifier()->verify($this->agentRequest($this->params($now - 600, $now - 30))));
+        self::assertNotNull($this->verifier()->verify($this->agentRequest($this->params($now - 200, $now - 30))));
     }
 
     #[Test]
@@ -251,6 +251,99 @@ final class SignatureVerifierTest extends TestCase
         $request->headers->set('Host', 'evil.example');
 
         self::assertNull($this->verifier()->verify($request));
+    }
+
+    /**
+     * A request for `$host`, signed for that host, the way an agent visiting it signs.
+     *
+     * @param  array<string, string>  $server
+     */
+    private function requestFor(string $host, array $server = []): Request
+    {
+        return $this->sign(
+            Request::create('https://'.$host.'/contact', 'POST', server: $server),
+            'sig1',
+            '"@authority" "signature-agent";key="sig1"',
+            $this->params(),
+            ['"@authority": '.$host, '"signature-agent";key="sig1": "https://signature-agent.test"'],
+        );
+    }
+
+    #[Test]
+    public function signature_made_for_another_site_is_unsigned(): void
+    {
+        // The agent signed for the attacker's site; the attacker relays the
+        // headers to this app, whose origin answers any Host.
+        $relayed = $this->requestFor('attacker.example');
+
+        self::assertNull($this->verifier()->verify($relayed));
+        self::assertNotNull($this->verifier()->verify($this->requestFor('example.com')));
+    }
+
+    #[Test]
+    public function forwarded_host_relay_is_unsigned_behind_trust_all(): void
+    {
+        // trustProxies('*') trusts whoever connected, so X-Forwarded-Host sets the host.
+        Request::setTrustedProxies(['203.0.113.9'], Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_HOST | Request::HEADER_X_FORWARDED_PROTO);
+
+        try {
+            $relayed = $this->sign(
+                Request::create('https://example.com/contact', 'POST', server: ['REMOTE_ADDR' => '203.0.113.9', 'HTTP_X_FORWARDED_HOST' => 'attacker.example']),
+                'sig1',
+                '"@authority" "signature-agent";key="sig1"',
+                $this->params(),
+                ['"@authority": attacker.example', '"signature-agent";key="sig1": "https://signature-agent.test"'],
+            );
+
+            self::assertSame('attacker.example', $relayed->getHost());
+            self::assertNull($this->verifier()->verify($relayed));
+        } finally {
+            Request::setTrustedProxies([], Request::HEADER_X_FORWARDED_FOR);
+        }
+    }
+
+    #[Test]
+    public function the_hosts_come_from_config_then_trusted_hosts_then_the_app_url(): void
+    {
+        config()->set('form-shield.agents.hosts', ['Shop.Example.']);
+        self::assertNotNull($this->verifier()->verify($this->requestFor('shop.example')));
+        self::assertNull($this->verifier()->verify($this->requestFor('example.com')));
+
+        config()->set('form-shield.agents.hosts', []);
+        config()->set('app.url', 'https://app.example/base');
+        self::assertNotNull($this->verifier()->verify($this->requestFor('app.example')));
+        self::assertNull($this->verifier()->verify($this->requestFor('example.com')));
+
+        Request::setTrustedHosts(['^trusted\.example$']);
+
+        try {
+            self::assertNotNull($this->verifier()->verify($this->requestFor('trusted.example')));
+            self::assertNull($this->verifier()->verify($this->requestFor('app.example')));
+        } finally {
+            Request::setTrustedHosts([]);
+        }
+    }
+
+    #[Test]
+    public function without_any_host_every_request_is_unsigned(): void
+    {
+        config()->set('form-shield.agents.hosts', []);
+        config()->set('app.url', '');
+
+        self::assertNull($this->verifier()->verify($this->requestFor('example.com')));
+        self::assertNull($this->verifier()->verify($this->requestFor('localhost')));
+    }
+
+    #[Test]
+    public function a_signature_older_than_the_max_age_is_unsigned(): void
+    {
+        $now = Carbon::now()->getTimestamp();
+
+        self::assertNotNull($this->verifier()->verify($this->agentRequest($this->params($now - 300, $now + 300))));
+        self::assertNull($this->verifier()->verify($this->agentRequest($this->params($now - 301, $now + 300))));
+
+        config()->set('form-shield.agents.max_signature_age', 30);
+        self::assertNull($this->verifier()->verify($this->agentRequest($this->params($now - 31, $now + 300))));
     }
 
     #[Test]

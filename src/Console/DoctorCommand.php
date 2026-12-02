@@ -9,6 +9,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
+use Itxshakil\FormShield\Agents\AppHosts;
 use Itxshakil\FormShield\Challenges\ChallengeManager;
 use Itxshakil\FormShield\Classifiers\LaravelAiClassifier;
 use Itxshakil\FormShield\Classifiers\MonthlyBudget;
@@ -53,6 +54,7 @@ final class DoctorCommand extends Command
         $this->checkOutbound($config, $challenges);
         $this->checkClassifier($config, $budget);
         $this->checkAgentOrigins($config);
+        $this->checkAgentHosts($config);
         $this->checkHoneypotName($config);
         $this->checkCacheStores($config);
         $this->checkProfiles($config);
@@ -287,6 +289,33 @@ final class DoctorCommand extends Command
         }
 
         $this->reportPass('Agent origins');
+    }
+
+    /** A signature counts only for one of the app's hosts: without one, no agent ever verifies. */
+    private function checkAgentHosts(Config $config): void
+    {
+        if (! Value::bool($config->get('form-shield.agents.enabled'))) {
+            return;
+        }
+
+        $hosts = AppHosts::resolve($config);
+
+        if ($hosts === null) {
+            $this->reportFailure('Agent hosts', 'agents.hosts is empty and app.url has no host, so every agent request is unsigned. Set agents.hosts to the hosts this app serves.');
+
+            return;
+        }
+
+        if ($hosts->source === AppHosts::APP_URL && $hosts->isLocal()) {
+            $this->reportWarning(
+                sprintf('Agent hosts [%s]', implode(', ', $hosts->hosts)),
+                'Signatures are bound to the app.url host, which no agent visits, so every agent request is unsigned unless the TrustHosts middleware names your hosts. In production, set agents.hosts to the hosts this app serves.',
+            );
+
+            return;
+        }
+
+        $this->reportPass(sprintf('Agent hosts [%s]', $hosts->source === AppHosts::TRUSTED_HOSTS ? AppHosts::TRUSTED_HOSTS : implode(', ', $hosts->hosts)));
     }
 
     private function checkHoneypotName(Config $config): void

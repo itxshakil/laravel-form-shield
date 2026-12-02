@@ -42,6 +42,8 @@ trait FakesAgentDirectory
     protected function fakeAgentDirectory(): void
     {
         config()->set('form-shield.agents.enabled', true);
+        // The hosts this app answers for: a signature must be made for one of them.
+        config()->set('form-shield.agents.hosts', ['example.com', 'localhost']);
 
         $this->dns = new FakeHostResolver(['signature-agent.test' => ['93.184.215.14']]);
         $this->instance(HostResolver::class, $this->dns);

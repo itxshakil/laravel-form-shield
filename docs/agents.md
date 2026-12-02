@@ -27,6 +27,8 @@ Signature: sig1=:...:
 'agents' => [
     'enabled' => true,
     'origins' => ['https://agent.example'],
+    'hosts' => ['your-site.example', 'www.your-site.example'],
+    'max_signature_age' => 300,
     'max_warmups_per_hour' => 60,
     'reason' => 'Recognise AI assistants that fill the contact form for their users.',
 ],
@@ -39,6 +41,14 @@ List origins, such as `['https://agent.example']`, to fetch keys only from those
 A signature from any other origin is treated as unsigned.
 Leave `origins` empty to verify any agent on a public HTTPS origin.
 Then any signed request can make your server fetch from an origin it chooses, so `form-shield:doctor` warns.
+
+`hosts` lists the host names your app answers for.
+A signature counts only when it was made for one of them, so a signature an agent made while visiting another site can't be relayed to your forms.
+When `hosts` is empty, the trusted host patterns of Laravel's `TrustHosts` middleware are used, and when there are none, the host of `app.url`.
+With no host from any of them, every request is treated as unsigned, and `form-shield:doctor` reports an error.
+`form-shield:doctor` warns when the host comes from an `app.url` of `localhost` or an IP address, which no agent visits.
+
+`max_signature_age` is how many seconds after its `created` time a signature is still accepted, 300 by default.
 
 `max_warmups_per_hour` caps how many key fetches are queued in an hour, across all agents.
 Past the cap, no fetch is queued and the request is treated as unsigned.
@@ -57,7 +67,9 @@ Anything else, including a malformed header, is treated as an unsigned request, 
 - If it names an `alg`, that is `ed25519`; no other algorithm is accepted.
 - `created` is not in the future and `expires` has not passed, with 60 seconds of clock skew either way.
 - `expires` is at most 24 hours after `created`.
-- It covers `@authority` or `@target-uri`, so it is bound to your site.
+- `created` is at most `agents.max_signature_age` seconds ago, 300 by default.
+- It covers `@authority` or `@target-uri`.
+- The request's host is one of your app's hosts (see `agents.hosts` above), so the signature was made for your site.
 - It covers the `Signature-Agent` member it names, as `"signature-agent";key="sig1"`.
 - The agent's key directory publishes an Ed25519 key whose JWK thumbprint (RFC 7638) is the `keyid`.
 - The signature verifies over the request as your app received it.
@@ -71,13 +83,14 @@ A `Signature-Agent` member with parameters is ignored, as the draft requires.
 The request is read as received.
 Scheme and host follow your trusted proxies, as `$request->getHost()` does.
 The path and query are used exactly as sent, and a URL fragment is never part of what is signed.
-If your trusted proxies are wrong, `@authority` can be wrong too, and a signature for another site could verify here.
+Behind a proxy trusted for `X-Forwarded-Host`, including `trustProxies(at: '*')`, the client can name any host.
+The host check above is what stops a signature made for another site from verifying here, so keep `agents.hosts` accurate.
 
 Supported components are `@method`, `@target-uri`, `@authority`, `@scheme`, `@request-target`, `@path`, `@query` and header fields.
 A signature that covers anything else, such as `@query-param`, is treated as unsigned.
 
 A valid signature proves that the holder of a key the agent publishes signed this request.
-It can still be replayed until it expires, and it says nothing about whether the agent is welcome.
+It can still be replayed for up to `max_signature_age` seconds, and it says nothing about whether the agent is welcome.
 
 ## What a form does with a verified agent
 
@@ -133,7 +146,7 @@ With `agents.enabled` off, no signature is verified, so only edge-verified bots 
 If verifying a signature throws, for example because the cache store is down, the request is treated as unsigned.
 The verdict records a `signal_failed` finding for `agents`, and a `SignalFailed` event is dispatched.
 
-A signature can be replayed until it expires, which can be up to 24 hours.
+A signature can be replayed for up to `agents.max_signature_age` seconds after it was created, 5 minutes by default.
 Someone who captures one signed request can post again as that agent until then.
 Rate caps and content signals still judge each post, so prefer `allow` only for agents you trust, and keep caps on.
 
