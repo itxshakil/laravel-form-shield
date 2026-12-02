@@ -10,6 +10,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Http\Request;
 use Itxshakil\FormShield\Agents\KeyDirectory;
 use Itxshakil\FormShield\Contracts\HostResolver;
 use Itxshakil\FormShield\Tests\Fixtures\FakeHostResolver;
@@ -75,5 +76,33 @@ trait FakesAgentDirectory
     {
         $this->transport->append($this->directoryResponse([$this->testKeyJwk()]));
         $this->app->make(KeyDirectory::class)->refresh($origin);
+    }
+
+    /** The RFC 9421 B.1.4 private key, as libsodium wants it. */
+    protected function secretKey(): string
+    {
+        $seed = (string) base64_decode(strtr(self::TEST_KEY_D, '-_', '+/'), true);
+
+        return sodium_crypto_sign_secretkey(sodium_crypto_sign_seed_keypair($seed));
+    }
+
+    /**
+     * Sign a request with the test key.
+     *
+     * @param  list<string>  $lines  The component lines of the signature base, in order.
+     */
+    protected function sign(Request $request, string $label, string $components, string $params, array $lines, ?string $agent = 'sig1="https://signature-agent.test"'): Request
+    {
+        $inner = '('.$components.')'.$params;
+        $base = implode("\n", [...$lines, '"@signature-params": '.$inner]);
+
+        $request->headers->set('Signature-Input', $label.'='.$inner);
+        $request->headers->set('Signature', $label.'=:'.base64_encode(sodium_crypto_sign_detached($base, $this->secretKey())).':');
+
+        if ($agent !== null) {
+            $request->headers->set('Signature-Agent', $agent);
+        }
+
+        return $request;
     }
 }

@@ -322,6 +322,22 @@ return [
     ],
 
     /*
+    | What a form does with a verified agent: one whose Web Bot Auth signature
+    | verified, or a bot the edge verified. 'score' (the default) scores it
+    | like anyone, without the JavaScript and timing penalties. 'allow' also
+    | waives the token and the header and behaviour signals. 'block'
+    | quarantines it, with the same success-looking response. Rate caps, bans
+    | and content signals always apply. `allowed_agents` limits 'allow' to the
+    | listed identities, such as 'agent.example'; any other agent is scored.
+    | Both can be set per profile, or with a policy's allowAgents(),
+    | scoreAgents() and blockAgents(). See docs/agents.md.
+    */
+
+    'agent_policy' => 'score',
+
+    'allowed_agents' => [],
+
+    /*
     | Local reputation. Each review label counts once per identifier, and the
     | counts halve every `half_life_days`, so an address that stops sending
     | spam is forgiven. The keys are hashed with FORM_SHIELD_HASH_KEY.

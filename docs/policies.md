@@ -65,12 +65,15 @@ FormShield::policy('contact')
     ->requiresToken()
     ->challengeAbove(3)->quarantineAbove(5)
     ->banAfter(quarantines: 3, windowSeconds: 3600)
-    ->reportOnly('ban');
+    ->reportOnly('ban')
+    ->allowAgents(['agent.example']);
 ```
 
 Naming a signal with `signal()` enables it.
 Each call returns the same policy, so the calls chain, and a policy starts from the config profile of the same name when there is one.
 `threshold()` with no argument reads the threshold back.
+`allowAgents()`, `scoreAgents()` and `blockAgents()` set what the form does with a verified agent; `scoreAgents()` is the default.
+See [agents](agents.md#what-a-form-does-with-a-verified-agent).
 
 Define code policies in a service provider's `boot()`, as you do for `FormShield::extend()`.
 The registry is a singleton, so under Octane it outlives the request, and a policy built while handling a request would leak into the next one.
@@ -109,7 +112,7 @@ A name you pass explicitly never falls back: `<x-form-shield profile="acme" />` 
 
 ## What a profile can override
 
-Any top-level key that shapes a verdict: `threshold`, `challenge_above`, `quarantine_above`, `report_only`, `challenge`, `signals`, `inputs`, `min_seconds`, `max_age_seconds`, `requires_token`, `allowed_fields`, `duplicate_window_seconds`, `exemption` and `rate_limits`.
+Any top-level key that shapes a verdict: `threshold`, `challenge_above`, `quarantine_above`, `report_only`, `challenge`, `signals`, `inputs`, `min_seconds`, `max_age_seconds`, `requires_token`, `allowed_fields`, `duplicate_window_seconds`, `exemption`, `rate_limits`, `agent_policy` and `allowed_agents`.
 
 `signals`, `inputs`, `exemption`, `rate_limits` and `challenge` are **merged** with the top-level values, so you only list what changes.
 In `signals`, name a signal and list just the fields of its block you want to change.

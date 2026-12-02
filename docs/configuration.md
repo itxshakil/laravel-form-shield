@@ -35,6 +35,8 @@ The important ones:
 | `reputation` | `half_life_days` 30 | How fast review labels fade from the local reputation. See [reputation](reputation.md). |
 | `edge` | all header names `null` | The headers your Cloudflare or Vercel edge sets from its own bot detection, for the `edge_bot_score` signal. See [edge signals](edge.md). |
 | `agents` | off | Verifying Web Bot Auth agent signatures, which fetches each agent's key directory in a queued job. See [agents](agents.md). |
+| `agent_policy` | `score` | What a form does with a verified agent: `allow`, `score` or `block`. See [agents](agents.md#what-a-form-does-with-a-verified-agent). |
+| `allowed_agents` | `[]` | The agent identities `allow` is limited to; any other agent is scored. Empty allows every verified agent. |
 | `store` | manual, encrypted, hashed, 90 days | The built-in submissions log, and `raw_identifiers` to keep the raw IP and email too. See [storing and reviewing](storing-and-reviewing.md#option-2-the-built-in-log). |
 | `digest` | no recipients | Who gets `form-shield:digest`, and its review link. See [the quarantine digest](storing-and-reviewing.md#the-quarantine-digest). |
 | `profiles` | `default` | Per-form overrides. See [policies](policies.md). |

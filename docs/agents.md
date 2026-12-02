@@ -79,6 +79,91 @@ A signature that covers anything else, such as `@query-param`, is treated as uns
 A valid signature proves that the holder of a key the agent publishes signed this request.
 It can still be replayed until it expires, and it says nothing about whether the agent is welcome.
 
+## What a form does with a verified agent
+
+A verified agent is one whose signature verified, or a bot your edge verified (see [edge signals](edge.md)).
+Its verdict's actor is `agent:<identity>`, such as `agent:agent.example`, and the log stores it in `spam_actor`.
+When a request carries both, the signature's identity wins, because it names the agent more precisely.
+
+Each form decides what to do with verified agents.
+There are three policies:
+
+| Policy | What it does |
+|---|---|
+| `score` | The default. The agent is scored like anyone, except that `no_js` and `too_fast` are skipped: an agent runs no shield script and fills a form at machine speed. It still needs a valid token. |
+| `allow` | Everything `score` skips, and the token check too, so an agent that never loaded the page can post. The `header_mismatch` and `behaviour` signals are skipped as well, since they judge a browser. |
+| `block` | The submission is quarantined with an `agent_blocked` finding. The agent gets your normal success response, as any quarantine does. |
+
+Rate caps, bans, the honeypot and the content signals (`gibberish`, `excessive_links`, `campaign`, `injection_like`, `reputation` and the rest) always apply.
+An allowed agent that posts spam is still quarantined on its score.
+A block is that form's choice, so it is not a strike toward a [ban](rate-limits.md#bans) that would reach your other forms.
+
+Set the policy in code:
+
+```php
+// In a service provider's boot()
+FormShield::policy('contact')->allowAgents();
+FormShield::policy('quote')->allowAgents(['agent.example']);
+FormShield::policy('signup')->blockAgents();
+FormShield::policy('newsletter')->scoreAgents();
+```
+
+`allowAgents()` with a list allows only the agents named there, by identity.
+Any other verified agent is scored.
+Identities are compared without regard to case.
+An edge-verified bot's identity is `cloudflare-verified:<category>` or `vercel-verified:<name>`, and it can be listed too.
+
+Or in the config, at the top level for every form, or per profile:
+
+```php
+// config/form-shield.php
+'agent_policy' => 'score',
+'allowed_agents' => [],
+
+'profiles' => [
+    'quote' => ['agent_policy' => 'allow', 'allowed_agents' => ['agent.example']],
+    'signup' => ['agent_policy' => 'block'],
+],
+```
+
+An `agent_policy` that is not one of `allow`, `score` or `block` scores, and `form-shield:doctor` warns.
+
+With `agents.enabled` off, no signature is verified, so only edge-verified bots are agents.
+
+If verifying a signature throws, for example because the cache store is down, the request is treated as unsigned.
+The verdict records a `signal_failed` finding for `agents`, and a `SignalFailed` event is dispatched.
+
+A signature can be replayed until it expires, which can be up to 24 hours.
+Someone who captures one signed request can post again as that agent until then.
+Rate caps and content signals still judge each post, so prefer `allow` only for agents you trust, and keep caps on.
+
+## Agents you run yourself
+
+You may run automation against your own forms, such as a nightly browser check or an agent built from a starter kit that fills your forms.
+There are two ways to let it through.
+
+Sign it with Web Bot Auth, and allow its identity on the forms it fills:
+
+```php
+FormShield::policy('contact')->allowAgents(['checks.your-site.example']);
+```
+
+Publish the key directory on a host you control, turn on `agents.enabled`, and list that origin in `agents.origins`.
+Only that agent skips the token and browser checks, and any other agent is still scored.
+
+Or put the machine it runs on in the rate-limit allowlist:
+
+```php
+'rate_limits' => [
+    'allowlist' => ['203.0.113.4'],
+],
+```
+
+The allowlist only lifts the rate caps, and nothing else.
+So use it for a check that drives a real browser: the browser runs the shield script and gets a token, so it scores like a person.
+Have it wait at least `min_seconds` (3 by default) before it submits, or `too_fast` quarantines it.
+An agent that posts without loading the page needs the signed route above.
+
 ## The key directory
 
 An agent publishes its keys as a JSON Web Key Set.

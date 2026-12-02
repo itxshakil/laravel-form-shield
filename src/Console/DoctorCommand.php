@@ -310,6 +310,13 @@ final class DoctorCommand extends Command
                 );
             }
 
+            if ($profile->unknownAgentPolicy() !== null) {
+                $this->reportWarning(
+                    sprintf('Profile [%s] agent_policy', $profile->name),
+                    sprintf('[%s] is not one of %s, so verified agents are scored.', $profile->unknownAgentPolicy(), implode(', ', Profile::AGENT_POLICIES)),
+                );
+            }
+
             if ($profile->hasInvalidBands()) {
                 $this->reportWarning(
                     sprintf('Profile [%s] bands', $profile->name),

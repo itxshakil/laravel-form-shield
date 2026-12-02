@@ -37,6 +37,18 @@ class Policy
     /** The rules `reportOnly()` can take. */
     public const REPORTABLE = ['challenge', 'ban', 'rate_limit'];
 
+    /** Let a verified agent through the JavaScript, timing, token, header and behaviour checks. */
+    public const AGENTS_ALLOW = 'allow';
+
+    /** Score a verified agent like anyone, without the JavaScript and timing penalties. The default. */
+    public const AGENTS_SCORE = 'score';
+
+    /** Quarantine every verified agent, with the same success-looking response. */
+    public const AGENTS_BLOCK = 'block';
+
+    /** The values of `agent_policy`. */
+    public const AGENT_POLICIES = [self::AGENTS_ALLOW, self::AGENTS_SCORE, self::AGENTS_BLOCK];
+
     /**
      * The OWASP Automated Threats (OAT) a form can face, id => name, for
      * `threat()`. See docs/owasp.md for which form fits which.
@@ -273,6 +285,68 @@ class Policy
     public function reportsOnly(string $what): bool
     {
         return in_array($what, $this->strings('report_only'), true);
+    }
+
+    /**
+     * Let verified agents skip the checks they can't pass: the JavaScript,
+     * timing and token checks, and the header and behaviour signals. Rate
+     * caps, bans and content signals still apply. Name identities, such as
+     * 'agent.example', to allow only those agents; any other is scored.
+     *
+     * @param  list<string>  $identities
+     */
+    public function allowAgents(array $identities = []): static
+    {
+        return $this->put(['agent_policy' => self::AGENTS_ALLOW, 'allowed_agents' => $identities]);
+    }
+
+    /** Score verified agents like anyone else, without the JavaScript and timing penalties. The default. */
+    public function scoreAgents(): static
+    {
+        return $this->put(['agent_policy' => self::AGENTS_SCORE, 'allowed_agents' => []]);
+    }
+
+    /** Quarantine every verified agent. It gets the same success-looking response as any quarantine. */
+    public function blockAgents(): static
+    {
+        return $this->put(['agent_policy' => self::AGENTS_BLOCK, 'allowed_agents' => []]);
+    }
+
+    /** The policy for verified agents: one of AGENT_POLICIES. An unknown value is `score`. */
+    public function agentPolicy(): string
+    {
+        $policy = mb_strtolower(trim($this->string('agent_policy', self::AGENTS_SCORE)));
+
+        return in_array($policy, self::AGENT_POLICIES, true) ? $policy : self::AGENTS_SCORE;
+    }
+
+    /** The agent_policy set in config, when it is not one of AGENT_POLICIES: form-shield:doctor reports it. */
+    public function unknownAgentPolicy(): ?string
+    {
+        $set = trim($this->string('agent_policy'));
+
+        return $set !== '' && ! in_array(mb_strtolower($set), self::AGENT_POLICIES, true) ? $set : null;
+    }
+
+    /**
+     * How this policy treats the actor: one of AGENT_POLICIES for a verified
+     * agent, or null for anyone else. An agent missing from a non-empty
+     * `allowed_agents` list is scored.
+     */
+    public function agentRule(Actor $actor): ?string
+    {
+        if ($actor->kind !== Actor::AGENT || $actor->identity === null) {
+            return null;
+        }
+
+        $policy = $this->agentPolicy();
+        $allowed = array_map(static fn (string $identity): string => mb_strtolower(trim($identity)), $this->strings('allowed_agents'));
+
+        if ($policy === self::AGENTS_ALLOW && $allowed !== [] && ! in_array(mb_strtolower($actor->identity), $allowed, true)) {
+            return self::AGENTS_SCORE;
+        }
+
+        return $policy;
     }
 
     /** The score from which a submission is challenged, or null when no valid challenge band is set. */

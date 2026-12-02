@@ -13,6 +13,7 @@ use Itxshakil\FormShield\Contracts\SenderExemption;
 use Itxshakil\FormShield\Edge\CloudflareSignals;
 use Itxshakil\FormShield\Edge\VercelBotId;
 use Itxshakil\FormShield\Enums\Action;
+use Itxshakil\FormShield\Enums\BuiltInSignal;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SignalMode;
 use Itxshakil\FormShield\Events\SignalFailed;
@@ -54,6 +55,12 @@ use Throwable;
  *      runs them once it is saved on a record (see rescore()). A deferred
  *      signal with `options.inline` on runs here instead, as in 1.x.
  *
+ * A verified agent (a Web Bot Auth signature, else a bot the edge verified)
+ * is the actor, and the policy's agent rule shapes steps 2 to 4: `block`
+ * quarantines it right after the caps; `score` skips `too_fast` and `no_js`;
+ * `allow` also skips the token checks, `header_mismatch` and `behaviour`.
+ * Caps, bans, the honeypot and the content signals always apply.
+ *
  * A submission marked `withChallengeSolved()` (the replay of a challenge the
  * sender solved) skips the token checks, which its first pass already made,
  * and counts as `human`. Solving waives the challenge band and nothing else:
@@ -84,6 +91,19 @@ final class Inspector implements InspectorContract
      * measures its precision separately.
      */
     public const HONEYPOT_WITH_JS = 'honeypot_with_js';
+
+    /** The name agent verification fails under, in a `signal_failed` finding and the SignalFailed event. */
+    public const AGENTS = 'agents';
+
+    /**
+     * The soft signals a verified agent skips, by its policy's rule. An agent
+     * runs no shield script, so `no_js` says nothing about it; an allowed one
+     * also skips the signals that judge a browser's headers and typing.
+     */
+    private const AGENT_SKIPS = [
+        Policy::AGENTS_SCORE => [BuiltInSignal::NoJavaScript],
+        Policy::AGENTS_ALLOW => [BuiltInSignal::NoJavaScript, BuiltInSignal::HeaderMismatch, BuiltInSignal::Behaviour],
+    ];
 
     public function __construct(
         private readonly Config $config,
@@ -122,8 +142,15 @@ final class Inspector implements InspectorContract
         return $would === [] ? $verdict : $verdict->withFindings(...$would);
     }
 
-    /** A bot the edge verified (Cloudflare or Vercel) is a named agent. */
-    private function edgeActor(Submission $submission): ?Actor
+    /**
+     * A verified agent: one whose Web Bot Auth signature verified, else a bot
+     * the edge verified (Cloudflare or Vercel). The signature names the agent
+     * more precisely, so it wins. A verifier that failed is recorded as a
+     * `signal_failed` finding, and the request reads as unsigned.
+     *
+     * @param  list<Finding>  $findings
+     */
+    private function agentActor(Submission $submission, Policy $profile, array &$findings): ?Actor
     {
         $context = $submission->context();
 
@@ -131,7 +158,13 @@ final class Inspector implements InspectorContract
             return null;
         }
 
-        $identity = CloudflareSignals::from($context, $this->config)->verifiedIdentity()
+        if ($context->agentFailure !== null) {
+            // The context reported it when it caught it.
+            $this->failed(self::AGENTS, $context->agentFailure, $profile, $findings, report: false);
+        }
+
+        $identity = $context->agent->identity
+            ?? CloudflareSignals::from($context, $this->config)->verifiedIdentity()
             ?? VercelBotId::from($context, $this->config)->verifiedIdentity();
 
         return $identity === null ? null : Actor::agent($identity);
@@ -175,9 +208,18 @@ final class Inspector implements InspectorContract
             return $limited;
         }
 
+        $findings = [];
+        $agent = $this->agentActor($submission, $profile, $findings);
+        $rule = $agent === null ? null : $profile->agentRule($agent);
+
+        // A blocked agent is quarantined like any spam, with the same
+        // response. The block is this form's choice, so it is no strike.
+        if ($agent !== null && $rule === Policy::AGENTS_BLOCK) {
+            return Verdict::make(Action::Quarantine, $agent, [new Finding(Reason::AgentBlocked->value, 0, true), ...$findings, ...$would], $profile->name, threat: $profile->threat(), threshold: $profile->quarantineThreshold());
+        }
+
         $honeypotFilled = $submission->filled($profile->field('honeypot'));
         $scriptRan = $profile->scriptRan($submission);
-        $findings = [];
         $tokenValid = false;
 
         if ($honeypotFilled && ! $scriptRan) {
@@ -188,7 +230,8 @@ final class Inspector implements InspectorContract
         // spent it), and the visitor has since proved they run a browser.
         $solved = $submission->challengeSolved();
 
-        if (! $solved && $profile->bool('requires_token', true)) {
+        // An allowed agent never ran the page, so it has no token to check.
+        if (! $solved && $rule !== Policy::AGENTS_ALLOW && $profile->bool('requires_token', true)) {
             $token = $this->token->verify($submission->string($profile->field('timestamp')), $profile->name);
 
             // The resolver picked this policy, and a page rendered before it was
@@ -209,13 +252,15 @@ final class Inspector implements InspectorContract
                     return Verdict::make(Action::Expired, Actor::unknown(), [], $profile->name, threat: $profile->threat());
                 }
 
-                if ($elapsed < $profile->int('min_seconds', 3)) {
+                // An agent fills a form at machine speed: timing says nothing about it.
+                if ($agent === null && $elapsed < $profile->int('min_seconds', 3)) {
                     $findings[] = new Finding(Reason::TooFast->value, 0, true);
                 }
             }
         }
 
-        $actor = $this->edgeActor($submission) ?? ($solved || ($tokenValid && $scriptRan) ? Actor::human() : Actor::unknown());
+        $actor = $agent ?? ($solved || ($tokenValid && $scriptRan) ? Actor::human() : Actor::unknown());
+        $skips = array_map(static fn (BuiltInSignal $signal): string => $signal->value, $rule === null ? [] : self::AGENT_SKIPS[$rule] ?? []);
 
         foreach ($this->signals->hard() as $name => $signal) {
             if ($profile->enabled($name)) {
@@ -244,7 +289,7 @@ final class Inspector implements InspectorContract
         }
 
         foreach ($this->signals->soft() as $name => $signal) {
-            if ($profile->runsSignal($name)) {
+            if ($profile->runsSignal($name) && ! in_array($name, $skips, true)) {
                 $this->evaluate($name, $signal, $submission, $profile, $findings);
             }
         }
@@ -326,7 +371,7 @@ final class Inspector implements InspectorContract
      */
     private function strike(Submission $submission, Policy $profile, Verdict $verdict): ?Finding
     {
-        $ip = $verdict->action === Action::Quarantine ? $this->limiter->trackedIp($submission, $profile) : null;
+        $ip = $verdict->action === Action::Quarantine && $verdict->reason !== Reason::AgentBlocked->value ? $this->limiter->trackedIp($submission, $profile) : null;
 
         if ($ip === null) {
             return null;
@@ -424,9 +469,11 @@ final class Inspector implements InspectorContract
     }
 
     /** @param list<Finding> $findings */
-    private function failed(string $name, Throwable $error, Policy $profile, array &$findings): void
+    private function failed(string $name, Throwable $error, Policy $profile, array &$findings, bool $report = true): void
     {
-        report($error);
+        if ($report) {
+            report($error);
+        }
 
         $findings[] = new Finding(Finding::SIGNAL_FAILED, 0, false, ['signal' => $name, 'error' => $error::class], Finding::REPORT);
 

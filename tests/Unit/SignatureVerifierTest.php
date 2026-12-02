@@ -48,29 +48,6 @@ final class SignatureVerifierTest extends TestCase
         return $this->app->make(SignatureVerifier::class);
     }
 
-    private function secretKey(): string
-    {
-        $seed = (string) base64_decode(strtr(self::TEST_KEY_D, '-_', '+/'), true);
-
-        return sodium_crypto_sign_secretkey(sodium_crypto_sign_seed_keypair($seed));
-    }
-
-    /** @param list<string> $lines The component lines of the signature base, in order. */
-    private function sign(Request $request, string $label, string $components, string $params, array $lines, ?string $agent = 'sig1="https://signature-agent.test"'): Request
-    {
-        $inner = '('.$components.')'.$params;
-        $base = implode("\n", [...$lines, '"@signature-params": '.$inner]);
-
-        $request->headers->set('Signature-Input', $label.'='.$inner);
-        $request->headers->set('Signature', $label.'=:'.base64_encode(sodium_crypto_sign_detached($base, $this->secretKey())).':');
-
-        if ($agent !== null) {
-            $request->headers->set('Signature-Agent', $agent);
-        }
-
-        return $request;
-    }
-
     private function params(?int $created = null, ?int $expires = null, string $tag = 'web-bot-auth', string $extra = ''): string
     {
         $created ??= Carbon::now()->getTimestamp();

@@ -21,6 +21,9 @@ enum Reason: string
     /** Submitted faster than `min_seconds`. */
     case TooFast = 'too_fast';
 
+    /** A verified agent, on a policy that blocks agents. */
+    case AgentBlocked = 'agent_blocked';
+
     /** Soft signals reached the threshold. */
     case Score = 'score';
 
@@ -39,7 +42,7 @@ enum Reason: string
     /** True when a single hard signal decided the verdict on its own. */
     public function isHard(): bool
     {
-        return $this === self::Honeypot || $this === self::NoToken || $this === self::TooFast;
+        return $this === self::Honeypot || $this === self::NoToken || $this === self::TooFast || $this === self::AgentBlocked;
     }
 
     /**

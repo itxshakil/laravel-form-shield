@@ -192,6 +192,17 @@ final class DoctorCommandTest extends TestCase
     }
 
     #[Test]
+    public function an_unknown_agent_policy_warns(): void
+    {
+        config()->set('form-shield.profiles.contact', ['agent_policy' => 'welcome']);
+
+        [, $output] = $this->doctor();
+
+        self::assertStringContainsString('Profile [contact] agent_policy', $output);
+        self::assertStringContainsString('[welcome] is not one of allow, score, block', $output);
+    }
+
+    #[Test]
     public function a_challenge_band_not_under_the_quarantine_band_warns(): void
     {
         config()->set('form-shield.profiles.contact', ['challenge_above' => 5, 'quarantine_above' => 5]);

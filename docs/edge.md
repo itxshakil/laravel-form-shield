@@ -109,6 +109,7 @@ A verified bot never fires it.
 It sets the verdict's actor instead: `agent:cloudflare-verified:<category>` or `agent:vercel-verified:<name>`.
 The category or name is lowercased, reduced to `a-z`, `0-9` and `-`, and cut to 40 characters.
 It is `unknown` when the header is missing.
+A verified bot follows the form's agent policy, the same as a signed agent: see [agents](agents.md#what-a-form-does-with-a-verified-agent).
 
 The headers survive a challenge replay the same way the forwarding headers do: the replay carries them only when the request that solved the challenge came through a trusted proxy.
 A submission built from an array, without a request, carries no headers and stays silent.
