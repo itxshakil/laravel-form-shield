@@ -18,6 +18,7 @@ use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
 use Itxshakil\FormShield\Tests\TestCase;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 
 final class EventsV2Test extends TestCase
 {
@@ -123,6 +124,33 @@ final class EventsV2Test extends TestCase
 
         Event::assertNotDispatched(SubmissionInspected::class);
         Event::assertNotDispatched(SubmissionThrottled::class);
+    }
+
+    #[Test]
+    public function events_set_to_the_string_false_are_off(): void
+    {
+        $this->createTables();
+        config()->set('form-shield.events', 'false');
+        config()->set('form-shield.rate_limits.per_ip_per_day', 1);
+        config()->set('form-shield.signals.no_js.mode', 'enforce');
+        FormShield::extend('explodes', static fn (): never => throw new RuntimeException('boom'), weight: 1);
+        $events = [
+            \Itxshakil\FormShield\Events\SignalFailed::class,
+            SubmissionInspected::class,
+            SubmissionQuarantined::class,
+            \Itxshakil\FormShield\Events\SubmissionReviewed::class,
+            SubmissionThrottled::class,
+        ];
+        Event::fake($events);
+
+        FormShield::inspect($this->request(), 'default');
+        FormShield::inspect($this->request(['message' => 'again please']), 'default');
+        $row = \Itxshakil\FormShield\Tests\Fixtures\Inquiry::createWithVerdict([], \Itxshakil\FormShield\Verdict::flagged('honeypot'));
+        $row->markAsHam('admin');
+
+        foreach ($events as $event) {
+            Event::assertNotDispatched($event);
+        }
     }
 
     #[Test]

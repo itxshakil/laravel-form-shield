@@ -19,6 +19,7 @@ use Itxshakil\FormShield\HeldActions;
 use Itxshakil\FormShield\Jobs\RescoreSubmission;
 use Itxshakil\FormShield\Reputation\ReputationStore;
 use Itxshakil\FormShield\SubmissionSnapshot;
+use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Verdict;
 use Throwable;
 
@@ -250,7 +251,7 @@ trait HasSpamVerdict
             $this->getConnection()->afterCommit(fn () => $this->releaseHeld($release));
         }
 
-        if (config('form-shield.events', true)) {
+        if (Value::bool(config('form-shield.events', true), true)) {
             event(new SubmissionReviewed($this, $isSpam, $wasSpam, $reviewer));
         }
 
@@ -302,7 +303,7 @@ trait HasSpamVerdict
             $this->forceFill(['spam_held' => $kept])->save();
         }
 
-        if ($released > 0 && config('form-shield.events', true)) {
+        if ($released > 0 && Value::bool(config('form-shield.events', true), true)) {
             event(new SubmissionReleased($this, $released));
         }
     }

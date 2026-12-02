@@ -158,7 +158,7 @@ final class Inspector implements InspectorContract
             return null;
         }
 
-        if ($this->config->get('form-shield.events', true)) {
+        if (Value::bool($this->config->get('form-shield.events', true), true)) {
             $this->events->dispatch(new SubmissionThrottled($profile->name, $retryAfter, Hasher::ipOrNull($submission->ip())));
         }
 
@@ -430,7 +430,7 @@ final class Inspector implements InspectorContract
 
         $findings[] = new Finding(Finding::SIGNAL_FAILED, 0, false, ['signal' => $name, 'error' => $error::class], Finding::REPORT);
 
-        if ($this->config->get('form-shield.events', true)) {
+        if (Value::bool($this->config->get('form-shield.events', true), true)) {
             $this->events->dispatch(new SignalFailed($name, $error, $profile->name));
         }
     }

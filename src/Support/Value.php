@@ -37,9 +37,19 @@ final class Value
         return is_int($value) || (is_string($value) && is_numeric($value)) ? (int) $value : null;
     }
 
+    /**
+     * A bool, an int (0 is false), or a string such as `"true"`, `"false"`,
+     * `"1"`, `"0"`, `"on"`, `"off"`, `"yes"` or `"no"`, as a config value read
+     * from the environment can arrive. Anything else is the default.
+     */
     public static function bool(mixed $value, bool $default = false): bool
     {
-        return is_bool($value) ? $value : (is_int($value) ? $value !== 0 : $default);
+        return match (true) {
+            is_bool($value) => $value,
+            is_int($value) => $value !== 0,
+            is_string($value) => filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? $default,
+            default => $default,
+        };
     }
 
     /** @return list<string> */

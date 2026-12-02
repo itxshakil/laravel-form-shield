@@ -121,7 +121,7 @@ final class FormShield
             }
         }
 
-        if (! $inspector instanceof FormShieldFake && Value::bool($this->config->get('form-shield.events', true))) {
+        if (! $inspector instanceof FormShieldFake && Value::bool($this->config->get('form-shield.events', true), true)) {
             $this->announce($submission, $verdict, $record);
         }
 
@@ -303,7 +303,7 @@ final class FormShield
         if ($retryAfter !== null) {
             $request->attributes->set(self::REQUEST_ATTRIBUTE, Verdict::rateLimited($retryAfter, $profile));
 
-            if (Value::bool($this->config->get('form-shield.events', true))) {
+            if (Value::bool($this->config->get('form-shield.events', true), true)) {
                 $this->container->make(Dispatcher::class)->dispatch(new SubmissionThrottled($profile, $retryAfter, Hasher::ipOrNull($request->ip())));
             }
         }

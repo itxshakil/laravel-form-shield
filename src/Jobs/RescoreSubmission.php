@@ -69,7 +69,7 @@ final class RescoreSubmission implements ShouldQueue
         $record->applyVerdict($after);
         $record->save();
 
-        if (Value::bool($config->get('form-shield.events', true))) {
+        if (Value::bool($config->get('form-shield.events', true), true)) {
             $events->dispatch(new SubmissionRescored($record, $before, $after));
         }
     }
