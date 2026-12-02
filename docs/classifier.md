@@ -143,7 +143,13 @@ The default, 5000000, is 5 units a month.
 
 Each call's cost is the token usage the provider reported, priced at `pricing.input_micros_per_million_tokens` and `pricing.output_micros_per_million_tokens`, rounded up.
 When the provider reports no usage, the call costs `pricing.flat_micros_per_call`.
-A call whose answer could not be used still counts, since the provider charged for it; a call that never got an answer does not.
+A call whose answer could not be used still counts, since the provider charged for it.
+A call that timed out or lost its connection counts at `pricing.flat_micros_per_call`, since the provider may have billed it.
+A call answered with an error costs nothing.
+
+Before each call, `pricing.flat_micros_per_call` is reserved against the cap in one atomic step, and after the call the reservation is replaced by the real cost.
+Workers running at the same time therefore can't all pass the check and overspend together.
+A call whose reservation would take the month past the cap is not made.
 
 ```php
 'monthly_cap_micros' => 5_000_000,
@@ -157,7 +163,7 @@ A call whose answer could not be used still counts, since the provider charged f
 Set the rates to your provider's prices for the model you use; the defaults are only a starting point.
 
 The month's spend is kept in the package's cache store (`cache_store`), under one key per month.
-Once it reaches the cap, grey-zone submissions are scored without the classifier until the month rolls over, and `form-shield:doctor` says so.
+Once no further call fits under the cap, grey-zone submissions are scored without the classifier until the month rolls over, and `form-shield:doctor` says so.
 Clearing the cache resets the month's count.
 Several app servers count together only when they share that cache store.
 

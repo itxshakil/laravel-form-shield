@@ -6,6 +6,7 @@ namespace Itxshakil\FormShield\Classifiers;
 
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
 use Itxshakil\FormShield\Contracts\Classifier;
@@ -80,7 +81,6 @@ final class Classification
         try {
             $result = $this->ask($submission, $profile);
         } catch (Throwable $e) {
-            $this->chargeQuietly($e instanceof ClassifierFailed ? $e->costMicros : 0);
             $this->warn($e, $profile);
 
             return;
@@ -107,30 +107,64 @@ final class Classification
         return Value::bool($this->config->get('form-shield.classifier.enabled'));
     }
 
-    /** The classifier's answer, charged to the month's budget, or null when the cap is reached or there is no text. */
+    /**
+     * The classifier's answer, or null when there is no text or the call
+     * would pass the month's cap. The flat price per call is reserved
+     * before the call and settled to its real cost after it.
+     */
     private function ask(Submission $submission, Policy $profile): ?ClassifierResult
     {
-        if ($this->budget->reached()) {
-            return null;
-        }
-
         $text = Redactor::classifierText($submission, $profile);
 
         if (trim($text) === '') {
             return null;
         }
 
-        $result = $this->container->make(Classifier::class)->classify($text, $profile);
-        $this->budget->charge($result->costMicros);
+        $estimate = $this->budget->estimate();
+        $reservation = $this->budget->reserve($estimate);
+
+        if ($reservation === null) {
+            return null;
+        }
+
+        try {
+            $result = $this->container->make(Classifier::class)->classify($text, $profile);
+        } catch (Throwable $e) {
+            $this->settleQuietly($reservation, $estimate, $this->failedCost($e, $estimate));
+
+            throw $e;
+        }
+
+        $this->settleQuietly($reservation, $estimate, $result->costMicros);
 
         return $result;
     }
 
-    /** Charge a failed call's cost; a cache error then is logged with the call's own error. */
-    private function chargeQuietly(int $micros): void
+    /**
+     * What a failed call cost: what the classifier reported, or the flat
+     * price for a timeout or lost connection, which the provider may have
+     * billed. An error answer costs nothing.
+     */
+    private function failedCost(Throwable $e, int $flat): int
+    {
+        if ($e instanceof ClassifierFailed) {
+            return $e->costMicros;
+        }
+
+        for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof ConnectionException) {
+                return $flat;
+            }
+        }
+
+        return 0;
+    }
+
+    /** Settle a reservation; a cache error then is reported, never thrown over the call's own outcome. */
+    private function settleQuietly(string $reservation, int $reserved, int $actual): void
     {
         try {
-            $this->budget->charge($micros);
+            $this->budget->settle($reservation, $reserved, $actual);
         } catch (Throwable $e) {
             report($e);
         }

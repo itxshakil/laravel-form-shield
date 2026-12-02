@@ -187,7 +187,7 @@ final class ClassifierTest extends TestCase
     {
         config()->set('form-shield.threshold', 2);
         config()->set('form-shield.classifier.monthly_cap_micros', 1000);
-        config()->set('form-shield.classifier.pricing.flat_micros_per_call', 600);
+        config()->set('form-shield.classifier.pricing.flat_micros_per_call', 400);
         // No usage in the reply: each call costs the flat price.
         $this->fakeReply(0.1);
 
@@ -195,8 +195,9 @@ final class ClassifierTest extends TestCase
         $this->inspect();
         $this->inspect();
 
+        // The flat price is reserved before each call: a third would pass the cap, so it is never made.
         Http::assertSentCount(2);
-        self::assertSame(1200, app(MonthlyBudget::class)->spent());
+        self::assertSame(800, app(MonthlyBudget::class)->spent());
         self::assertTrue(app(MonthlyBudget::class)->reached());
 
         Artisan::call('form-shield:doctor');
@@ -206,7 +207,7 @@ final class ClassifierTest extends TestCase
         Carbon::setTestNow('2026-11-01 00:00:01');
         $this->inspect();
         Http::assertSentCount(3);
-        self::assertSame(600, app(MonthlyBudget::class)->spent());
+        self::assertSame(400, app(MonthlyBudget::class)->spent());
         self::assertFalse(app(MonthlyBudget::class)->reached());
     }
 
@@ -253,8 +254,9 @@ final class ClassifierTest extends TestCase
 
         // Score 1 against threshold 2 is in the grey zone: each one was a real call.
         Http::assertSentCount(4);
-        // The two that answered unusable JSON still cost a call each; the others cost nothing.
-        self::assertSame(2 * config('form-shield.classifier.pricing.flat_micros_per_call'), app(MonthlyBudget::class)->spent());
+        // The two that answered unusable JSON still cost a call each, and so does the
+        // timeout, which the provider may have billed; the error response costs nothing.
+        self::assertSame(3 * config('form-shield.classifier.pricing.flat_micros_per_call'), app(MonthlyBudget::class)->spent());
         Log::shouldHaveReceived('warning')->times(4)->withArgs(static fn (string $message, array $context): bool => str_contains($message, 'classifier')
             && ! str_contains((string) json_encode($context), 'nowhere.test'));
     }

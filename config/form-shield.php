@@ -367,8 +367,10 @@ return [
     |
     | Spend is capped per calendar month at `monthly_cap_micros` (millionths
     | of your currency). A call costs its reported tokens at the `pricing`
-    | rates, or `flat_micros_per_call` when the provider reports none. Once
-    | the cap is reached, nothing is classified until the next month.
+    | rates, or `flat_micros_per_call` when the provider reports none or the
+    | call times out. That flat price is reserved before each call and
+    | settled after it. Once no further call fits under the cap, nothing is
+    | classified until the next month.
     | See docs/classifier.md.
     */
 
