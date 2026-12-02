@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Tests;
 
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Itxshakil\FormShield\Contracts\MxResolver;
 use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\FormShieldServiceProvider;
@@ -22,6 +24,11 @@ abstract class TestCase extends Orchestra
     protected function setUp(): void
     {
         parent::setUp();
+
+        // A server database outlives the test: start each one on an empty schema.
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            Schema::dropAllTables();
+        }
 
         ColumnProbe::flush();
         DisposableEmail::flush();
@@ -58,7 +65,8 @@ abstract class TestCase extends Orchestra
     protected function defineEnvironment($app)
     {
         $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
-        $app['config']->set('database.default', 'testing');
+        // In-memory SQLite by default; CI sets DB_CONNECTION (mysql, pgsql) to run on a server.
+        $app['config']->set('database.default', getenv('DB_CONNECTION') ?: 'testing');
         $app['config']->set('cache.default', 'array');
         $app['config']->set('form-shield.hash_key', 'test-hash-key');
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
@@ -25,6 +26,7 @@ use Itxshakil\FormShield\Tests\Fixtures\ParaphrasedSpam;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 
 final class ReputationTest extends TestCase
 {
@@ -339,9 +341,13 @@ final class ReputationTest extends TestCase
         Exceptions::fake();
         Lottery::alwaysWin();
         $record = Inquiry::createWithVerdict(['email' => 'p@example.com', 'message' => 'x'], Verdict::clean());
-        DB::table(ReputationTable::NAME)->insert([
-            'kind' => 'ip', 'key' => 'bad', 'spam' => 1, 'ham' => 0, 'seen_at' => Carbon::now(), 'updated_at' => 'not a date',
-        ]);
+
+        // The prune is the only read with a limit of its batch size.
+        DB::listen(static function (QueryExecuted $query): void {
+            if (str_contains($query->sql, 'limit 1000')) {
+                throw new RuntimeException('prune failed');
+            }
+        });
 
         try {
             $record->markAsSpam();

@@ -58,8 +58,9 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                php: ["8.3", "8.4", "8.5"]
-                laravel: ["12.*", "13.*"]
+                php: ["8.3", "8.4", "8.5", "8.6"]
+                # The floors composer.json allows, so a lowest run installs them.
+                laravel: ["^12.0", "^13.45"]
                 deps: [lowest, highest]
         steps:
             - uses: actions/checkout@v7
@@ -75,6 +76,61 @@ jobs:
               with:
                   dependency-versions: ${{ matrix.deps }}
             - run: vendor/bin/phpunit
+
+    database:
+        name: Feature tests (${{ matrix.db.name }})
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                db:
+                    - name: MySQL 8
+                      connection: mysql
+                      port: 3306
+                    - name: Postgres 16
+                      connection: pgsql
+                      port: 5432
+        services:
+            mysql:
+                image: mysql:8.4
+                env:
+                    MYSQL_ROOT_PASSWORD: password
+                    MYSQL_DATABASE: form_shield
+                ports: ["3306:3306"]
+                options: >-
+                    --health-cmd="mysqladmin ping -h 127.0.0.1 -ppassword"
+                    --health-interval=10s
+                    --health-timeout=5s
+                    --health-retries=10
+            postgres:
+                image: postgres:16
+                env:
+                    POSTGRES_USER: root
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: form_shield
+                ports: ["5432:5432"]
+                options: >-
+                    --health-cmd="pg_isready -U root -d form_shield"
+                    --health-interval=10s
+                    --health-timeout=5s
+                    --health-retries=10
+        steps:
+            - uses: actions/checkout@v7
+            - uses: shivammathur/setup-php@v2
+              with:
+                  php-version: 8.4
+                  extensions: dom, mbstring, intl, pdo_mysql, pdo_pgsql, sodium
+                  tools: composer
+                  coverage: none
+            - uses: ramsey/composer-install@v4
+            - run: vendor/bin/phpunit --testsuite Feature
+              env:
+                  DB_CONNECTION: ${{ matrix.db.connection }}
+                  DB_HOST: 127.0.0.1
+                  DB_PORT: ${{ matrix.db.port }}
+                  DB_DATABASE: form_shield
+                  DB_USERNAME: root
+                  DB_PASSWORD: password
 
     js:
         name: Tests (shield script)
@@ -92,7 +148,7 @@ jobs:
     ci-passed:
         name: CI passed
         if: always()
-        needs: [lint, analyse, packagist, test, js]
+        needs: [lint, analyse, packagist, test, database, js]
         runs-on: ubuntu-latest
         steps:
             - name: Fail if any required job failed or was cancelled
