@@ -8,6 +8,7 @@ use Illuminate\Container\Container;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use Itxshakil\FormShield\Agents\FormDescription;
 use Itxshakil\FormShield\Config\LegacyConfig;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\SignalMode;
@@ -312,6 +313,39 @@ class Policy
         return $this->put(['agent_policy' => self::AGENTS_BLOCK, 'allowed_agents' => []]);
     }
 
+    /**
+     * Describe this form for agents: what it is for, its fields, and where it
+     * posts. Served by the opt-in `/.well-known/form-shield/{policy}` route and
+     * the WebMCP Blade directives. A field is a type name ('string', 'email',
+     * 'url', 'integer', 'number' or 'boolean') or an array with `type`,
+     * `required`, `max_length` and `description`. The action is a URL, a path
+     * or a route name. See docs/agents.md.
+     *
+     * @param  array<string, string|array<string, mixed>>  $fields
+     *
+     * @throws InvalidArgumentException When a field or the method is invalid.
+     */
+    public function describe(string $purpose, array $fields, ?string $action = null, string $method = 'POST'): static
+    {
+        return $this->put(['description' => FormDescription::make($this->name, $purpose, $fields, $action, $method)->toArray()]);
+    }
+
+    /**
+     * This form's description, from `describe()` or else from this exact
+     * profile's `description` block. Never inherited: not from the top-level
+     * config, and not from the `default` profile a name without its own falls back to.
+     *
+     * @throws InvalidArgumentException When the profile's block is malformed.
+     */
+    public function description(): ?FormDescription
+    {
+        $block = $this->overrides['description']
+            ?? Value::map(Value::map($this->source['profiles'] ?? null)[$this->name] ?? null)['description']
+            ?? null;
+
+        return $block === null ? null : FormDescription::fromArray($this->name, $block);
+    }
+
     /** The policy for verified agents: one of AGENT_POLICIES. An unknown value is `score`. */
     public function agentPolicy(): string
     {
@@ -470,8 +504,9 @@ class Policy
 
         $profile = Value::map($profiles[$this->name] ?? $profiles['default'] ?? []);
 
-        // Field names are global: one shield script serves every form.
-        unset($profile['fields'], $code['fields']);
+        // Field names are global: one shield script serves every form. A
+        // description belongs to one form, so it never merges: see description().
+        unset($profile['fields'], $code['fields'], $profile['description'], $code['description']);
 
         $overrides = $profile;
 
@@ -512,7 +547,7 @@ class Policy
             }
         }
 
-        unset($config['profiles'], $config['signals'], $overrides['signals'], $code['signals']);
+        unset($config['profiles'], $config['signals'], $config['description'], $overrides['signals'], $code['signals']);
 
         $this->config = array_replace($config, $overrides, $code);
         $this->signals = $signals;

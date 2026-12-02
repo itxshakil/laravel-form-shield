@@ -312,6 +312,11 @@ return [
     | `max_warmups_per_hour` fetches are queued an hour, across all agents.
     | Turning it on calls out to the agent's server: say why in `reason`, or
     | `form-shield:doctor` warns. See docs/agents.md.
+    |
+    | `descriptions` (experimental) serves GET /.well-known/form-shield/{policy}:
+    | a JSON description of each form declared with a policy's describe() or a
+    | profile's `description` block, cached for `max_age` seconds. A name
+    | without a description is a 404. It makes no outbound call.
     */
 
     'agents' => [
@@ -319,6 +324,11 @@ return [
         'origins' => [],
         'max_warmups_per_hour' => 60,
         'reason' => null,
+        'descriptions' => [
+            'enabled' => (bool) env('FORM_SHIELD_FORM_DESCRIPTIONS', false),
+            'max_age' => 300,
+            'middleware' => [],
+        ],
     ],
 
     /*

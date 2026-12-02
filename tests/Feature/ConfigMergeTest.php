@@ -38,6 +38,16 @@ final class ConfigMergeTest extends TestCase
     }
 
     #[Test]
+    public function a_published_agents_block_gets_the_descriptions_switch_off(): void
+    {
+        $this->registerOver(['agents' => ['enabled' => true, 'origins' => ['https://agent.example']]]);
+
+        self::assertTrue(config('form-shield.agents.enabled'));
+        self::assertFalse(config('form-shield.agents.descriptions.enabled'));
+        self::assertSame(300, config('form-shield.agents.descriptions.max_age'));
+    }
+
+    #[Test]
     public function signals_missing_from_a_published_block_fall_back_to_the_package(): void
     {
         $this->registerOver(['signals' => ['no_js' => ['weight' => 5], 'busy_network' => ['options' => ['after' => 9]]]]);

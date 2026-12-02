@@ -164,6 +164,155 @@ So use it for a check that drives a real browser: the browser runs the shield sc
 Have it wait at least `min_seconds` (3 by default) before it submits, or `too_fast` quarantines it.
 An agent that posts without loading the page needs the signed route above.
 
+## Describing a form for agents (experimental)
+
+This feature is experimental.
+The JSON format and the attributes may change in a minor release while the agent standards settle.
+
+An agent can read what a form is for and which fields it takes, instead of guessing from the page.
+You describe each form yourself, per policy.
+Form Shield never reads your Blade forms to guess.
+
+```php
+// In a service provider's boot()
+FormShield::policy('contact')
+    ->allowAgents()
+    ->describe('Send a message to the support team.', [
+        'email' => ['type' => 'email', 'required' => true, 'max_length' => 255, 'description' => 'Where we reply.'],
+        'name' => 'string',
+        'message' => ['type' => 'string', 'required' => true, 'max_length' => 5000],
+    ], action: 'contact.store');
+```
+
+A field is a type name, or an array with `type`, `required`, `max_length` and `description`.
+The types are `string`, `email`, `url`, `integer`, `number` and `boolean`.
+`required` is false unless you set it.
+The action is a full URL, a path such as `/contact`, or a route name.
+The method is `POST` (the default) or `GET`.
+An unknown type, an empty purpose or another method throws an `InvalidArgumentException` when the policy is declared.
+
+Or describe it in the config, under the profile of the same name:
+
+```php
+// config/form-shield.php
+'profiles' => [
+    'quote' => [
+        'description' => [
+            'purpose' => 'Ask for a quote.',
+            'fields' => ['email' => ['type' => 'email', 'required' => true]],
+            'action' => '/quote',
+            'method' => 'POST',
+        ],
+    ],
+],
+```
+
+A description set in code wins over the profile's.
+A description belongs to one form only.
+It is never inherited from the top level of the config, or from the `default` profile that an undeclared name falls back to.
+A malformed profile `description` throws when it is first read.
+
+### The JSON description
+
+Turn on the route:
+
+```php
+// config/form-shield.php
+'agents' => [
+    // ...
+    'descriptions' => [
+        'enabled' => true,
+        'max_age' => 300,
+        'middleware' => [],
+    ],
+],
+```
+
+Or set `FORM_SHIELD_FORM_DESCRIPTIONS=true` in `.env`.
+It is off by default, and it makes no outbound call.
+
+`GET /.well-known/form-shield/contact` then returns:
+
+```json
+{
+    "format": "form-shield-form-description",
+    "version": "1-experimental",
+    "policy": "contact",
+    "description": "Send a message to the support team.",
+    "action": "https://your-site.example/contact",
+    "method": "POST",
+    "fields": {
+        "type": "object",
+        "properties": {
+            "email": {"type": "string", "format": "email", "maxLength": 255, "description": "Where we reply."},
+            "name": {"type": "string"},
+            "message": {"type": "string", "maxLength": 5000}
+        },
+        "required": ["email", "message"]
+    },
+    "agents": {
+        "policy": "allow",
+        "restricted": false,
+        "authentication": {
+            "scheme": "web-bot-auth",
+            "specification": "https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/",
+            "tag": "web-bot-auth",
+            "algorithm": "ed25519",
+            "parameters": ["created", "expires", "keyid", "tag"],
+            "covered_components": {"all_of": ["signature-agent"], "one_of": ["@authority", "@target-uri"]},
+            "max_validity_seconds": 86400
+        },
+        "browser_token": "Signed agents may submit without a browser token when this form allows agents."
+    }
+}
+```
+
+`fields` is a JSON Schema object.
+`agents.policy` is the form's agent policy: `allow`, `score` or `block`.
+`agents.restricted` is true when only some agents get that policy, because `allowed_agents` or `agents.origins` lists them.
+The lists themselves are never shown.
+`agents.authentication` says how to sign with Web Bot Auth.
+It is null while `agents.enabled` is off, because no signature is verified then.
+`agents.browser_token` appears only on an `allow` form, and only while signatures are verified.
+
+The response is `application/json`, and public for `max_age` seconds.
+A name without a description returns the same 404 as a name that does not exist, so the route never reveals which policies you have.
+
+The description never includes the shield field names, tokens, thresholds, weights, signals or the identities in `allowed_agents`.
+A field you list under a shield field's name, `_token` or `_method` is left out.
+
+An agent that posts directly, without loading the page, has no CSRF token either.
+If the action route is in the `web` middleware group, Laravel answers that post with a 419.
+To take such posts, exclude the route from CSRF protection, and keep the form at `allow` only for agents you trust.
+
+### WebMCP attributes
+
+WebMCP is a W3C Web Machine Learning Community Group draft, which Chrome offers as an origin trial from Chrome 149.
+Its declarative API marks a `<form>` as a tool that an agent in the browser can fill.
+That API is still an explainer, not part of the specification.
+
+The `@formShieldTool` directive writes the `toolname` and `tooldescription` attributes from the policy's description:
+
+```blade
+<form method="POST" action="{{ route('contact.store') }}" @formShieldTool('contact')>
+    @csrf
+    <input type="email" name="email" @formShieldToolParam('contact', 'email')>
+    <textarea name="message"></textarea>
+    <x-form-shield profile="contact" />
+    <button type="submit">Send</button>
+</form>
+```
+
+That renders `toolname="contact" tooldescription="Send a message to the support team."` on the form.
+`@formShieldToolParam` writes `toolparamdescription` from the field's `description`.
+It writes nothing when the field has none, and the browser then uses the field's label.
+`@formShieldTool('contact', autosubmit: true)` adds `toolautosubmit`, so the agent can submit without the user clicking the button.
+Leave it off unless the form is safe to send unreviewed.
+Both directives write nothing for a policy without a description, and they work whether or not the JSON route is on.
+
+A WebMCP agent fills the form inside the user's browser, so the page, its token and the shield script are there as for any visitor.
+The honeypot is a text input labelled to be left empty, and an agent that fills it anyway is quarantined like anyone.
+
 ## The key directory
 
 An agent publishes its keys as a JSON Web Key Set.

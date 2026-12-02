@@ -11,6 +11,8 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\HtmlString;
+use Itxshakil\FormShield\Agents\FormDescription;
 use Itxshakil\FormShield\Challenges\SolvedChallenges;
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
@@ -442,6 +444,50 @@ final class FormShield
     public function policy(string $name): Policy
     {
         return $this->policies->policy($name, Value::map($this->config->get('form-shield')));
+    }
+
+    /**
+     * The agent-facing description of a policy, or null when it has none. A
+     * name that is neither declared with policy() nor a config profile is
+     * never resolved, so probing names logs nothing and reveals nothing.
+     */
+    public function description(string $name): ?FormDescription
+    {
+        $profiles = Value::map($this->config->get('form-shield.profiles'));
+
+        if ($name !== 'default' && ! array_key_exists($name, $profiles) && ! in_array($name, $this->policies->names(), true)) {
+            return null;
+        }
+
+        return $this->profile($name)->description();
+    }
+
+    /**
+     * The WebMCP declarative attributes for a described policy's `<form>`:
+     * `toolname` and `tooldescription`, and `toolautosubmit` when asked. Empty
+     * when the policy has no description. Behind `@formShieldTool`.
+     */
+    public function toolAttributes(string $policy, bool $autosubmit = false): HtmlString
+    {
+        $description = $this->description($policy);
+
+        if ($description === null) {
+            return new HtmlString('');
+        }
+
+        return new HtmlString(sprintf('toolname="%s" tooldescription="%s"%s', e($policy), e($description->purpose), $autosubmit ? ' toolautosubmit' : ''));
+    }
+
+    /**
+     * The WebMCP `toolparamdescription` attribute for one field of a described
+     * policy, from that field's `description`. Empty when there is none, and
+     * always for the shield fields. Behind `@formShieldToolParam`.
+     */
+    public function toolParamAttribute(string $policy, string $field): HtmlString
+    {
+        $text = in_array($field, $this->fieldNames(), true) ? null : $this->description($policy)?->fieldDescription($field);
+
+        return new HtmlString($text === null ? '' : sprintf('toolparamdescription="%s"', e($text)));
     }
 
     /**

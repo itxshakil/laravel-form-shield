@@ -45,6 +45,7 @@ use Itxshakil\FormShield\Enums\BuiltInSignal;
 use Itxshakil\FormShield\Exemptions\KnownSenderExemption;
 use Itxshakil\FormShield\Http\Controllers\ChallengeController;
 use Itxshakil\FormShield\Http\Controllers\FieldsController;
+use Itxshakil\FormShield\Http\Controllers\FormDescriptionController;
 use Itxshakil\FormShield\Http\Middleware\InspectSubmission;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
@@ -89,6 +90,8 @@ final class FormShieldServiceProvider extends ServiceProvider
         $this->loadTranslationsFrom(__DIR__.'/../resources/lang', 'form-shield');
 
         Blade::component('form-shield', FormShieldComponent::class);
+        Blade::directive('formShieldTool', static fn (string $expression): string => '<?php echo app(\\'.FormShield::class.'::class)->toolAttributes('.$expression.'); ?>');
+        Blade::directive('formShieldToolParam', static fn (string $expression): string => '<?php echo app(\\'.FormShield::class.'::class)->toolParamAttribute('.$expression.'); ?>');
         Blade::directive('formShieldScripts', static fn (): string => '<?php echo \\'.self::class.'::scriptTag(); ?>');
 
         SpamColumns::register();
@@ -108,6 +111,10 @@ final class FormShieldServiceProvider extends ServiceProvider
 
         if ($this->app->make('config')->get('form-shield.route.enabled')) {
             $this->registerRoute();
+        }
+
+        if (Value::bool($this->app->make('config')->get('form-shield.agents.descriptions.enabled'))) {
+            $this->registerDescriptionRoute();
         }
 
         if (Value::bool($this->app->make('config')->get('form-shield.challenge.enabled'), true)) {
@@ -162,6 +169,7 @@ final class FormShieldServiceProvider extends ServiceProvider
                 'Content signals' => $on($profile->enabled('excessive_links') || $profile->enabled('link_markup') || $profile->enabled('blocked_phrase')),
                 'Auto-store' => $on($config->get('form-shield.store.auto')),
                 'Fields endpoint' => $on($config->get('form-shield.route.enabled')),
+                'Form descriptions' => $on($config->get('form-shield.agents.descriptions.enabled')),
             ];
         });
     }
@@ -262,6 +270,15 @@ final class FormShieldServiceProvider extends ServiceProvider
         Route::name(Value::string($config->get('form-shield.route.name'), 'form-shield.fields'))
             ->middleware(Value::strings($config->get('form-shield.route.middleware')))
             ->get(Value::string($config->get('form-shield.route.uri'), 'form-shield/fields'), FieldsController::class);
+    }
+
+    /** The agent-facing form descriptions. Off by default: see docs/agents.md. */
+    private function registerDescriptionRoute(): void
+    {
+        Route::name('form-shield.description')
+            ->middleware(Value::strings($this->app->make('config')->get('form-shield.agents.descriptions.middleware')))
+            ->get('.well-known/form-shield/{policy}', FormDescriptionController::class)
+            ->where('policy', '[A-Za-z0-9._-]{1,64}');
     }
 
     /** Where a solved challenge is posted. Deliberately not in the `web` group: see ChallengeController. */
