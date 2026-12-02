@@ -18,6 +18,7 @@ use Itxshakil\FormShield\Challenges\FriendlyCaptcha;
 use Itxshakil\FormShield\Challenges\HCaptcha;
 use Itxshakil\FormShield\Challenges\ParkedSubmission;
 use Itxshakil\FormShield\Challenges\ProofOfWork;
+use Itxshakil\FormShield\Challenges\SolvedChallenges;
 use Itxshakil\FormShield\Challenges\Turnstile;
 use Itxshakil\FormShield\Contracts\ChallengeDriver;
 use Itxshakil\FormShield\Facades\FormShield;
@@ -49,6 +50,29 @@ final class ChallengeDriversTest extends TestCase
             'hcaptcha' => ['hcaptcha', HCaptcha::class, 'https://api.hcaptcha.com/siteverify', 'hc-site'],
             'friendly_captcha' => ['friendly_captcha', FriendlyCaptcha::class, 'https://global.frcapi.com/api/v2/captcha/siteverify', 'fc-site'],
         ];
+    }
+
+    #[Test]
+    public function a_solved_pass_is_spent_once(): void
+    {
+        $solved = $this->app->make(SolvedChallenges::class);
+        $parked = new ParkedSubmission('parked-1', 'POST', '/contact', null, [], [], 'session-1', 'contact', false, 'hash-1');
+
+        $solved->mark($parked);
+
+        self::assertTrue($solved->consume('contact', 'hash-1', 'session-1'));
+        self::assertFalse($solved->consume('contact', 'hash-1', 'session-1'));
+
+        // A racing consumer that read the pass before the winner removed it: the spend is claimed once.
+        $solved->mark($parked);
+        self::assertFalse($solved->consume('contact', 'hash-1', 'session-1'));
+
+        // A later challenge for the same input, once solved, earns a pass of its own.
+        $solved->mark(new ParkedSubmission('parked-2', 'POST', '/contact', null, [], [], 'session-1', 'contact', false, 'hash-1'));
+
+        self::assertFalse($solved->consume('contact', 'hash-1', 'session-2'));
+        self::assertTrue($solved->consume('contact', 'hash-1', 'session-1'));
+        self::assertFalse($solved->consume('contact', 'hash-1', 'session-1'));
     }
 
     #[Test]
