@@ -303,6 +303,22 @@ return [
     ],
 
     /*
+    | Web Bot Auth agents. A signed agent (an AI assistant or crawler acting
+    | for someone) sends RFC 9421 signature headers and names the origin that
+    | publishes its keys. Verifying one fetches that origin's key directory,
+    | in a queued job and never inside a request, so it is off by default.
+    | `origins` limits the fetch to the listed agent origins; empty means any
+    | public HTTPS origin. Turning it on calls out to the agent's server: say
+    | why in `reason`, or `form-shield:doctor` warns. See docs/agents.md.
+    */
+
+    'agents' => [
+        'enabled' => (bool) env('FORM_SHIELD_AGENTS', false),
+        'origins' => [],
+        'reason' => null,
+    ],
+
+    /*
     | Local reputation. Each review label counts once per identifier, and the
     | counts halve every `half_life_days`, so an address that stops sending
     | spam is forgiven. The keys are hashed with FORM_SHIELD_HASH_KEY.

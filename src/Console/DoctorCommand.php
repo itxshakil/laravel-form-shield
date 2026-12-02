@@ -163,6 +163,7 @@ final class DoctorCommand extends Command
             ['label' => 'turnstile challenge', 'kind' => 'driver', 'driver' => 'turnstile'],
             ['label' => 'hcaptcha challenge', 'kind' => 'driver', 'driver' => 'hcaptcha'],
             ['label' => 'friendly_captcha challenge', 'kind' => 'driver', 'driver' => 'friendly_captcha'],
+            ['label' => 'agent key directory', 'kind' => 'config', 'enabled' => 'form-shield.agents.enabled', 'reason' => 'form-shield.agents.reason'],
         ];
     }
 

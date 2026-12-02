@@ -1,0 +1,374 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Itxshakil\FormShield\Agents;
+
+use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Exception\GuzzleException;
+use Illuminate\Contracts\Cache\Factory as CacheFactory;
+use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Contracts\Config\Repository as Config;
+use Illuminate\Support\Facades\Log;
+use Itxshakil\FormShield\Contracts\HostResolver;
+use Itxshakil\FormShield\Jobs\WarmKeyDirectory;
+use Itxshakil\FormShield\Support\CacheKey;
+use Itxshakil\FormShield\Support\CacheStore;
+use Itxshakil\FormShield\Support\Hasher;
+use Itxshakil\FormShield\Support\Value;
+use JsonException;
+use Psr\Http\Message\ResponseInterface;
+use RuntimeException;
+
+/**
+ * The Ed25519 keys a Web Bot Auth agent publishes at
+ * `<origin>/.well-known/http-message-signatures-directory`.
+ *
+ * The request names the origin, so the fetch is treated as hostile:
+ *
+ *   - Off unless `agents.enabled`; with `agents.origins` set, only those.
+ *   - HTTPS on port 443 only, no user info. The path, query and fragment
+ *     of the agent URL are dropped: only the origin's well-known URL is
+ *     fetched.
+ *   - The host is resolved first, and every address must be public. The
+ *     fetch is pinned to the checked address (CURLOPT_RESOLVE), so a DNS
+ *     answer can't change between the check and the connection, and no
+ *     proxy is used, so nothing else resolves the host.
+ *   - No redirects, a 3 second timeout, and a 64 KB cap enforced as the
+ *     body streams in.
+ *   - Only a 200 with the directory media type (or application/json) and a
+ *     JWKS of at most 32 keys is read; only OKP Ed25519 signing keys are
+ *     kept, indexed by their RFC 7638 thumbprint. A `kid` is never trusted:
+ *     one that is not the thumbprint drops the key.
+ *
+ * keys() never fetches. It reads the cache; on a miss it queues one warm-up
+ * job per origin (deduplicated by a lock that lasts as long as a failure is
+ * cached) and returns no keys, so the request is treated as unsigned. A
+ * fetched directory is cached for an hour; a failure for five minutes,
+ * without evicting keys already cached.
+ *
+ * The directory's own response signature (tag
+ * `http-message-signatures-directory`) is not checked.
+ */
+final class KeyDirectory
+{
+    public const string PATH = '/.well-known/http-message-signatures-directory';
+
+    public const string MEDIA_TYPE = 'application/http-message-signatures-directory+json';
+
+    private const int TTL_SECONDS = 3600;
+
+    private const int FAILURE_TTL_SECONDS = 300;
+
+    private const int TIMEOUT_SECONDS = 3;
+
+    private const int MAX_BYTES = 65536;
+
+    private const int MAX_KEYS = 32;
+
+    private const int MAX_URI_LENGTH = 2048;
+
+    public function __construct(
+        private readonly CacheFactory $cache,
+        private readonly Config $config,
+        private readonly HostResolver $resolver,
+        private readonly ClientInterface $http,
+    ) {}
+
+    /**
+     * The `https://host` origin of an agent URL, or null when it is not an
+     * HTTPS URL on the default port with a valid host and no user info.
+     */
+    public static function origin(string $uri): ?string
+    {
+        if (strlen($uri) > self::MAX_URI_LENGTH) {
+            return null;
+        }
+
+        $parts = parse_url($uri);
+
+        if ($parts === false
+            || strtolower($parts['scheme'] ?? '') !== 'https'
+            || isset($parts['user']) || isset($parts['pass'])
+            || (isset($parts['port']) && $parts['port'] !== 443)) {
+            return null;
+        }
+
+        $host = strtolower(rtrim($parts['host'] ?? '', '.'));
+
+        if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
+            return filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false ? null : 'https://'.$host;
+        }
+
+        if ($host === '' || filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false) {
+            return null;
+        }
+
+        // A numeric last label (127.1, 0x7f.1) is an IPv4 address to cURL and
+        // browsers: it would bypass the DNS pin. A real IPv4 literal is fine.
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false && preg_match('/(?:^|\.)(?:0x[0-9a-f]*|[0-9]+)$/', $host) === 1) {
+            return null;
+        }
+
+        return 'https://'.$host;
+    }
+
+    /**
+     * The cached keys of an agent's origin, by thumbprint. On a cold cache,
+     * queues the fetch and returns none.
+     *
+     * @return array<string, non-empty-string> Raw 32-byte Ed25519 public keys.
+     */
+    public function keys(string $agent): array
+    {
+        $origin = $this->allowedOrigin($agent);
+
+        if ($origin === null) {
+            return [];
+        }
+
+        $cached = $this->store()->get($this->cacheKey($origin));
+
+        if (is_array($cached)) {
+            $keys = [];
+
+            foreach (Value::map($cached) as $id => $x) {
+                $key = is_string($x) ? base64_decode(strtr($x, '-_', '+/'), true) : false;
+
+                if ($key !== false && strlen($key) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
+                    $keys[$id] = $key;
+                }
+            }
+
+            return $keys;
+        }
+
+        if ($cached === null) {
+            $this->warm($origin);
+        }
+
+        return [];
+    }
+
+    /** Fetches an agent's directory and caches the outcome. Runs in the warm-up job. */
+    public function refresh(string $agent): void
+    {
+        $origin = $this->allowedOrigin($agent);
+
+        if ($origin === null) {
+            return;
+        }
+
+        $keys = $this->fetch($origin);
+        $store = $this->store();
+        $cacheKey = $this->cacheKey($origin);
+
+        if ($keys !== null) {
+            $store->put($cacheKey, $keys, self::TTL_SECONDS);
+
+            return;
+        }
+
+        // A failed fetch is no evidence against keys already held.
+        if (! is_array($store->get($cacheKey))) {
+            $store->put($cacheKey, false, self::FAILURE_TTL_SECONDS);
+        }
+    }
+
+    private function allowedOrigin(string $agent): ?string
+    {
+        if (! Value::bool($this->config->get('form-shield.agents.enabled'))) {
+            return null;
+        }
+
+        $origin = self::origin($agent);
+
+        if ($origin === null) {
+            return null;
+        }
+
+        $allowed = array_filter(array_map(self::origin(...), Value::strings($this->config->get('form-shield.agents.origins'))));
+
+        return $allowed === [] || in_array($origin, $allowed, true) ? $origin : null;
+    }
+
+    private function warm(string $origin): void
+    {
+        if (! $this->store()->add($this->cacheKey($origin).':warming', true, self::FAILURE_TTL_SECONDS)) {
+            return;
+        }
+
+        // On the sync queue a dispatch would fetch inside the request.
+        $connection = Value::string($this->config->get('queue.default'));
+
+        if (Value::string($this->config->get('queue.connections.'.$connection.'.driver')) === 'sync') {
+            WarmKeyDirectory::dispatchAfterResponse($origin);
+
+            return;
+        }
+
+        WarmKeyDirectory::dispatch($origin);
+    }
+
+    /** @return array<string, string>|null Each key's base64url `x` by thumbprint, or null on any failure. */
+    private function fetch(string $origin): ?array
+    {
+        $host = substr($origin, strlen('https://'));
+        $literal = str_starts_with($host, '[') ? substr($host, 1, -1) : $host;
+        $isLiteral = filter_var($literal, FILTER_VALIDATE_IP) !== false;
+        $addresses = $isLiteral ? [$literal] : $this->resolver->addresses($host);
+
+        if ($addresses === []) {
+            return $this->failed($origin, 'the host did not resolve');
+        }
+
+        foreach ($addresses as $address) {
+            if (! PublicAddress::check($address)) {
+                return $this->failed($origin, 'the host resolves to a non-public address');
+            }
+        }
+
+        $sink = new LimitedSink(self::MAX_BYTES);
+
+        try {
+            $response = $this->http->request('GET', $origin.self::PATH, [
+                'allow_redirects' => false,
+                'http_errors' => false,
+                'timeout' => self::TIMEOUT_SECONDS,
+                'connect_timeout' => self::TIMEOUT_SECONDS,
+                'proxy' => ['no' => ['*']],
+                'headers' => ['Accept' => self::MEDIA_TYPE],
+                'sink' => $sink,
+                'on_headers' => static function (ResponseInterface $response): void {
+                    $length = $response->getHeaderLine('Content-Length');
+
+                    if ($length !== '' && (! ctype_digit($length) || (int) $length > self::MAX_BYTES)) {
+                        throw new RuntimeException('The directory is larger than 64 KB.');
+                    }
+                },
+                'curl' => $this->curl($isLiteral ? null : $host, $addresses[0]),
+            ]);
+        } catch (GuzzleException $e) {
+            return $this->failed($origin, $e->getMessage());
+        }
+
+        if ($sink->exceeded()) {
+            return $this->failed($origin, 'the directory is larger than 64 KB');
+        }
+
+        if ($response->getStatusCode() !== 200) {
+            return $this->failed($origin, 'status '.$response->getStatusCode());
+        }
+
+        $type = strtolower(trim(explode(';', $response->getHeaderLine('Content-Type'))[0]));
+
+        if ($type !== self::MEDIA_TYPE && $type !== 'application/json') {
+            return $this->failed($origin, 'media type '.$type);
+        }
+
+        return $this->parse((string) $sink) ?? $this->failed($origin, 'not a JWKS');
+    }
+
+    /**
+     * cURL options: a host name is pinned to the address that was checked
+     * (an IP literal needs no lookup), and no proxy reads the environment.
+     *
+     * @return array<int, mixed>
+     */
+    private function curl(?string $host, string $address): array
+    {
+        $pin = filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false ? $address : '['.$address.']';
+        $curl = $host === null ? [] : [CURLOPT_RESOLVE => [$host.':443:'.$pin]];
+
+        // Guzzle 7 leaves cURL to read proxy variables from the environment.
+        if (Value::int(constant(ClientInterface::class.'::MAJOR_VERSION')) < 8) {
+            $curl[CURLOPT_NOPROXY] = '*';
+        }
+
+        return $curl;
+    }
+
+    /** @return array<string, string>|null */
+    private function parse(string $body): ?array
+    {
+        try {
+            $jwks = json_decode($body, true, 8, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return null;
+        }
+
+        if (! is_array($jwks) || ! is_array($jwks['keys'] ?? null) || ! array_is_list($jwks['keys']) || count($jwks['keys']) > self::MAX_KEYS) {
+            return null;
+        }
+
+        $keys = [];
+
+        foreach ($jwks['keys'] as $jwk) {
+            $key = is_array($jwk) ? self::ed25519($jwk) : null;
+
+            if ($key !== null) {
+                $keys[self::thumbprint($key)] = self::base64url($key);
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * The raw public key of an OKP Ed25519 signing JWK (RFC 8037), or null.
+     *
+     * @param  array<mixed>  $jwk
+     */
+    private static function ed25519(array $jwk): ?string
+    {
+        $x = $jwk['x'] ?? null;
+
+        if (($jwk['kty'] ?? null) !== 'OKP' || ($jwk['crv'] ?? null) !== 'Ed25519' || ! is_string($x)
+            || array_key_exists('d', $jwk)
+            || (array_key_exists('use', $jwk) && $jwk['use'] !== 'sig')
+            || (array_key_exists('alg', $jwk) && $jwk['alg'] !== 'EdDSA' && $jwk['alg'] !== 'Ed25519')) {
+            return null;
+        }
+
+        $key = base64_decode(strtr($x, '-_', '+/'), true);
+
+        // Canonical unpadded base64url of exactly 32 bytes, so the thumbprint is the signer's.
+        if ($key === false || strlen($key) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES || self::base64url($key) !== $x) {
+            return null;
+        }
+
+        if (array_key_exists('kid', $jwk) && $jwk['kid'] !== self::thumbprint($key)) {
+            return null;
+        }
+
+        return $key;
+    }
+
+    /** The RFC 7638 SHA-256 thumbprint of an Ed25519 key (RFC 8037 appendix A.3). */
+    public static function thumbprint(string $publicKey): string
+    {
+        return self::base64url(hash('sha256', '{"crv":"Ed25519","kty":"OKP","x":"'.self::base64url($publicKey).'"}', true));
+    }
+
+    private static function base64url(string $bytes): string
+    {
+        return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
+    }
+
+    private function failed(string $origin, string $why): null
+    {
+        Log::debug(sprintf('Form Shield could not read the agent key directory of %s: %s.', $origin, $why));
+
+        return null;
+    }
+
+    private function store(): Repository
+    {
+        return CacheStore::resolve($this->cache, $this->config);
+    }
+
+    private function cacheKey(string $origin): string
+    {
+        return CacheKey::make('agent-keys', Hasher::domain($origin));
+    }
+}

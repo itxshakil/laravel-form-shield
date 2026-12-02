@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield;
 
 use Composer\InstalledVersions;
+use GuzzleHttp\Client;
+use GuzzleHttp\ClientInterface;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Foundation\CachesConfiguration;
 use Illuminate\Contracts\View\Factory as ViewFactory;
@@ -17,6 +19,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
+use Itxshakil\FormShield\Agents\KeyDirectory;
 use Itxshakil\FormShield\Challenges\ChallengeManager;
 use Itxshakil\FormShield\Console\ColumnsCommand;
 use Itxshakil\FormShield\Console\DigestCommand;
@@ -28,6 +31,7 @@ use Itxshakil\FormShield\Console\ReportCommand;
 use Itxshakil\FormShield\Console\TuneCommand;
 use Itxshakil\FormShield\Console\UpgradeCommand;
 use Itxshakil\FormShield\Contracts\ChallengeDriver;
+use Itxshakil\FormShield\Contracts\HostResolver;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\MxResolver;
 use Itxshakil\FormShield\Contracts\Recorder;
@@ -35,6 +39,7 @@ use Itxshakil\FormShield\Contracts\SenderExemption;
 use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Database\ReputationTable;
 use Itxshakil\FormShield\Database\SpamColumns;
+use Itxshakil\FormShield\Dns\NativeHostResolver;
 use Itxshakil\FormShield\Dns\NativeMxResolver;
 use Itxshakil\FormShield\Enums\BuiltInSignal;
 use Itxshakil\FormShield\Exemptions\KnownSenderExemption;
@@ -55,6 +60,9 @@ final class FormShieldServiceProvider extends ServiceProvider
         // Token needs StringEncrypter, which the container resolves to the app's encrypter.
         $this->app->singleton(Token::class);
         $this->app->bindIf(MxResolver::class, NativeMxResolver::class);
+        $this->app->bindIf(HostResolver::class, NativeHostResolver::class);
+        // The agent key directory uses Guzzle directly: it streams into a capped sink, which Laravel's Http fake does not honour.
+        $this->app->when(KeyDirectory::class)->needs(ClientInterface::class)->give(static fn (): Client => new Client);
         $this->app->bindIf(SenderExemption::class, KnownSenderExemption::class);
         $this->app->bindIf(InspectorContract::class, Inspector::class);
         $this->app->bindIf(Recorder::class, SubmissionRecorder::class);
