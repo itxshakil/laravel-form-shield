@@ -60,6 +60,8 @@ On the `sync` queue, the fetch runs after the response is sent.
 ## What counts as verified
 
 A request is verified when one of its signatures passes every check below.
+Only one key directory is consulted per request: the one named by the first well-formed signature.
+A signature that names another directory is skipped, so one request can't queue many key fetches.
 Anything else, including a malformed header, is treated as an unsigned request, never as an error.
 
 - The signature's `tag` is `web-bot-auth`.

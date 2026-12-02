@@ -41,7 +41,9 @@ use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
  *
  * Anything else, including malformed headers, is an unsigned request:
  * null, never an exception, with at most a debug log line. The first
- * signature that verifies wins.
+ * signature that verifies wins. Only one key directory is consulted per
+ * request, the one the first well-formed signature names: signatures that
+ * name another are skipped.
  */
 final class SignatureVerifier
 {
@@ -90,6 +92,10 @@ final class SignatureVerifier
             return $this->unsigned('a signature header is malformed');
         }
 
+        // The directory the first well-formed signature names: the only one
+        // this request may consult, so it can't use up the warm-up cap alone.
+        $consulted = null;
+
         foreach ($inputs as $label => $covered) {
             $value = $signatures[$label] ?? null;
 
@@ -97,7 +103,7 @@ final class SignatureVerifier
                 continue;
             }
 
-            $verified = $this->verifyOne($request, $label, $covered, $value->value->bytes, $agents, $legacyAgent);
+            $verified = $this->verifyOne($request, $label, $covered, $value->value->bytes, $agents, $legacyAgent, $consulted);
 
             if ($verified !== null) {
                 return $verified;
@@ -107,8 +113,11 @@ final class SignatureVerifier
         return $this->unsigned('no signature verified');
     }
 
-    /** @param  array<string, Item|InnerList>|null  $agents */
-    private function verifyOne(Request $request, string $label, InnerList $covered, string $signature, ?array $agents, ?Item $legacyAgent): ?VerifiedAgent
+    /**
+     * @param  array<string, Item|InnerList>|null  $agents
+     * @param  string|null  $consulted  The directory an earlier signature of this request named, if any.
+     */
+    private function verifyOne(Request $request, string $label, InnerList $covered, string $signature, ?array $agents, ?Item $legacyAgent, ?string &$consulted): ?VerifiedAgent
     {
         $params = $covered->params;
 
@@ -130,9 +139,11 @@ final class SignatureVerifier
         $directory = $member === null ? null : KeyDirectory::url($member);
         $identity = $directory === null ? null : KeyDirectory::identity($directory);
 
-        if ($directory === null || $identity === null) {
+        if ($directory === null || $identity === null || ($consulted !== null && $consulted !== $directory)) {
             return null;
         }
+
+        $consulted = $directory;
 
         $key = $this->directory->keys($directory)[$params['keyid']] ?? null;
         $base = $key === null ? null : SignatureBase::build($request, $covered);

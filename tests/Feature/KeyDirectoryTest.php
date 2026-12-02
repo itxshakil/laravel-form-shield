@@ -239,6 +239,32 @@ final class KeyDirectoryTest extends TestCase
     }
 
     #[Test]
+    public function one_request_consults_at_most_one_directory(): void
+    {
+        Bus::fake();
+        $created = Carbon::now()->getTimestamp();
+        $inputs = [];
+        $signatures = [];
+        $agents = [];
+
+        // Sixteen labels, each naming its own directory: one request must not use up the warm-up cap.
+        foreach (range(1, 16) as $i) {
+            $inputs[] = sprintf('sig%d=("@authority" "signature-agent";key="sig%d");created=%d;expires=%d;keyid="%s";tag="web-bot-auth"', $i, $i, $created, $created + 300, self::TEST_KEY_ID);
+            $signatures[] = sprintf('sig%d=:%s:', $i, base64_encode(str_repeat("\0", 64)));
+            $agents[] = sprintf('sig%d="https://agent-%d.test"', $i, $i);
+        }
+
+        $request = Request::create('https://example.com/contact', 'POST');
+        $request->headers->set('Signature-Input', implode(', ', $inputs));
+        $request->headers->set('Signature', implode(', ', $signatures));
+        $request->headers->set('Signature-Agent', implode(', ', $agents));
+
+        self::assertNull($this->app->make(SignatureVerifier::class)->verify($request));
+        Bus::assertDispatchedTimes(WarmKeyDirectory::class, 1);
+        Bus::assertDispatched(WarmKeyDirectory::class, static fn (WarmKeyDirectory $job): bool => $job->agent === 'https://agent-1.test'.KeyDirectory::PATH);
+    }
+
+    #[Test]
     public function a_failure_is_cached_for_five_minutes(): void
     {
         $this->transport->append(new Response(500));
