@@ -122,7 +122,8 @@ final class Tally
      * verdict, if any. A soft signal in report mode, stored as
      * `would_<signal>`, counts under its own name: its mode comes from the
      * policy, so the report shows it as `report`. Zero-weight entries (the
-     * known-sender marker) are bookkeeping, not signals.
+     * known_sender, injection_like and unbound_token labels) are
+     * bookkeeping, not signals, as in `Verdict::reasons()`.
      *
      * @return list<string>
      */

@@ -395,9 +395,11 @@ final class Verdict implements JsonSerializable
 
     /**
      * The enforced findings as they are stored, in that order: the hard
-     * reason that flagged the submission, then the enforced soft signals.
-     * Report-mode findings and the `would_*` findings are left out, so a
-     * verdict rebuilt with `fromRecord()` gives the same reasons. Their order
+     * reason that flagged the submission, then the enforced soft signals
+     * that added weight. Weight-0 labels (`injection_like`, `known_sender`,
+     * `unbound_token`), report-mode findings and the `would_*` findings are
+     * left out, as in form-shield:report and the digest. A verdict rebuilt
+     * with `fromRecord()` gives the same reasons. Their order
      * then follows the stored `spam_signals`: MySQL's JSON type re-sorts
      * object keys (shortest first), so there the soft signals may come back
      * in another order.
@@ -412,8 +414,10 @@ final class Verdict implements JsonSerializable
             $reasons[] = $this->reason;
         }
 
-        foreach (array_keys($this->signals) as $signal) {
-            $reasons[] = (string) $signal;
+        foreach ($this->signals as $signal => $weight) {
+            if ($weight > 0) {
+                $reasons[] = (string) $signal;
+            }
         }
 
         return $reasons;

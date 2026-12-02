@@ -65,6 +65,18 @@ final class PulseTest extends TestCase
     }
 
     #[Test]
+    public function weight_zero_labels_are_not_top_reasons(): void
+    {
+        $this->inspected(Verdict::clean(['injection_like' => 0, 'unbound_token' => 0, 'no_js' => 2], 2, 'contact'));
+
+        Pulse::ingest();
+
+        $reasons = Pulse::aggregate('form_shield_reason', 'count', \Carbon\CarbonInterval::hour())->pluck('count', 'key');
+
+        self::assertSame(['no_js'], array_keys($reasons->all()));
+    }
+
+    #[Test]
     public function the_card_renders(): void
     {
         $this->inspected(Verdict::flagged('honeypot', profile: 'contact'));

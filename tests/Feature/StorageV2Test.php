@@ -29,6 +29,7 @@ use Itxshakil\FormShield\Tests\Fixtures\Inquiry;
 use Itxshakil\FormShield\Tests\Fixtures\OldLead;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
+use LogicException;
 use PHPUnit\Framework\Attributes\Test;
 
 final class StorageV2Test extends TestCase
@@ -173,6 +174,20 @@ final class StorageV2Test extends TestCase
         self::assertSame($verdict->reasons(), Verdict::fromRecord($row)->reasons());
         self::assertSame(['no_js'], Verdict::make(Action::Allow, Actor::human(), [new Finding('no_js', 2)], 'contact')->reasons());
         self::assertSame([], Verdict::make(Action::Allow, Actor::human(), [], 'contact')->reasons());
+    }
+
+    #[Test]
+    public function weight_zero_labels_are_not_reasons(): void
+    {
+        $verdict = Verdict::make(Action::Allow, Actor::human(), [
+            new Finding('injection_like', 0),
+            new Finding('no_js', 2),
+            new Finding(Finding::UNBOUND_TOKEN, 0),
+            new Finding('known_sender', 0),
+        ], 'contact');
+
+        self::assertSame(['no_js'], $verdict->reasons());
+        self::assertSame(['no_js'], Verdict::fromRecord(Inquiry::createWithVerdict([], $verdict)->fresh() ?? throw new LogicException)->reasons());
     }
 
     #[Test]

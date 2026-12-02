@@ -114,8 +114,8 @@ Under `Model::shouldBeStrict()` you get an exception instead.
 `unknown` includes rows with no actor recorded, and every row of a table that has no `spam_actor` column yet.
 Any other type throws an `InvalidArgumentException`.
 
-`$verdict->reasons()` lists the enforced findings in the order they are stored: the hard reason that flagged the row, then the enforced soft signals.
-Report-mode findings and the `would_*` findings are left out, and `Verdict::fromRecord($row)->reasons()` gives the same reasons.
+`$verdict->reasons()` lists the enforced findings in the order they are stored: the hard reason that flagged the row, then the enforced soft signals that added weight.
+Weight-0 labels (`injection_like`, `known_sender`, `unbound_token`), report-mode findings and the `would_*` findings are left out, and `Verdict::fromRecord($row)->reasons()` gives the same reasons.
 On MySQL, whose JSON columns re-sort object keys, the soft signals of a rebuilt verdict can come back in another order.
 
 `markAsSpam()` and `markAsHam()` never touch `spam_reason`, `spam_score` or `spam_signals`, and they dispatch `SubmissionReviewed`.
