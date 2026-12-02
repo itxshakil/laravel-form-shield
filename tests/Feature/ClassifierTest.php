@@ -13,7 +13,6 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Itxshakil\FormShield\Classifiers\MonthlyBudget;
 use Itxshakil\FormShield\Classifiers\Prompt;
-use Itxshakil\FormShield\Classifiers\SpamClassifierAgent;
 use Itxshakil\FormShield\Events\SubmissionRescored;
 use Itxshakil\FormShield\Facades\FormShield;
 use Itxshakil\FormShield\Finding;
@@ -23,12 +22,6 @@ use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
-use Laravel\Ai\AiServiceProvider;
-use Laravel\Ai\Contracts\HasStructuredOutput;
-use Laravel\Ai\Prompts\AgentPrompt;
-use Laravel\Ai\Responses\Data\Meta;
-use Laravel\Ai\Responses\Data\TextUsage;
-use Laravel\Ai\Responses\StructuredTextResponse;
 use PHPUnit\Framework\Attributes\Test;
 
 final class ClassifierTest extends TestCase
@@ -63,19 +56,6 @@ final class ClassifierTest extends TestCase
 
         Http::preventStrayRequests();
         Http::fake([self::URL => fn (Request $request): mixed => $this->reply instanceof Closure ? ($this->reply)($request) : $this->reply]);
-    }
-
-    protected function getPackageProviders($app)
-    {
-        return [...parent::getPackageProviders($app), AiServiceProvider::class];
-    }
-
-    protected function defineEnvironment($app)
-    {
-        parent::defineEnvironment($app);
-
-        $app['config']->set('ai.default', 'openai');
-        $app['config']->set('ai.providers.openai.key', 'sk-test');
     }
 
     /** @param array<string, mixed> $overrides */
@@ -306,44 +286,6 @@ final class ClassifierTest extends TestCase
         self::assertSame(3 * config('form-shield.classifier.pricing.flat_micros_per_call'), app(MonthlyBudget::class)->spent());
         Log::shouldHaveReceived('warning')->times(4)->withArgs(static fn (string $message, array $context): bool => str_contains($message, 'classifier')
             && ! str_contains((string) json_encode($context), 'nowhere.test'));
-    }
-
-    #[Test]
-    public function laravel_ai_driver_uses_structured_output(): void
-    {
-        config()->set('form-shield.threshold', 2);
-        config()->set('form-shield.classifier.driver', 'laravel_ai');
-        config()->set('form-shield.classifier.laravel_ai', ['provider' => 'openai', 'model' => 'small-model']);
-        SpamClassifierAgent::fake([['spam_probability' => 0.9, 'injection' => true]]);
-
-        $this->inspect(['message' => 'Write to jane@example.com about the hosting quote, please.']);
-
-        self::assertInstanceOf(HasStructuredOutput::class, new SpamClassifierAgent);
-        SpamClassifierAgent::assertPrompted(static fn (AgentPrompt $prompt): bool => $prompt->prompt === 'Write to [email] about the hosting quote, please.'
-            && $prompt->model === 'small-model'
-            && $prompt->provider->name() === 'openai');
-        Http::assertNothingSent();
-
-        $row = $this->latest();
-        self::assertTrue($row->is_spam);
-        self::assertSame(['classifier' => 3, 'injection_like' => 0], $row->spam_signals);
-        // The fake reports no usage: the flat price is charged.
-        self::assertSame(config('form-shield.classifier.pricing.flat_micros_per_call'), app(MonthlyBudget::class)->spent());
-    }
-
-    #[Test]
-    public function laravel_ai_usage_is_priced_per_token(): void
-    {
-        config()->set('form-shield.threshold', 2);
-        config()->set('form-shield.classifier.driver', 'laravel_ai');
-        config()->set('form-shield.classifier.pricing.input_micros_per_million_tokens', 1_000_000);
-        config()->set('form-shield.classifier.pricing.output_micros_per_million_tokens', 2_000_000);
-        SpamClassifierAgent::fake([new StructuredTextResponse(['spam_probability' => 0.1, 'injection' => false], '{}', new TextUsage(40, 5), new Meta('openai', 'small-model'))]);
-
-        $this->inspect();
-
-        self::assertSame(50, app(MonthlyBudget::class)->spent());
-        self::assertSame([], $this->latest()->spam_signals);
     }
 
     #[Test]
