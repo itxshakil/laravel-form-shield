@@ -51,12 +51,14 @@
         "larastan/larastan": "^3.0",
         "laravel/ai": "^1.4",
         "laravel/pint": "^1.18",
+        "laravel/pulse": "^1.11",
         "orchestra/testbench": "^10.0|^11.0",
         "phpunit/phpunit": "^11.5|^12.0",
         "rector/rector": "^2.9"
     },
     "suggest": {
         "laravel/ai": "Run the optional AI classifier through the Laravel AI SDK with the laravel_ai driver (^1.4).",
+        "laravel/pulse": "Show actions, reasons and campaigns on a Pulse card (^1.0).",
         "livewire/livewire": "Use the WithFormShield trait to protect Livewire forms (^3.0).",
         "rector/rector": "Run FormShieldSetList::V2 to rewrite 1.x calls when upgrading (^2.0)."
     },
