@@ -47,6 +47,7 @@ The names are also cases of `Itxshakil\FormShield\Enums\BuiltInSignal`.
 | `busy_network` | 2 | The sender's network (`rate_limits.network_prefix`, /24 or /64 by default) made more than `signals.busy_network.options.after` (default 5) attempts on this profile today, hard-flagged ones included. See [rate limits](rate-limits.md#per-network). | An office, campus or mobile carrier behind one network; trusted proxies not configured, so every visitor shares one IP. |
 | `blocked_phrase` | 3 | The message holds a phrase from `signals.blocked_phrase.options.phrases`, case-insensitive. Off unless the signal is enabled. | A phrase that is too general; keep the list to multi-word phrases. |
 | `campaign` | 2 | At least `min_members` (3) messages to this profile within `window_seconds` (a day), this one included, are at most `max_distance` (14) bits apart by fingerprint: one template rewritten for each target. Needs the reputation table. See [campaigns](#campaigns). | A form that pre-fills its message, so different people send the same text. |
+| `injection_like` | 0 | The message holds an instruction override ("ignore all previous instructions", in English, Spanish, French, German and Portuguese), a role marker (`system:` at the start of a line, `<|im_start|>`, `[INST]`, `<<SYS>>`, `### Instruction`), a zero-width or bidi control character, or a base64 block of 200+ characters. A label, not a score. See [injection-like messages](#injection-like-messages). | Pasted system info (`System: macOS 14` on its own line); Persian, Indic and emoji text that uses zero-width joiners. |
 
 `no_js` never fires on a profile with `requires_token` off, because such a form has no script to run.
 
@@ -75,6 +76,29 @@ An app installed before it can add it:
 php artisan vendor:publish --tag=form-shield-reputation-migration
 php artisan migrate
 ```
+
+## Injection-like messages
+
+`injection_like` is for apps that pass submissions to a language model: a summariser, a triage bot, an auto-reply drafter.
+It flags text shaped like prompt injection (OWASP LLM01), so your pipeline can keep that message away from the model or route it to a person.
+It says nothing about spam: the weight is 0, so the flag never changes the action or the score, and a polite, legitimate sender can trip it.
+
+```php
+$verdict = FormShield::inspect($submission);
+
+if ($verdict->injectionLike()) {
+    // Don't hand this text to the model.
+}
+```
+
+The finding's evidence lists the names of the patterns that matched (`instruction_override`, `role_marker`, `control_characters`, `base64_block`), never the matched text.
+Every key under `inputs.message` is checked.
+`Verdict::injectionLike()` also works on a verdict rebuilt from a stored record, because the finding is kept in `spam_signals` at weight 0.
+The weight of 0 also keeps it out of the report's precision table.
+
+The patterns are heuristics.
+A message can carry an injection that none of them match, so treat the model's own input handling as the real defence.
+Set `signals.injection_like.enabled` to `false` to turn the label off.
 
 ## Deferred signals
 
@@ -110,7 +134,7 @@ Every listed key that a submission carries is checked, not just the first.
 A bot can post a clean `message` beside the `comments` your app stores, or a scraped customer's `email` beside the `email_address` it saves, so checking only one key would let the decoy decide.
 
 - The text checks (`excessive_links`, `link_markup`, `blocked_phrase`, `gibberish`, `url_in_name`, `duplicate`, `campaign`) read all the message or name keys together, so links split across keys still add up.
-- `foreign_script` checks each message key on its own, so a long clean decoy can't dilute the ratio.
+- `foreign_script` and `injection_like` check each message key on their own, so a long clean decoy can't dilute the ratio.
 - `disposable_email` and `no_mx` fire if any of the email addresses would.
 - The known-sender exemption applies only when every email key holds the same address.
 

@@ -13,6 +13,7 @@ use Itxshakil\FormShield\Signals\DuplicatePayload;
 use Itxshakil\FormShield\Signals\ExcessiveLinks;
 use Itxshakil\FormShield\Signals\ForeignScript;
 use Itxshakil\FormShield\Signals\Gibberish;
+use Itxshakil\FormShield\Signals\InjectionLike;
 use Itxshakil\FormShield\Signals\LinkMarkup;
 use Itxshakil\FormShield\Signals\NoJavaScript;
 use Itxshakil\FormShield\Signals\NoMxRecord;
@@ -42,6 +43,7 @@ enum BuiltInSignal: string
     case BlockedPhrase = 'blocked_phrase';
     case BusyNetwork = 'busy_network';
     case Campaign = 'campaign';
+    case InjectionLike = 'injection_like';
 
     public function kind(): SignalKind
     {
@@ -66,6 +68,7 @@ enum BuiltInSignal: string
             self::BlockedPhrase => BlockedPhrase::class,
             self::BusyNetwork => BusyNetwork::class,
             self::Campaign => Campaign::class,
+            self::InjectionLike => InjectionLike::class,
         };
     }
 }

@@ -234,6 +234,14 @@ return [
             'mode' => 'enforce',
             'options' => ['min_members' => 3, 'window_seconds' => 86400, 'max_distance' => 14],
         ],
+
+        // `injection_like` labels a message that reads like an attempt to
+        // steer a language model: an instruction override, a role marker
+        // (`system:`, `<|im_start|>`, `[INST]`), invisible control characters
+        // or a long base64 block. It says nothing about spam, so its weight
+        // is 0 and it never changes the action. Read it with
+        // `$verdict->injectionLike()` before you pass the text to a model.
+        'injection_like' => ['enabled' => true, 'weight' => 0, 'mode' => 'enforce', 'options' => []],
     ],
 
     /*

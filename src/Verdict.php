@@ -291,6 +291,22 @@ final class Verdict implements JsonSerializable
         return $this->reason === ($reason instanceof Reason ? $reason->value : $reason);
     }
 
+    /**
+     * Whether the message reads like an attempt to steer a language model
+     * (OWASP LLM01). A label for pipelines that pass submissions to a model:
+     * it says nothing about spam, and never changes the action or score.
+     */
+    public function injectionLike(): bool
+    {
+        foreach ($this->findings as $finding) {
+            if ($finding->signal === 'injection_like') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** The built-in reason, or null when there is none or a custom hard signal decided. */
     public function knownReason(): ?Reason
     {
