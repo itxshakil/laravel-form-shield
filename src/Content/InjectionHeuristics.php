@@ -96,13 +96,16 @@ final class InjectionHeuristics
     ];
 
     /**
-     * Invisible characters that hide or reorder text: the zero-width space,
-     * the direction marks, word joiner and byte order mark, and the bidi
-     * embeddings, overrides and isolates. The zero-width joiner (U+200D) and
-     * non-joiner (U+200C) are left out: emoji sequences and scripts such as
-     * Persian and the Indic ones need them in ordinary text.
+     * Invisible characters that hide or reorder text: the zero-width space
+     * (U+200B), the word joiner (U+2060), and the bidi embeddings, overrides
+     * and isolates (U+202A-U+202E, U+2066-U+2069). Left out, because ordinary
+     * text carries them: the direction marks (U+200E, U+200F), routine in
+     * right-to-left and pasted text; the byte order mark (U+FEFF), which
+     * pasted text often starts with; and the zero-width joiner (U+200D) and
+     * non-joiner (U+200C), which emoji sequences and scripts such as Persian
+     * and the Indic ones need.
      */
-    private const CONTROL_CHARACTERS_PATTERN = '/[\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}\x{2066}-\x{2069}\x{FEFF}]/u';
+    private const CONTROL_CHARACTERS_PATTERN = '/[\x{200B}\x{202A}-\x{202E}\x{2060}\x{2066}-\x{2069}]/u';
 
     /** @var list<string>|null */
     private static ?array $overridePatterns = null;
