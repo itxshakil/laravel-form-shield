@@ -56,7 +56,48 @@ final class TokenV2Test extends TestCase
     #[Test]
     public function a_token_for_another_profile_fails(): void
     {
+        // Between two named policies the binding holds: a newsletter token is no contact token.
+        self::assertSame(TokenFailure::WrongProfile, $this->token->verify($this->token->mint('newsletter'), 'contact')->failure);
         self::assertSame(TokenFailure::WrongProfile, $this->token->verify($this->token->mint('contact'), 'signup')->failure);
+        self::assertSame(TokenFailure::WrongProfile, $this->token->verify($this->token->mint('contact'), 'default')->failure);
+    }
+
+    #[Test]
+    public function a_default_token_is_accepted_by_any_policy(): void
+    {
+        // An unbound form (a 1.x page, <x-form-shield /> with no profile) mints for default.
+        $result = $this->token->verify($this->token->mint('default'), 'contact');
+
+        self::assertTrue($result->valid);
+        self::assertSame('default', $result->profile);
+        self::assertSame('contact', $this->token->verify($this->token->mint('contact'), 'contact')->profile);
+    }
+
+    #[Test]
+    public function a_single_use_default_token_is_spent_once_across_policies(): void
+    {
+        config(['form-shield.tokens.single_use' => true]);
+        $token = $this->token->mint('default');
+
+        self::assertTrue($this->token->verify($token, 'contact')->valid);
+        self::assertSame(TokenFailure::Spent, $this->token->verify($token, 'signup')->failure);
+        self::assertSame(TokenFailure::Spent, $this->token->verify($token, 'default')->failure);
+    }
+
+    #[Test]
+    public function a_default_token_spent_on_a_short_lived_policy_stays_spent_for_a_long_lived_one(): void
+    {
+        config(['form-shield.tokens.single_use' => true]);
+        FormShield::policy('short')->maxAge(100);
+        FormShield::policy('long')->maxAge(100000);
+        $token = $this->token->mint('default');
+
+        self::assertTrue($this->token->verify($token, 'short')->valid);
+
+        // Past the short policy's lifetime, but well inside the long one's.
+        $this->travel(500)->seconds();
+
+        self::assertSame(TokenFailure::Spent, $this->token->verify($token, 'long')->failure);
     }
 
     #[Test]
@@ -133,6 +174,18 @@ final class TokenV2Test extends TestCase
     #[Test]
     public function a_profile_swapped_token_with_a_forged_nonce_is_a_bad_signature(): void
     {
+        $parts = explode('.', $this->token->mint('contact'));
+        $parts[2] = $this->encode('signup');
+        $parts[3] = $this->encode(random_bytes(16));
+
+        self::assertSame(TokenFailure::BadSignature, $this->token->verify(implode('.', $parts), 'signup')->failure);
+
+        // Relabelled as default, which any policy accepts: the MAC still refuses it.
+        $parts = explode('.', $this->token->mint('newsletter'));
+        $parts[2] = $this->encode('default');
+
+        self::assertSame(TokenFailure::BadSignature, $this->token->verify(implode('.', $parts), 'contact')->failure);
+
         $parts = explode('.', $this->token->mint('contact'));
         $parts[2] = $this->encode('signup');
         $parts[3] = $this->encode(random_bytes(16));

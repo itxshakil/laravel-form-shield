@@ -125,26 +125,30 @@ The steps run in this order, and the first failure is the result:
 9. If no key matches, the token fails as `wrong_session` when a session id was given, and as `bad_signature` when none was.
    A tampered token checked against a session therefore reports `wrong_session`.
    A token bound to a session but checked without one reports `bad_signature`.
-10. The decoded profile must equal the expected policy name byte for byte, or the token fails as `wrong_profile`.
+10. The decoded profile must equal the expected policy name byte for byte, or be exactly `default`; otherwise the token fails as `wrong_profile`.
+    A token minted for `default` comes from a form that does not name its policy, and any policy accepts it.
+    Between two other names the binding holds: a `newsletter` token fails on `contact`.
 11. When `tokens.single_use` is on, the nonce is spent (see below).
     A nonce that was already spent fails as `spent`.
 12. The token is valid.
-    The result carries the issue time and the nonce identifier, which is base64url of the decoded nonce bytes.
+    The result carries the issue time, the nonce identifier, which is base64url of the decoded nonce bytes, and the decoded profile.
 
 Because step 7 uses the segments as received while step 8 compares decoded bytes, segment 5 is malleable.
 Appending `=` to it, writing it in the standard alphabet, or changing the unused low bits of its last character still verifies.
 A port must accept these the same way, or it will reject tokens that PHP accepts.
 Mint must still emit canonical unpadded base64url.
 
-When the policy the request resolver picked is not `default`, and the token fails as `wrong_profile`, the inspector verifies it again for `default`.
-That covers pages rendered before the policy existed.
-A policy name the app passes explicitly never falls back.
+A token minted for `default` and accepted by another policy is unbound: its form did not name the policy it posts to.
+The inspector records a weight-0 `unbound_token` finding for it, which never changes the score, and `form-shield:report` counts these per policy.
+Every other check, timing and the JavaScript marker included, applies to it as to any token.
 
 ### Single use
 
 With `tokens.single_use` on, the nonce identifier is stored in the cache with an atomic add, under the key `form-shield:nonce:<nonce identifier>`.
 The key carries a `<prefix>:` in front when the app sets a cache prefix.
+The key holds the nonce alone, so a `default` token accepted by several policies is spent once across all of them.
 The entry lives for the policy's `max_age_seconds`.
+For a token minted for `default` it lives for the longest `max_age_seconds` of any policy, as every policy accepts it.
 The add failing means the nonce was spent.
 A token that fails an earlier step never spends its nonce.
 
@@ -200,7 +204,9 @@ For the marker, a 1.x page wrote the token itself into the JS field, so inside t
 - `derived_keys` lists HKDF outputs for each purpose, including a key without the `base64:` prefix.
 - `mint` gives each input (profile, session id, issue time and nonce) with the body, the MAC input, the MAC in hex, the token and its marker.
 - `verify` gives a token, the keys, the time, the policy and the session, then the result of each successive verification.
-  The cases include a tampered MAC, a tampered issue time, a wrong profile, the wrong session, a retired key, a spent nonce and both sides of the legacy window.
+  A case with `profiles` gives the policy of each successive verification instead.
+  A result with `profile` also gives the decoded profile.
+  The cases include a tampered MAC, a tampered issue time, a token for another named policy, a `default` token on a named policy, a `default` token spent once across policies, the wrong session, a retired key, a spent nonce and both sides of the legacy window.
 - `timing` gives a `default` token at several ages, with whether it is expired and whether it is too fast.
 
 ## 2. Proof-of-work challenge

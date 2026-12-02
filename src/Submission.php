@@ -25,7 +25,6 @@ final class Submission
         private readonly ?string $userAgent = null,
         private readonly bool $attemptCounted = false,
         private readonly bool $challengeSolved = false,
-        private readonly bool $policyResolved = false,
         private readonly ?RequestContext $context = null,
     ) {}
 
@@ -111,7 +110,7 @@ final class Submission
      */
     public function withAttemptCounted(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, true, $this->challengeSolved, $this->policyResolved, $this->context);
+        return new self($this->data, $this->ip, $this->userAgent, true, $this->challengeSolved, $this->context);
     }
 
     /**
@@ -124,20 +123,7 @@ final class Submission
      */
     public function withChallengeSolved(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, true, $this->policyResolved, $this->context);
-    }
-
-    /**
-     * A copy marked as inspected under a policy its form wasn't rendered for:
-     * one `FormShield::policyUsing()` picked, or one a Livewire component names
-     * only when inspecting. Its token may be one minted for `default`, and
-     * that is accepted.
-     *
-     * @internal Set by FormShield and WithFormShield.
-     */
-    public function withPolicyResolved(): self
-    {
-        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->challengeSolved, true, $this->context);
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, true, $this->context);
     }
 
     /**
@@ -146,18 +132,13 @@ final class Submission
      */
     public function withRequestContext(RequestContext $context): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->challengeSolved, $this->policyResolved, $context);
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->challengeSolved, $context);
     }
 
     /** The request headers the signals read, or null when the submission wasn't built from a live request. */
     public function context(): ?RequestContext
     {
         return $this->context;
-    }
-
-    public function policyResolved(): bool
-    {
-        return $this->policyResolved;
     }
 
     public function challengeSolved(): bool

@@ -73,8 +73,7 @@ trait WithFormShield
     {
         // A name passed here while formShieldProfile() is left at `default` is a
         // component written for 1.x: its token was minted for `default` at mount,
-        // so that token is still accepted, as for a policy policyUsing() picked.
-        $mintedForDefault = $profile !== null && $profile !== 'default' && $this->formShieldProfile() === 'default';
+        // which any policy accepts.
         $profile ??= $this->formShieldProfile();
         $data ??= $this->formShieldPayload();
         unset($data['formShield']);
@@ -86,10 +85,6 @@ trait WithFormShield
         $shield = array_intersect_key($this->formShield, array_flip(FormShield::fieldNames()));
         $submission = Submission::fromArray([...$data, ...$shield], $request->ip(), $request->userAgent())
             ->withRequestContext(RequestContext::fromRequest($request));
-
-        if ($mintedForDefault) {
-            $submission = $submission->withPolicyResolved();
-        }
 
         // The re-run after a solved challenge. The pass is kept server-side,
         // bound to the policy and to this exact input, so nothing in the

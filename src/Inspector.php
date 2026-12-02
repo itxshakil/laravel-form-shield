@@ -24,7 +24,6 @@ use Itxshakil\FormShield\RateLimiting\BanList;
 use Itxshakil\FormShield\RateLimiting\SubmissionLimiter;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Support\Value;
-use Itxshakil\FormShield\Tokens\TokenFailure;
 use Throwable;
 
 /**
@@ -258,16 +257,12 @@ final class Inspector implements InspectorContract
 
         // An allowed agent never ran the page, so it has no token to check.
         if (! $solved && $rule !== Policy::AGENTS_ALLOW && $profile->bool('requires_token', true)) {
+            // A token minted for `default` (an unbound form) is accepted by
+            // any policy, and labelled so the report shows which forms are unbound.
             $token = $this->token->verify($submission->string($profile->field('timestamp')), $profile->name);
-
-            // The resolver picked this policy, and a page rendered before it was
-            // added (or without it) minted for `default`. A name the app gave
-            // explicitly never falls back.
-            if ($token->failure === TokenFailure::WrongProfile && $submission->policyResolved() && $profile->name !== 'default') {
-                $token = $this->token->verify($submission->string($profile->field('timestamp')), 'default');
-            }
-
             $tokenValid = $token->valid;
+
+            $unbound = $token->unboundFor($profile->name);
 
             if (! $token->valid || $token->issuedAt === null) {
                 $findings[] = new Finding(Reason::NoToken->value, 0, true);
@@ -282,6 +277,11 @@ final class Inspector implements InspectorContract
                 if (! $known && $elapsed < $profile->int('min_seconds', 3)) {
                     $findings[] = new Finding(Reason::TooFast->value, 0, true);
                 }
+            }
+
+            // After the expiry check, which applies only while nothing was found.
+            if ($unbound) {
+                $findings[] = new Finding(Finding::UNBOUND_TOKEN, 0);
             }
         }
 

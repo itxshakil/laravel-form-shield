@@ -82,6 +82,7 @@ final class ReportCommand extends Command
         $this->renderSignalTable($precision->signals());
         $this->renderWouldHave($precision->wouldHave());
         $this->renderThreats($precision);
+        $this->renderUnbound($precision->unboundTokens());
         $this->renderTotals($totals);
 
         if ($totals['reviewed'] === 0) {
@@ -123,6 +124,7 @@ final class ReportCommand extends Command
                 'precision' => self::rounded($row),
             ], $precision->wouldHave()),
             'threats' => $precision->threats(),
+            'unbound_tokens' => $precision->unboundTokens(),
         ];
     }
 
@@ -175,6 +177,26 @@ final class ReportCommand extends Command
                 (string) $row->reviewedAsHam(),
                 $this->rate($row->confirmedSpam, $row->reviewed),
             ], $rows),
+        );
+    }
+
+    /**
+     * Policies that accepted tokens minted for `default`, from forms that do
+     * not name their policy.
+     *
+     * @param  array<string, int>  $counts
+     */
+    private function renderUnbound(array $counts): void
+    {
+        if ($counts === []) {
+            return;
+        }
+
+        $this->newLine();
+        $this->line('<comment>Unbound forms</comment> (tokens minted for default; give these forms their policy\'s name, e.g. <x-form-shield profile="contact" />)');
+        $this->table(
+            ['Policy', 'Submissions with an unbound token'],
+            array_map(static fn (string $policy, int $count): array => [$policy, (string) $count], array_keys($counts), $counts),
         );
     }
 

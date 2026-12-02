@@ -100,6 +100,26 @@ final class ReportCommandTest extends TestCase
     }
 
     #[Test]
+    public function it_shows_which_policies_receive_tokens_from_unbound_forms(): void
+    {
+        $this->store(Verdict::clean(['unbound_token' => 0], profile: 'contact'));
+        $this->store(Verdict::clean(['unbound_token' => 0], profile: 'contact'));
+        $this->store(Verdict::clean(profile: 'contact'));
+        $this->store(Verdict::clean(['unbound_token' => 0], profile: 'signup'));
+        $this->store(Verdict::clean());
+
+        $report = json_decode($this->report(options: ['--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertSame(['contact' => 2, 'signup' => 1], $report['unbound_tokens']);
+        // A weight-0 label, never a signal.
+        self::assertNull(collect($report['signals'])->firstWhere('signal', 'unbound_token'));
+
+        $output = $this->report();
+        self::assertMatchesRegularExpression('/contact\s*\|\s*2/', $output);
+        self::assertStringContainsString('profile', $output);
+    }
+
+    #[Test]
     public function json_output_is_valid_with_no_rows(): void
     {
         $report = json_decode($this->report(options: ['--json' => true]), true, flags: JSON_THROW_ON_ERROR);

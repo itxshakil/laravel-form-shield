@@ -107,12 +107,13 @@ final class MiddlewareTest extends TestCase
     #[Test]
     public function inspection_is_lazy_so_a_corrected_resubmission_is_not_a_duplicate(): void
     {
-        $payload = $this->humanPayload(['email' => 'not-an-email']);
+        $payload = $this->humanPayload(['email' => 'not-an-email'], profile: 'contact');
 
         $this->postJson('/validated', $payload)->assertStatus(422);
 
         $this->postJson('/validated', [...$payload, 'email' => 'jane@example.com'])
             ->assertOk()
+            ->assertJsonPath('verdict.action', 'allow')
             ->assertJsonPath('verdict.signals', []);
     }
 

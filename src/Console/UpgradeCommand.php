@@ -216,19 +216,30 @@ final class UpgradeCommand extends Command
 
     private function reportCode(CodeScanner $scanner): void
     {
-        $found = $scanner->scan(base_path().'/', [app_path(), base_path('routes'), resource_path('views')]);
+        $all = $scanner->scan(base_path().'/', [app_path(), base_path('routes'), resource_path('views')], [resource_path('js')]);
+        $found = array_values(array_filter($all, static fn (array $item): bool => ! $item['note']));
+        $notes = array_values(array_filter($all, static fn (array $item): bool => $item['note']));
 
         $this->newLine();
 
         if ($found === []) {
             $this->components->info('No 1.x code found that needs changing.');
+        } else {
+            $this->components->warn(sprintf('%d place(s) in your code use 1.x names (or run `vendor/bin/rector` with FormShieldSetList::V2):', count($found)));
 
+            foreach ($found as $item) {
+                $this->line(sprintf('  <comment>%s:%d</comment>  %s', $item['file'], $item['line'], $item['hint']));
+            }
+        }
+
+        if ($notes === []) {
             return;
         }
 
-        $this->components->warn(sprintf('%d place(s) in your code use 1.x names (or run `vendor/bin/rector` with FormShieldSetList::V2):', count($found)));
+        $this->newLine();
+        $this->components->info(sprintf('%d note(s): forms that do not name their policy. They keep working; naming it binds their tokens to it.', count($notes)));
 
-        foreach ($found as $item) {
+        foreach ($notes as $item) {
             $this->line(sprintf('  <comment>%s:%d</comment>  %s', $item['file'], $item['line'], $item['hint']));
         }
     }

@@ -107,8 +107,8 @@ FormShield::cachePrefixUsing(fn () => 'tenant:'.tenant()->id);
 ```
 
 The Blade component and `FormShield::fields()` or `fieldSet()` without a profile apply the same resolver to the request that renders the form, so its token is minted for the policy the submission will resolve to.
-When the resolver picked the policy and the token was minted for `default`, from a page rendered before the resolver was added, the token is still accepted.
-A name you pass explicitly never falls back: `<x-form-shield profile="acme" />` mints for `acme`, and `inspect($request, 'acme')` accepts only that.
+A token minted for `default`, from a form that names no policy, is accepted by any policy and labelled `unbound_token` (weight 0).
+Between two other names the binding holds: `<x-form-shield profile="acme" />` mints for `acme`, and `inspect($request, 'acme')` refuses a token minted for another named policy.
 
 ## What a profile can override
 

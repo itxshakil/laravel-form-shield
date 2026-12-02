@@ -225,7 +225,7 @@ final class HeaderMismatchTest extends TestCase
     #[Test]
     public function the_headers_survive_the_middleware_copies_of_a_submission(): void
     {
-        $submission = Submission::fromRequest($this->formPost(without: ['HTTP_ACCEPT_LANGUAGE']))->withAttemptCounted()->withPolicyResolved();
+        $submission = Submission::fromRequest($this->formPost(without: ['HTTP_ACCEPT_LANGUAGE']))->withAttemptCounted();
 
         self::assertSame(['no_accept_language'], $this->failed($submission));
     }

@@ -114,7 +114,8 @@ Ask the visitor to resubmit; don't drop the message.
 
 The timestamp field holds a signed token, `v2.<issued_at>.<profile>.<nonce>.<mac>`, signed with a key derived from your app key.
 It's signed rather than plain because a plain hidden timestamp is trivial to forge, and then the timing checks would protect nothing.
-The token is bound to the profile it was minted for, so a token from a lenient form can't be replayed against a strict one.
+The token is bound to the profile it was minted for, so a token from a lenient named form can't be replayed against a strict one.
+A form that names no profile mints for `default`, which any profile accepts; name the profile to bind it.
 Keys in `APP_PREVIOUS_KEYS` still verify.
 A token that no key verifies is quarantined as `no_token`, whether it was tampered with or signed with a key that is gone: the two can't be told apart without trusting the token.
 So when you rotate `APP_KEY`, move the old key into `APP_PREVIOUS_KEYS` for at least `max_age_seconds`, or forms that are already open are quarantined; `form-shield:doctor` reminds you while the list is empty.

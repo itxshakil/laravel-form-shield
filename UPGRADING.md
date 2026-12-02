@@ -54,7 +54,9 @@ The rest of this page lists every breaking change, with the code before and afte
 ## Tokens
 
 The value in the timestamp field is now a versioned, signed token, `v2.<issued_at>.<profile>.<nonce>.<mac>`, bound to the profile it was minted for.
-A token from a lenient form no longer verifies on a strict one, and a form that posts to a profile other than the one it was rendered for fails with `no_token`.
+A token from a form rendered for one named profile no longer verifies on another, and fails with `no_token`.
+A form that names no profile mints for `default`, and any profile still accepts its token, as in 1.x.
+Such a submission carries a weight-0 `unbound_token` finding, and `form-shield:report` lists the profiles that receive them.
 
 Before, the profile did not matter:
 
@@ -66,7 +68,7 @@ Before, the profile did not matter:
 FormShield::inspect($request, 'booking');
 ```
 
-After, render the form for its own profile:
+After, render the form for its own profile, so its token is bound to it:
 
 ```blade
 <x-form-shield profile="booking" />
@@ -79,8 +81,8 @@ FormShield::fieldSet('booking');    // for Inertia props
 ```
 
 With `FormShield::policyUsing()`, a form rendered without a profile is minted for the policy the resolver picks for the rendering request.
-A submission whose policy came from the resolver also accepts a token minted for `default`.
-A profile you name yourself never falls back.
+Any policy accepts a token minted for `default`.
+`form-shield:upgrade` notes the forms that name no profile.
 
 A Livewire component names its policy in a `formShieldProfile()` method: see [Livewire](#livewire).
 

@@ -106,7 +106,8 @@
                     "failure": null,
                     "issued_at": 1791028800,
                     "nonce": "EBESExQVFhcYGRobHB0eHw",
-                    "legacy": false
+                    "legacy": false,
+                    "profile": "contact"
                 }
             ]
         },
@@ -244,6 +245,103 @@
                 {
                     "valid": false,
                     "failure": "wrong_profile",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "minted for newsletter, checked for contact",
+            "token": "v2.MTc5MTAyODgwMA.bmV3c2xldHRlcg.EBESExQVFhcYGRobHB0eHw.n5tNi5GN7XdefdrYcwyb5olsUJs1OdcPGLOOAnjhRVM",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "wrong_profile",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "minted for default, checked for contact",
+            "token": "v2.MTc5MTAyODgwMA.ZGVmYXVsdA.EBESExQVFhcYGRobHB0eHw.kPKighoRLTRM7D5C4sbbiOs3w2z2cUwieDK8pHcrbYA",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028800,
+                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "legacy": false,
+                    "profile": "default"
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "minted for contact, checked for default",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "default",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "wrong_profile",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": true,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "single use, a default token spent once across policies",
+            "token": "v2.MTc5MTAyODgwMA.ZGVmYXVsdA.EBESExQVFhcYGRobHB0eHw.kPKighoRLTRM7D5C4sbbiOs3w2z2cUwieDK8pHcrbYA",
+            "profile": "contact",
+            "profiles": ["contact", "signup", "default"],
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028800,
+                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "legacy": false,
+                    "profile": "default"
+                },
+                {
+                    "valid": false,
+                    "failure": "spent",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                },
+                {
+                    "valid": false,
+                    "failure": "spent",
                     "issued_at": null,
                     "nonce": null,
                     "legacy": false

@@ -382,6 +382,30 @@ PHP);
     }
 
     #[Test]
+    public function forms_that_do_not_name_their_policy_get_a_note(): void
+    {
+        mkdir($this->root.'/resources/js/Pages', 0777, true);
+        file_put_contents($this->root.'/resources/views/contact.blade.php', "<form>\n<x-form-shield />\n<x-form-shield profile=\"contact\" />\n</form>\n");
+        file_put_contents($this->root.'/app/ContactController.php', "<?php\n\$a = FormShield::fields();\n\$b = FormShield::fieldSet();\n\$c = FormShield::fieldSet('contact');\n");
+        file_put_contents($this->root.'/resources/js/Pages/Contact.vue', "<script setup>\nconst props = defineProps({ formShield: Object });\n</script>\n");
+        file_put_contents($this->root.'/resources/js/app.js', "import './bootstrap';\n");
+
+        $output = $this->upgrade();
+
+        foreach (['resources/views/contact.blade.php:2', 'app/ContactController.php:2', 'app/ContactController.php:3', 'resources/js/Pages/Contact.vue:2'] as $location) {
+            self::assertStringContainsString($location, $output);
+        }
+
+        foreach (['resources/views/contact.blade.php:3', 'app/ContactController.php:4', 'resources/js/app.js'] as $location) {
+            self::assertStringNotContainsString($location, $output);
+        }
+
+        // Notes, not changes: these forms still work, as any policy accepts a default token.
+        self::assertStringContainsString('No 1.x code found that needs changing.', $output);
+        self::assertStringContainsString('4 note(s)', $output);
+    }
+
+    #[Test]
     public function an_app_that_never_published_the_config_still_upgrades(): void
     {
         unlink($this->root.'/config/form-shield.php');

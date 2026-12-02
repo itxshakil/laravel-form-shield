@@ -212,6 +212,21 @@ final class Precision
     }
 
     /**
+     * Per policy, how many rows posted a token minted for `default`: forms
+     * that do not name the policy they post to. Policies with none are left
+     * out. Give each such form its policy's name so its tokens are bound.
+     *
+     * @return array<string, int>
+     */
+    public function unboundTokens(): array
+    {
+        $counts = array_filter(array_map(static fn (Tally $tally): int => $tally->unbound, $this->byPolicy));
+        ksort($counts);
+
+        return $counts;
+    }
+
+    /**
      * The window's rows grouped by the OWASP threat their policy names
      * (`Policy::threat()`), most rows first. Rows whose policy names none
      * count under `none`. The threat is the policy's current one, read now,

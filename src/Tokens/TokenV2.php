@@ -26,10 +26,21 @@ use RuntimeException;
  * The nonce is 16 random bytes. Nothing in it names the signing key, so a
  * token signed with a key that was rotated away fails as `bad_signature`,
  * the same as a tampered one. docs/protocol.md specifies the format.
+ *
+ * A token verifies for the policy it was minted for. One minted for
+ * `default` (an unbound form) verifies for any policy; the result says so,
+ * and the inspector labels it `unbound_token`.
  */
 final class TokenV2
 {
     public const PREFIX = 'v2.';
+
+    /**
+     * The policy an unbound form mints for. Any policy accepts its tokens,
+     * as 1.x tokens were never bound to a profile; between two other names
+     * the binding holds.
+     */
+    public const UNBOUND = 'default';
 
     public function __construct(
         private readonly Config $config,
@@ -98,17 +109,17 @@ final class TokenV2
             return TokenResult::failed($sessionId !== null ? TokenFailure::WrongSession : TokenFailure::BadSignature);
         }
 
-        if (! hash_equals($tokenProfile, $profile)) {
+        if (! hash_equals($tokenProfile, $profile) && ! hash_equals(self::UNBOUND, $tokenProfile)) {
             return TokenResult::failed(TokenFailure::WrongProfile);
         }
 
         $nonceId = $this->encode($nonce);
 
-        if ($consume && Value::bool($this->config->get('form-shield.tokens.single_use')) && ! $this->spend($nonceId, $profile)) {
+        if ($consume && Value::bool($this->config->get('form-shield.tokens.single_use')) && ! $this->spend($nonceId, $tokenProfile)) {
             return TokenResult::failed(TokenFailure::Spent);
         }
 
-        return TokenResult::valid((int) $issued, $nonceId);
+        return TokenResult::valid((int) $issued, $nonceId, profile: $tokenProfile);
     }
 
     /** The issued-at time a token claims. Unverified: for display only. */
@@ -125,14 +136,28 @@ final class TokenV2
         return $issued !== null && ctype_digit($issued) ? (int) $issued : null;
     }
 
-    /** Whether the single-use nonce was fresh. */
-    private function spend(string $nonce, string $profile): bool
+    /**
+     * Whether the single-use nonce was fresh. The key is the nonce alone, so
+     * a token accepted by several policies is spent once across all of them.
+     */
+    private function spend(string $nonce, string $mintedFor): bool
     {
-        // The policy's own lifetime, code overrides included: the nonce must be
-        // remembered for as long as the token it spends is accepted.
-        $maxAge = $this->policies->resolve($profile, Value::map($this->config->get('form-shield')))->int('max_age_seconds', 43200);
+        return CacheStore::resolve($this->cache, $this->config)->add(CacheKey::make('nonce', $nonce), 1, $this->lifetime($mintedFor));
+    }
 
-        return CacheStore::resolve($this->cache, $this->config)->add(CacheKey::make('nonce', $nonce), 1, $maxAge);
+    /**
+     * How long a spent nonce is remembered: as long as any policy that
+     * accepts the token accepts it, code overrides included. A bound token
+     * is accepted by its own policy only; an unbound one by every policy.
+     */
+    private function lifetime(string $mintedFor): int
+    {
+        $config = Value::map($this->config->get('form-shield'));
+        $names = $mintedFor === self::UNBOUND
+            ? array_values(array_unique([self::UNBOUND, ...$this->policies->names(), ...array_map(strval(...), array_keys(Value::map($config['profiles'] ?? null)))]))
+            : [$mintedFor];
+
+        return max(array_map(fn (string $name): int => $this->policies->resolve($name, $config)->int('max_age_seconds', 43200), $names));
     }
 
     /** @return list<string> */

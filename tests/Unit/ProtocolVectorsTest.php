@@ -113,15 +113,21 @@ final class ProtocolVectorsTest extends TestCase
         $token = $this->app->make(Token::class);
 
         foreach ($case['expected'] as $attempt => $expected) {
-            $result = $token->verify($case['token'], $case['profile'], $case['session_id']);
-
-            self::assertSame($expected, [
+            // `profiles` names the expected policy per attempt, for a token tried on several.
+            $result = $token->verify($case['token'], $case['profiles'][$attempt] ?? $case['profile'], $case['session_id']);
+            $actual = [
                 'valid' => $result->valid,
                 'failure' => $result->failure?->value,
                 'issued_at' => $result->issuedAt,
                 'nonce' => $result->nonce,
                 'legacy' => $result->legacy,
-            ], 'attempt '.($attempt + 1));
+            ];
+
+            if (array_key_exists('profile', $expected)) {
+                $actual['profile'] = $result->profile;
+            }
+
+            self::assertSame($expected, $actual, 'attempt '.($attempt + 1));
         }
     }
 

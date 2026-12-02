@@ -12,8 +12,10 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
+use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\SignalMode;
 use Itxshakil\FormShield\Facades\FormShield;
+use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Submission;
@@ -181,12 +183,44 @@ final class PolicyApiTest extends TestCase
     }
 
     #[Test]
-    public function an_explicit_policy_never_accepts_a_token_minted_for_default(): void
+    public function an_explicit_policy_accepts_a_default_token_and_labels_it_unbound(): void
     {
         FormShield::policy('contact');
-        FormShield::policyUsing(static fn (): string => 'contact');
 
-        $post = Request::create('/form', 'POST', $this->humanPayload(), server: ['REMOTE_ADDR' => '198.51.100.7', 'HTTP_USER_AGENT' => 'Mozilla/5.0']);
+        // A 1.x form, or <x-form-shield /> with no profile, mints for default: any policy accepts it.
+        $unbound = FormShield::inspect(Request::create('/form', 'POST', $this->humanPayload(), server: ['REMOTE_ADDR' => '198.51.100.7', 'HTTP_USER_AGENT' => 'Mozilla/5.0']), 'contact');
+
+        self::assertTrue($unbound->passes(), (string) json_encode($unbound));
+        $labels = array_values(array_filter($unbound->findings, static fn (Finding $finding): bool => $finding->signal === Finding::UNBOUND_TOKEN));
+        self::assertCount(1, $labels);
+        self::assertSame(0, $labels[0]->weight);
+        self::assertFalse($labels[0]->hard);
+        self::assertSame(0, $unbound->toAttributes()['spam_signals'][Finding::UNBOUND_TOKEN] ?? null);
+
+        // A token bound to the policy carries no label, and neither does default on default.
+        $bound = FormShield::inspect(Request::create('/form', 'POST', $this->humanPayload(profile: 'contact'), server: ['REMOTE_ADDR' => '198.51.100.8', 'HTTP_USER_AGENT' => 'Mozilla/5.0']), 'contact');
+        self::assertNotContains(Finding::UNBOUND_TOKEN, array_map(static fn (Finding $finding): string => $finding->signal, $bound->findings));
+        $default = FormShield::inspect(Request::create('/form', 'POST', $this->humanPayload(), server: ['REMOTE_ADDR' => '198.51.100.9', 'HTTP_USER_AGENT' => 'Mozilla/5.0']));
+        self::assertNotContains(Finding::UNBOUND_TOKEN, array_map(static fn (Finding $finding): string => $finding->signal, $default->findings));
+    }
+
+    #[Test]
+    public function an_old_default_token_on_a_named_policy_is_still_expired(): void
+    {
+        FormShield::policy('contact')->maxAge(600);
+
+        $post = Request::create('/form', 'POST', $this->humanPayload(secondsAgo: 700), server: ['REMOTE_ADDR' => '198.51.100.7', 'HTTP_USER_AGENT' => 'Mozilla/5.0']);
+
+        self::assertSame(Action::Expired, FormShield::inspect($post, 'contact')->action);
+    }
+
+    #[Test]
+    public function a_token_for_another_named_policy_is_rejected(): void
+    {
+        FormShield::policy('contact');
+        FormShield::policy('newsletter');
+
+        $post = Request::create('/form', 'POST', $this->humanPayload(profile: 'newsletter'), server: ['REMOTE_ADDR' => '198.51.100.7', 'HTTP_USER_AGENT' => 'Mozilla/5.0']);
 
         self::assertSame('no_token', FormShield::inspect($post, 'contact')->reason);
     }

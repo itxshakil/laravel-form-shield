@@ -35,6 +35,13 @@ final class Finding
     /** The report-mode finding recorded when a signal throws. */
     public const SIGNAL_FAILED = 'signal_failed';
 
+    /**
+     * A weight-0 label: the token was minted for `default` (an unbound form)
+     * and accepted by another policy. form-shield:report shows which forms
+     * post unbound tokens, so they can be given their policy's name.
+     */
+    public const UNBOUND_TOKEN = 'unbound_token';
+
     /** The evidence key a signal puts a campaign id under, for the inspector to lift onto the verdict. */
     public const CAMPAIGN = 'campaign';
 

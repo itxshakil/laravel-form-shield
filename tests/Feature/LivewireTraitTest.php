@@ -176,7 +176,7 @@ final class LivewireTraitTest extends TestCase
     }
 
     #[Test]
-    public function a_component_that_names_its_policy_never_accepts_a_default_token(): void
+    public function a_component_that_names_its_policy_accepts_a_default_token_but_not_another_policys(): void
     {
         config(['form-shield.profiles.contact' => []]);
 
@@ -200,11 +200,20 @@ final class LivewireTraitTest extends TestCase
             }
         };
         $component->mountWithFormShield();
+
+        // A token for another named policy is refused.
+        $component->formShield = \Itxshakil\FormShield\Facades\FormShield::fields('newsletter');
+        $component->formShield['_fs_js'] = Token::marker($component->formShield['_fs_started']);
+        Carbon::setTestNow(Carbon::now()->addSeconds(20));
+        self::assertSame('no_token', $component->save()->reason);
+
+        // A default token, from an unbound form, is accepted and labelled.
         $component->formShield = \Itxshakil\FormShield\Facades\FormShield::fields('default');
         $component->formShield['_fs_js'] = Token::marker($component->formShield['_fs_started']);
         Carbon::setTestNow(Carbon::now()->addSeconds(20));
-
-        self::assertSame('no_token', $component->save()->reason);
+        $verdict = $component->save();
+        self::assertTrue($verdict->passes(), (string) json_encode($verdict));
+        self::assertContains(Finding::UNBOUND_TOKEN, array_map(static fn (Finding $finding): string => $finding->signal, $verdict->findings));
     }
 
     #[Test]

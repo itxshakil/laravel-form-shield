@@ -7,7 +7,10 @@ namespace Itxshakil\FormShield\Upgrade;
 use Symfony\Component\Finder\Finder;
 
 /**
- * Finds app code that still uses 1.x names, with a one-line fix for each.
+ * Finds app code that still uses 1.x names, with a one-line fix for each,
+ * and notes forms that do not name their policy. Those still work (any
+ * policy accepts a token minted for `default`) but their tokens are not
+ * bound to the form, so they are notes, not changes.
  *
  * @internal
  */
@@ -28,18 +31,44 @@ final class CodeScanner
         ['pattern' => '/->inspectFormShield\(\s*[\'"]/', 'hint' => 'recommended: name the policy in a formShieldProfile() method on the component, so its tokens are bound to it, then call inspectFormShield() without it'],
     ];
 
+    private const UNBOUND_HINT = 'note: this form mints its token for default, which any policy accepts. Name its policy so the token is bound to it';
+
+    /** @var list<array{pattern: string, hint: string}> Advisory notes for PHP and Blade files. */
+    private const NOTES = [
+        ['pattern' => '/<x-form-shield(?![\w-])(?![^>]*\bprofile=)/', 'hint' => self::UNBOUND_HINT.': <x-form-shield profile="contact" />'],
+        ['pattern' => '/FormShield::(?:fields|fieldSet)\(\s*\)/', 'hint' => self::UNBOUND_HINT.': FormShield::fieldSet(\'contact\')'],
+    ];
+
+    /** A script reading the shield fields the server passed it. */
+    private const SCRIPT_NOTE = ['pattern' => '/\bformShield\b/', 'hint' => self::UNBOUND_HINT.' in the FormShield::fieldSet() call that feeds this script'];
+
+    /** Script files read for SCRIPT_NOTE. */
+    private const SCRIPT_EXTENSIONS = ['*.js', '*.jsx', '*.ts', '*.tsx', '*.vue', '*.svelte'];
+
     /** A `Profile $x` parameter, reported only in a file that imports the package's Profile. */
     private const PROFILE_PARAMETER = '/\bProfile\s+\$/';
 
     private const PROFILE_IMPORT = '/^use\s+Itxshakil\\\\FormShield\\\\Profile\s*;/m';
 
     /**
-     * @param  list<string>  $directories  Absolute paths to scan.
-     * @return list<array{file: string, line: int, hint: string}>
+     * @param  list<string>  $directories  Absolute paths to scan for PHP and Blade files.
+     * @param  list<string>  $scriptDirectories  Absolute paths to scan for scripts reading the shield fields.
+     * @return list<array{file: string, line: int, hint: string, note: bool}>
      */
-    public function scan(string $base, array $directories): array
+    public function scan(string $base, array $directories, array $scriptDirectories = []): array
     {
         $found = [];
+
+        foreach ($this->files($scriptDirectories, self::SCRIPT_EXTENSIONS) as $path) {
+            foreach (explode("\n", (string) file_get_contents($path)) as $index => $text) {
+                if (preg_match(self::SCRIPT_NOTE['pattern'], $text) === 1) {
+                    $found[] = ['file' => ltrim(substr($path, strlen($base)), '/'), 'line' => $index + 1, 'hint' => self::SCRIPT_NOTE['hint'], 'note' => true];
+
+                    // One note per script is enough.
+                    break;
+                }
+            }
+        }
 
         foreach ($this->files($directories) as $path) {
             $source = (string) file_get_contents($path);
@@ -50,16 +79,22 @@ final class CodeScanner
             foreach (explode("\n", $source) as $index => $text) {
                 foreach (self::RULES as $rule) {
                     if (preg_match($rule['pattern'], $text) === 1) {
-                        $found[] = ['file' => $file, 'line' => $index + 1, 'hint' => $rule['hint']];
+                        $found[] = ['file' => $file, 'line' => $index + 1, 'hint' => $rule['hint'], 'note' => false];
+                    }
+                }
+
+                foreach (self::NOTES as $rule) {
+                    if (preg_match($rule['pattern'], $text) === 1) {
+                        $found[] = ['file' => $file, 'line' => $index + 1, 'hint' => $rule['hint'], 'note' => true];
                     }
                 }
 
                 if ($importsProfile && preg_match(self::PROFILE_PARAMETER, $text) === 1 && ! str_contains($text, 'Itxshakil\\FormShield\\Profile')) {
-                    $found[] = ['file' => $file, 'line' => $index + 1, 'hint' => self::PROFILE_HINT];
+                    $found[] = ['file' => $file, 'line' => $index + 1, 'hint' => self::PROFILE_HINT, 'note' => false];
                 }
 
                 if ($listensToEvents && preg_match('/->submission\b(?!_)/', $text) === 1) {
-                    $found[] = ['file' => $file, 'line' => $index + 1, 'hint' => '$event->submission is a SubmissionSnapshot now: read what you need from it, not the live Submission'];
+                    $found[] = ['file' => $file, 'line' => $index + 1, 'hint' => '$event->submission is a SubmissionSnapshot now: read what you need from it, not the live Submission', 'note' => false];
                 }
             }
         }
@@ -110,9 +145,10 @@ final class CodeScanner
 
     /**
      * @param  list<string>  $directories
+     * @param  list<string>  $names  File name patterns.
      * @return list<string>
      */
-    private function files(array $directories): array
+    private function files(array $directories, array $names = ['*.php']): array
     {
         $directories = array_values(array_filter($directories, is_dir(...)));
 
@@ -122,7 +158,7 @@ final class CodeScanner
 
         $paths = [];
 
-        foreach ((new Finder)->files()->in($directories)->name('*.php') as $file) {
+        foreach ((new Finder)->files()->in($directories)->name($names) as $file) {
             $paths[] = $file->getPathname();
         }
 

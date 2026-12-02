@@ -50,9 +50,6 @@ final class FormShield
     /** Set by the challenge endpoint on the request it replays: `['policy' => string, 'parked' => string]`. */
     public const REPLAY_ATTRIBUTE = 'form_shield.replay';
 
-    /** Set when `policyUsing()` picked the request's policy, rather than the app naming it. */
-    public const RESOLVED_ATTRIBUTE = 'form_shield.policy_resolved';
-
     public function __construct(
         private readonly Container $container,
         private readonly Config $config,
@@ -85,10 +82,6 @@ final class FormShield
 
             if ($request->attributes->get(self::COUNTED_ATTRIBUTE) === true) {
                 $submission = $submission->withAttemptCounted();
-            }
-
-            if ($request->attributes->get(self::RESOLVED_ATTRIBUTE) === true) {
-                $submission = $submission->withPolicyResolved();
             }
 
             // The replay of a solved challenge: its first pass was already
@@ -515,13 +508,7 @@ final class FormShield
     /** The policy name this request uses when it names none. */
     public function policyName(Request $request, string $profile = 'default'): string
     {
-        $name = $this->policies->nameFor($request, $profile);
-
-        if ($name !== $profile) {
-            $request->attributes->set(self::RESOLVED_ATTRIBUTE, true);
-        }
-
-        return $name;
+        return $this->policies->nameFor($request, $profile);
     }
 
     /** The policy the current request uses when it names none: what the resolver picks, else `default`. */

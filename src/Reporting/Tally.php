@@ -39,6 +39,9 @@ final class Tally
     /** @var array<string, array{fired: int, reviewed: int, ham: int}> `would_*` findings of report-only rules. */
     public array $would = [];
 
+    /** Rows whose token came from a form minted for `default` (the `unbound_token` label). */
+    public int $unbound = 0;
+
     public function add(Model $row): void
     {
         $this->total++;
@@ -65,6 +68,10 @@ final class Tally
             if ($isSpam && ! $flagged) {
                 $this->missed++;
             }
+        }
+
+        if (array_key_exists(Finding::UNBOUND_TOKEN, Value::map($row->getAttribute('spam_signals')))) {
+            $this->unbound++;
         }
 
         foreach (self::wouldHaveFindings($row) as $finding) {
