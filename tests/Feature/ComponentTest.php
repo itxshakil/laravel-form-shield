@@ -32,6 +32,14 @@ final class ComponentTest extends TestCase
     }
 
     #[Test]
+    public function it_renders_an_empty_behaviour_field_for_the_script_to_fill(): void
+    {
+        $html = Blade::render('<form><x-form-shield /></form>');
+
+        self::assertMatchesRegularExpression('/<input type="hidden" name="_fs_behaviour" value="" data-form-shield-behaviour \/>/', $html);
+    }
+
+    #[Test]
     public function it_renders_refresh_attributes_only_when_the_route_is_enabled(): void
     {
         self::assertStringNotContainsString('data-form-shield-refresh', Blade::render('<x-form-shield />'));
@@ -105,6 +113,7 @@ final class ComponentTest extends TestCase
         self::assertStringContainsString('wire:model="formShield._fs_started"', $html);
         self::assertStringContainsString('wire:model="formShield._fs_js"', $html);
         self::assertStringContainsString('wire:model="formShield.form_reference"', $html);
+        self::assertStringContainsString('wire:model="formShield._fs_behaviour"', $html);
         self::assertDoesNotMatchRegularExpression('/name="_fs_started" value=/', $html);
     }
 

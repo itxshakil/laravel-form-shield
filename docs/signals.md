@@ -47,6 +47,8 @@ The names are also cases of `Itxshakil\FormShield\Enums\BuiltInSignal`.
 | `busy_network` | 2 | The sender's network (`rate_limits.network_prefix`, /24 or /64 by default) made more than `signals.busy_network.options.after` (default 5) attempts on this profile today, hard-flagged ones included. See [rate limits](rate-limits.md#per-network). | An office, campus or mobile carrier behind one network; trusted proxies not configured, so every visitor shares one IP. |
 | `blocked_phrase` | 3 | The message holds a phrase from `signals.blocked_phrase.options.phrases`, case-insensitive. Off unless the signal is enabled. | A phrase that is too general; keep the list to multi-word phrases. |
 | `campaign` | 2 | At least `min_members` (3) messages to this profile within `window_seconds` (a day), this one included, are at most `max_distance` (14) bits apart by fingerprint: one template rewritten for each target. Needs the reputation table. See [campaigns](#campaigns). | A form that pre-fills its message, so different people send the same text. |
+| `header_mismatch` | 1 | *Report mode.* The headers don't fit the browser the User-Agent claims: a Chrome or Edge (90+) form POST to an HTTPS or localhost origin without `Sec-Fetch-Site`/`Sec-Fetch-Mode` or without `Sec-CH-UA`, an `Origin` other than the request's own scheme, host and port (`Origin: null` included), or no `Accept-Language`. See [header and behaviour signals](#header-and-behaviour-signals). | Privacy extensions and hardened browsers that strip or spoof headers; old browsers; corporate proxies that strip headers; trusted proxies not configured, so an HTTPS site looks like HTTP; a form embedded on another site you own. |
+| `behaviour` | 1 | *Report mode.* The shield script saw the form filled by pasting alone, with no keystroke, and submitted under `signals.behaviour.options.min_ms` (1500) after the first input. See [header and behaviour signals](#header-and-behaviour-signals). | A password manager or a clipboard tool that pastes a saved message; someone pasting a prepared text and pressing a submit button with the mouse. |
 | `injection_like` | 0 | The message holds an instruction override ("ignore all previous instructions", in English, Spanish, French, German and Portuguese), a role marker (`system:` at the start of a line, `<|im_start|>`, `[INST]`, `<<SYS>>`, `### Instruction`), a zero-width or bidi control character, or a base64 block of 200+ characters. A label, not a score. See [injection-like messages](#injection-like-messages). | Pasted system info (`System: macOS 14` on its own line); Persian, Indic and emoji text that uses zero-width joiners. |
 
 `no_js` never fires on a profile with `requires_token` off, because such a form has no script to run.
@@ -76,6 +78,27 @@ An app installed before it can add it:
 php artisan vendor:publish --tag=form-shield-reputation-migration
 php artisan migrate
 ```
+
+## Header and behaviour signals
+
+`header_mismatch` and `behaviour` ship in report mode.
+Their findings are recorded and show in the report, but they add nothing to the score and never change the action.
+Each one has innocent explanations, so watch how often they fire on submissions you know are real before you turn them on with `'mode' => 'enforce'`.
+See [report-only mode](report-only.md).
+
+`header_mismatch` judges only the request headers.
+Only Chrome and Edge are judged on `Sec-Fetch-*` and `Sec-CH-UA`, and only on a form POST to a secure origin, because those are the only requests they always send them on.
+Firefox, Safari and the iOS browsers don't send client hints, so they are never judged on them.
+JSON and API clients aren't judged on them either.
+The finding's evidence lists the checks that failed: `no_fetch_metadata`, `no_client_hints`, `cross_site_origin` and `no_accept_language`.
+A form you embed on another of your sites posts with that site's `Origin`: list it in `signals.header_mismatch.options.allowed_origins`, as `https://example.com`.
+A submission built from an array, rather than from a request, carries no headers, so the signal stays silent on it.
+
+`behaviour` reads a summary the shield script writes into a hidden field (`fields.behaviour`, `_fs_behaviour`) when the form is submitted: the milliseconds from the first input to the submit, the number of keystrokes, and whether the form was filled by pasting alone.
+The script counts `keydown` events on the form's fields, leaving out lone modifier keys and the paste shortcut itself.
+Only that summary leaves the page, never the keys.
+The field is stripped like the other shield fields: it is never stored, and the finding's evidence holds only `paste_only` and `fast`, not the numbers.
+Without a summary (no JavaScript, an old cached page, a form that renders its own fields) the signal stays silent: it never fires because something is missing.
 
 ## Injection-like messages
 

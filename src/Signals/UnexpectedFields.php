@@ -42,6 +42,7 @@ final class UnexpectedFields implements Evaluates
             $profile->field('honeypot'),
             $profile->field('timestamp'),
             $profile->field('js'),
+            $profile->field('behaviour'),
         ];
 
         return array_diff($submission->keys(), $allowed) !== [];

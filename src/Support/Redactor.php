@@ -32,6 +32,7 @@ final class Redactor
             $policy->field('honeypot'),
             $policy->field('timestamp'),
             $policy->field('js'),
+            $policy->field('behaviour'),
         ]);
 
         /** @var array<array-key, mixed> */

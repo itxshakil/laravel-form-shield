@@ -80,6 +80,7 @@ final class SolvedChallenges
             Value::string($this->config->get('form-shield.fields.honeypot'), 'form_reference'),
             Value::string($this->config->get('form-shield.fields.timestamp'), '_fs_started'),
             Value::string($this->config->get('form-shield.fields.js'), '_fs_js'),
+            Value::string($this->config->get('form-shield.fields.behaviour'), '_fs_behaviour'),
         ];
 
         return hash('sha256', (string) json_encode(self::canonical(array_diff_key($input, array_flip($ignored)))));

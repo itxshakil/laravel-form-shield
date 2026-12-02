@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Enums;
 
 use Itxshakil\FormShield\Contracts\Evaluates;
+use Itxshakil\FormShield\Signals\Behaviour;
 use Itxshakil\FormShield\Signals\BlockedPhrase;
 use Itxshakil\FormShield\Signals\BusyNetwork;
 use Itxshakil\FormShield\Signals\Campaign;
@@ -13,6 +14,7 @@ use Itxshakil\FormShield\Signals\DuplicatePayload;
 use Itxshakil\FormShield\Signals\ExcessiveLinks;
 use Itxshakil\FormShield\Signals\ForeignScript;
 use Itxshakil\FormShield\Signals\Gibberish;
+use Itxshakil\FormShield\Signals\HeaderMismatch;
 use Itxshakil\FormShield\Signals\InjectionLike;
 use Itxshakil\FormShield\Signals\LinkMarkup;
 use Itxshakil\FormShield\Signals\NoJavaScript;
@@ -44,6 +46,8 @@ enum BuiltInSignal: string
     case BusyNetwork = 'busy_network';
     case Campaign = 'campaign';
     case InjectionLike = 'injection_like';
+    case HeaderMismatch = 'header_mismatch';
+    case Behaviour = 'behaviour';
 
     public function kind(): SignalKind
     {
@@ -69,6 +73,8 @@ enum BuiltInSignal: string
             self::BusyNetwork => BusyNetwork::class,
             self::Campaign => Campaign::class,
             self::InjectionLike => InjectionLike::class,
+            self::HeaderMismatch => HeaderMismatch::class,
+            self::Behaviour => Behaviour::class,
         };
     }
 }

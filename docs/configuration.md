@@ -13,7 +13,7 @@ The important ones:
 | Key | Default | What it does |
 |---|---|---|
 | `fields.honeypot` | `form_reference` | Name of the honeypot input. Pick something autofill doesn't recognise and none of your forms will ever really ask for. |
-| `fields.timestamp` / `fields.js` | `_fs_started` / `_fs_js` | Names of the two hidden inputs. |
+| `fields.timestamp` / `fields.js` / `fields.behaviour` | `_fs_started` / `_fs_js` / `_fs_behaviour` | Names of the three hidden inputs. |
 | `honeypot_class` | `null` | CSS class for the honeypot wrapper, for when your CSP forbids inline styles. Without it, an inline style moves the field off-screen. |
 | `min_seconds` | `3` | Submissions faster than this are `too_fast`. |
 | `max_age_seconds` | `43200` | Older forms are `expired`. |

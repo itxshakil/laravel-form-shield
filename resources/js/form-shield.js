@@ -137,6 +137,64 @@
     document.addEventListener('input', onInteraction, true);
     document.addEventListener('pointerdown', onInteraction, true);
 
+    // How the form was filled, summarised on the page and sent on submit as
+    // v1.<first input to submit, ms>.<keystrokes>.<paste only, 0 or 1>. Only
+    // forms that render the behaviour field are watched, and only the summary
+    // leaves the page. Nothing typed or pasted leaves the field empty.
+    var behaviour = typeof WeakMap === 'function' ? new WeakMap() : null;
+    var MODIFIERS = ['Alt', 'AltGraph', 'CapsLock', 'Control', 'Meta', 'Shift'];
+
+    function shieldField(target) {
+        return target.hasAttribute('data-form-shield-token') || target.hasAttribute('data-form-shield-js') || target.hasAttribute('data-form-shield-behaviour');
+    }
+
+    // The keys of a paste shortcut are part of the paste, not typing.
+    function keystroke(event) {
+        var paste = ((event.ctrlKey || event.metaKey) && (event.key === 'v' || event.key === 'V')) || (event.shiftKey && event.key === 'Insert');
+
+        return !paste && MODIFIERS.indexOf(event.key) === -1;
+    }
+
+    function observe(event) {
+        var target = event.target;
+        var form = target && target.nodeType === 1 && (target.form || target.closest('form'));
+
+        if (refreshing || !behaviour || !form || shieldField(target) || !form.querySelector('[data-form-shield-behaviour]')) {
+            return;
+        }
+
+        var state = behaviour.get(form);
+
+        if (!state) {
+            state = { first: Date.now(), keys: 0, pasted: false };
+            behaviour.set(form, state);
+        }
+
+        if (event.type === 'paste') {
+            state.pasted = true;
+        } else if (event.type === 'keydown' && keystroke(event)) {
+            state.keys++;
+        }
+    }
+
+    document.addEventListener('input', observe, true);
+    document.addEventListener('keydown', observe, true);
+    document.addEventListener('paste', observe, true);
+
+    // Capture phase, so the value is in place, and wire:model has it, before
+    // the form's own submit handler runs.
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+        var state = behaviour && behaviour.get(form);
+        var field = state && form.querySelector('[data-form-shield-behaviour]');
+
+        if (field) {
+            setValue(field, 'v1.' + Math.min(Math.max(0, Date.now() - state.first), 9999999)
+                + '.' + Math.min(state.keys, 99999)
+                + '.' + (state.pasted && state.keys === 0 ? 1 : 0));
+        }
+    }, true);
+
     // Page restores: bfcache, Turbo, htmx and Livewire navigation can bring a
     // form back with its fields reset or swapped. Re-check the forms that were
     // armed, or that still carry a marker; a restored form whose token is still

@@ -60,7 +60,7 @@ final class FieldsEndpointTest extends TestCase
 
         self::assertSame(['names', 'values', 'expires_at'], array_keys($set));
         self::assertSame(FormShield::fieldNames(), $set['names']);
-        self::assertSame(['form_reference', '_fs_started', '_fs_js'], array_keys($set['values']));
+        self::assertSame(['form_reference', '_fs_started', '_fs_js', '_fs_behaviour'], array_keys($set['values']));
     }
 
     #[Test]
@@ -83,8 +83,8 @@ final class FieldsEndpointTest extends TestCase
     }
 
     #[Test]
-    public function fields_keep_honeypot_timestamp_js_order(): void
+    public function fields_keep_honeypot_timestamp_js_behaviour_order(): void
     {
-        self::assertSame(['form_reference', '_fs_started', '_fs_js'], array_keys(FormShield::fields()));
+        self::assertSame(['form_reference', '_fs_started', '_fs_js', '_fs_behaviour'], array_keys(FormShield::fields()));
     }
 }

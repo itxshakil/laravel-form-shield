@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { armShield, markerFor, fetchShield, fieldNamesFrom } from '../../resources/js/client.js';
 
-const names = { honeypot: 'form_reference', timestamp: '_fs_started', js: '_fs_js' };
+const names = { honeypot: 'form_reference', timestamp: '_fs_started', js: '_fs_js', behaviour: '_fs_behaviour' };
 
 const markerOf = (token) => createHash('sha256').update('form-shield-marker:' + token).digest('hex');
 
@@ -31,7 +31,7 @@ test('armShield is a no-op without a token', () => {
 });
 
 test('fieldNamesFrom reads FormShield::fields() order', () => {
-    assert.deepEqual(fieldNamesFrom({ form_reference: '', _fs_started: 'x', _fs_js: '' }), names);
+    assert.deepEqual(fieldNamesFrom({ form_reference: '', _fs_started: 'x', _fs_js: '', _fs_behaviour: '' }), names);
 });
 
 test('fieldNamesFrom prefers the names of a fieldSet over key order', () => {

@@ -23,6 +23,7 @@ return [
         'honeypot' => 'form_reference',
         'timestamp' => '_fs_started',
         'js' => '_fs_js',
+        'behaviour' => '_fs_behaviour',
     ],
 
     /*
@@ -242,6 +243,22 @@ return [
         // is 0 and it never changes the action. Read it with
         // `$verdict->injectionLike()` before you pass the text to a model.
         'injection_like' => ['enabled' => true, 'weight' => 0, 'mode' => 'enforce', 'options' => []],
+
+        // Both ship in report mode: their findings are recorded and shown in
+        // the report, but add nothing to the score until you set `enforce`.
+        //
+        // `header_mismatch` fires when the headers don't fit the browser the
+        // User-Agent claims: a Chrome or Edge form POST over HTTPS without
+        // Sec-Fetch-* or Sec-CH-UA, a cross-site Origin (add the origins
+        // you embed the form on to `allowed_origins`), or no Accept-Language.
+        // Privacy extensions, old browsers and corporate proxies that strip
+        // headers can trip it.
+        'header_mismatch' => ['enabled' => true, 'weight' => 1, 'mode' => 'report', 'options' => ['allowed_origins' => []]],
+
+        // `behaviour` fires when the form was filled by pasting alone, with
+        // no keystroke, and submitted under `min_ms` after the first input.
+        // The shield script sends only that summary; it stays silent without it.
+        'behaviour' => ['enabled' => true, 'weight' => 1, 'mode' => 'report', 'options' => ['min_ms' => 1500]],
     ],
 
     /*

@@ -26,8 +26,8 @@ return Inertia::render('Contact', ['formShield' => FormShield::fieldSet()]);
 
 ```json
 {
-  "names":  { "honeypot": "form_reference", "timestamp": "_fs_started", "js": "_fs_js" },
-  "values": { "form_reference": "", "_fs_started": "v2.MTc5...", "_fs_js": "" },
+  "names":  { "honeypot": "form_reference", "timestamp": "_fs_started", "js": "_fs_js", "behaviour": "_fs_behaviour" },
+  "values": { "form_reference": "", "_fs_started": "v2.MTc5...", "_fs_js": "", "_fs_behaviour": "" },
   "expires_at": 1791079200
 }
 ```

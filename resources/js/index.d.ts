@@ -2,6 +2,8 @@ export interface ShieldNames {
     honeypot: string;
     timestamp: string;
     js: string;
+    /** The behaviour summary the shield script writes on submit. Leave it empty in your own forms. */
+    behaviour: string;
 }
 
 export interface ShieldFieldSet {

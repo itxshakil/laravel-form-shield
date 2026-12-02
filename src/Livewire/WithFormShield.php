@@ -7,6 +7,7 @@ namespace Itxshakil\FormShield\Livewire;
 use Illuminate\Http\Request;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Facades\FormShield;
+use Itxshakil\FormShield\Http\RequestContext;
 use Itxshakil\FormShield\Http\Responder;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\Value;
@@ -83,7 +84,8 @@ trait WithFormShield
         // formShield is client-writable through wire:model, so only the shield
         // inputs are taken from it. Anything else there could replace a scored value.
         $shield = array_intersect_key($this->formShield, array_flip(FormShield::fieldNames()));
-        $submission = Submission::fromArray([...$data, ...$shield], $request->ip(), $request->userAgent());
+        $submission = Submission::fromArray([...$data, ...$shield], $request->ip(), $request->userAgent())
+            ->withRequestContext(RequestContext::fromRequest($request));
 
         if ($mintedForDefault) {
             $submission = $submission->withPolicyResolved();

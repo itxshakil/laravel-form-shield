@@ -14,7 +14,8 @@ use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Token;
 
 /**
- * Renders the honeypot, the signed token and the JS marker.
+ * Renders the honeypot, the signed token, the JS marker and the behaviour
+ * summary the shield script fills on submit.
  *
  *     <x-form-shield />
  *     <x-form-shield profile="contact" />   (a token for that profile; without one, the policy
@@ -28,6 +29,8 @@ final class FormShield extends Component
     public string $timestampField;
 
     public string $jsField;
+
+    public string $behaviourField;
 
     public string $token;
 
@@ -49,6 +52,7 @@ final class FormShield extends Component
         $this->honeypotField = $names['honeypot'];
         $this->timestampField = $names['timestamp'];
         $this->jsField = $names['js'];
+        $this->behaviourField = $names['behaviour'];
         $this->honeypotClass = $class === '' ? null : $class;
         $this->honeypotId = $this->honeypotField.'-'.Str::lower(Str::random(8));
         $this->token = $token->mint($profile);

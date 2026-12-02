@@ -6,6 +6,7 @@ namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\Livewire\WithFormShield;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
 use Itxshakil\FormShield\Tests\Fixtures\User;
@@ -63,7 +64,7 @@ final class LivewireTraitTest extends TestCase
         $component = $this->makeComponent();
         $component->mountWithFormShield();
 
-        self::assertSame(['form_reference', '_fs_started', '_fs_js'], array_keys($component->formShield));
+        self::assertSame(['form_reference', '_fs_started', '_fs_js', '_fs_behaviour'], array_keys($component->formShield));
         self::assertNotSame('', $component->formShield['_fs_started']);
     }
 
@@ -79,6 +80,30 @@ final class LivewireTraitTest extends TestCase
         $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0']));
 
         self::assertTrue($component->save()->passes());
+    }
+
+    #[Test]
+    public function the_behaviour_summary_and_request_headers_reach_the_signals(): void
+    {
+        $component = $this->makeComponent();
+        $component->mountWithFormShield();
+        $component->arm();
+        $component->formShield['_fs_behaviour'] = 'v1.400.0.1';
+
+        Carbon::setTestNow(Carbon::now()->addSeconds(20));
+
+        $this->app->instance('request', Request::create('https://shop.test/livewire/update', 'POST', server: [
+            'HTTP_USER_AGENT' => 'Mozilla/5.0',
+            'HTTP_ORIGIN' => 'https://elsewhere.test',
+            'HTTP_ACCEPT_LANGUAGE' => 'en',
+        ]));
+
+        $verdict = $component->save();
+        $signals = array_map(static fn (Finding $finding): string => $finding->signal, $verdict->findings);
+
+        self::assertContains('behaviour', $signals);
+        self::assertContains('header_mismatch', $signals);
+        self::assertTrue($verdict->passes());
     }
 
     #[Test]

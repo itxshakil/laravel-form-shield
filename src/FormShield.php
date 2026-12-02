@@ -347,6 +347,7 @@ final class FormShield
             $names['honeypot'] => '',
             $names['timestamp'] => $this->token->mint($profile),
             $names['js'] => '',
+            $names['behaviour'] => '',
         ];
     }
 
@@ -354,7 +355,7 @@ final class FormShield
      * What the fields endpoint returns: the names, the values keyed by name,
      * and the unix time the token stops being accepted.
      *
-     * @return array{names: array{honeypot: string, timestamp: string, js: string}, values: array<string, string>, expires_at: int}
+     * @return array{names: array{honeypot: string, timestamp: string, js: string, behaviour: string}, values: array<string, string>, expires_at: int}
      */
     public function fieldSet(?string $profile = null): array
     {
@@ -370,13 +371,20 @@ final class FormShield
         ];
     }
 
-    /** @return array{honeypot: string, timestamp: string, js: string} */
+    /**
+     * The shield inputs: the honeypot, the token, the JS marker and the
+     * behaviour summary. None of them is stored, scored as form input or
+     * bound to a challenge pass.
+     *
+     * @return array{honeypot: string, timestamp: string, js: string, behaviour: string}
+     */
     public function fieldNames(): array
     {
         return [
             'honeypot' => Value::string($this->config->get('form-shield.fields.honeypot'), 'form_reference'),
             'timestamp' => Value::string($this->config->get('form-shield.fields.timestamp'), '_fs_started'),
             'js' => Value::string($this->config->get('form-shield.fields.js'), '_fs_js'),
+            'behaviour' => Value::string($this->config->get('form-shield.fields.behaviour'), '_fs_behaviour'),
         ];
     }
 

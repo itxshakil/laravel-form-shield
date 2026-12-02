@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield;
 
 use Illuminate\Http\Request;
+use Itxshakil\FormShield\Http\RequestContext;
 
 /**
  * A read-only, hostile-input-safe view of one form submission.
@@ -25,11 +26,12 @@ final class Submission
         private readonly bool $attemptCounted = false,
         private readonly bool $challengeSolved = false,
         private readonly bool $policyResolved = false,
+        private readonly ?RequestContext $context = null,
     ) {}
 
     public static function fromRequest(Request $request): self
     {
-        return new self($request->all(), $request->ip(), $request->userAgent());
+        return new self($request->all(), $request->ip(), $request->userAgent(), context: RequestContext::fromRequest($request));
     }
 
     /**
@@ -109,7 +111,7 @@ final class Submission
      */
     public function withAttemptCounted(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, true, $this->challengeSolved, $this->policyResolved);
+        return new self($this->data, $this->ip, $this->userAgent, true, $this->challengeSolved, $this->policyResolved, $this->context);
     }
 
     /**
@@ -122,7 +124,7 @@ final class Submission
      */
     public function withChallengeSolved(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, true, $this->policyResolved);
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, true, $this->policyResolved, $this->context);
     }
 
     /**
@@ -135,7 +137,22 @@ final class Submission
      */
     public function withPolicyResolved(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->challengeSolved, true);
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->challengeSolved, true, $this->context);
+    }
+
+    /**
+     * A copy carrying the headers of the request it came with, for a
+     * submission built from other input than the request body (Livewire).
+     */
+    public function withRequestContext(RequestContext $context): self
+    {
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->challengeSolved, $this->policyResolved, $context);
+    }
+
+    /** The request headers the signals read, or null when the submission wasn't built from a live request. */
+    public function context(): ?RequestContext
+    {
+        return $this->context;
     }
 
     public function policyResolved(): bool

@@ -563,3 +563,153 @@ test('a form is resubmitted for one challenge only', async () => {
 
     assert.deepEqual(resubmitted, ['A']);
 });
+
+// ---- behaviour summary ---------------------------------------------------
+
+const behaviourForm = (extra = '') => `
+    <form>
+        <input name="email">
+        <textarea name="message"></textarea>
+        <input type="hidden" name="_fs_started" value="TOKEN" data-form-shield-token>
+        <input type="hidden" name="_fs_js" value="" data-form-shield-js>
+        <input type="hidden" name="_fs_behaviour" value="" data-form-shield-behaviour>
+        ${extra}
+    </form>
+    <input name="outside">`;
+
+function clock(window, start = 1000000) {
+    let now = start;
+    window.Date.now = () => now;
+
+    return (ms) => { now += ms; };
+}
+
+function key(window, target, init = {}) {
+    target.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'a', ...init }));
+}
+
+function submit(window, form) {
+    form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+
+    return form.querySelector('[data-form-shield-behaviour]').value;
+}
+
+test('writes the time from first input to submit, the keystrokes and the paste-only flag on submit', () => {
+    const window = page(behaviourForm());
+    const advance = clock(window);
+    const form = window.document.querySelector('form');
+    const email = form.querySelector('[name=email]');
+
+    email.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+    advance(5000);
+    key(window, email);
+    advance(1200);
+    key(window, email);
+    key(window, form.querySelector('[name=message]'));
+    advance(800);
+
+    assert.equal(form.querySelector('[data-form-shield-behaviour]').value, '');
+    assert.equal(submit(window, form), 'v1.2000.3.0');
+});
+
+test('a paste with no keystrokes is paste-only', () => {
+    const window = page(behaviourForm());
+    const advance = clock(window);
+    const form = window.document.querySelector('form');
+
+    form.querySelector('[name=message]').dispatchEvent(new window.Event('paste', { bubbles: true }));
+    advance(700);
+
+    assert.equal(submit(window, form), 'v1.700.0.1');
+});
+
+test('the keys of a paste shortcut and lone modifiers are not keystrokes', () => {
+    const window = page(behaviourForm());
+    clock(window);
+    const form = window.document.querySelector('form');
+    const message = form.querySelector('[name=message]');
+
+    key(window, message, { key: 'Control', ctrlKey: true });
+    key(window, message, { key: 'v', ctrlKey: true });
+    key(window, message, { key: 'Meta', metaKey: true });
+    key(window, message, { key: 'v', metaKey: true });
+    key(window, message, { key: 'Shift', shiftKey: true });
+    message.dispatchEvent(new window.Event('paste', { bubbles: true }));
+
+    assert.equal(submit(window, form), 'v1.0.0.1');
+});
+
+test('typing after a paste is not paste-only', () => {
+    const window = page(behaviourForm());
+    clock(window);
+    const form = window.document.querySelector('form');
+    const message = form.querySelector('[name=message]');
+
+    message.dispatchEvent(new window.Event('paste', { bubbles: true }));
+    key(window, message, { key: 'A', shiftKey: true });
+
+    assert.equal(submit(window, form), 'v1.0.1.0');
+});
+
+test('leaves the summary empty when nobody typed or pasted', () => {
+    const window = page(behaviourForm());
+    clock(window);
+    const form = window.document.querySelector('form');
+
+    form.querySelector('[name=email]').dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+
+    assert.equal(submit(window, form), '');
+});
+
+test('the shield script\'s own writes and keys outside the form are not input', () => {
+    const window = page(behaviourForm());
+    const advance = clock(window);
+    const form = window.document.querySelector('form');
+
+    // Arming writes the marker and fires an input event on it.
+    form.querySelector('[name=email]').dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+    key(window, window.document.querySelector('[name=outside]'));
+    advance(9000);
+    form.querySelector('[name=email]').dispatchEvent(new window.Event('input', { bubbles: true }));
+    advance(300);
+
+    assert.equal(submit(window, form), 'v1.300.0.0');
+});
+
+test('each form keeps its own summary', () => {
+    const window = page(behaviourForm() + behaviourForm());
+    clock(window);
+    const [first, second] = window.document.querySelectorAll('form');
+
+    key(window, first.querySelector('[name=email]'));
+    key(window, first.querySelector('[name=email]'));
+    second.querySelector('[name=email]').dispatchEvent(new window.Event('paste', { bubbles: true }));
+
+    assert.equal(submit(window, first), 'v1.0.2.0');
+    assert.equal(submit(window, second), 'v1.0.0.1');
+});
+
+test('the summary fires a bubbling input event so wire:model sends it with the action', () => {
+    const window = page(behaviourForm());
+    clock(window);
+    const form = window.document.querySelector('form');
+    let seen = null;
+
+    form.querySelector('[data-form-shield-behaviour]').addEventListener('input', (e) => { seen = e.target.value; });
+    key(window, form.querySelector('[name=email]'));
+
+    assert.equal(submit(window, form), 'v1.0.1.0');
+    assert.equal(seen, 'v1.0.1.0');
+});
+
+test('a form without the behaviour field still submits untouched', () => {
+    const window = page(form());
+    clock(window);
+    const shielded = window.document.querySelector('form');
+
+    shielded.querySelector('[name=email]').dispatchEvent(new window.Event('input', { bubbles: true }));
+    key(window, shielded.querySelector('[name=email]'));
+
+    assert.doesNotThrow(() => shielded.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
+    assert.equal(shielded.querySelector('[data-form-shield-js]').value, markerOf('TOKEN'));
+});

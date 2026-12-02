@@ -17,7 +17,7 @@
 /**
  * @param {string} url The fields endpoint (route name: form-shield.fields).
  * @param {RequestInit} [init]
- * @returns {Promise<{names: {honeypot: string, timestamp: string, js: string}, values: Record<string, string>, expires_at: number}>}
+ * @returns {Promise<{names: {honeypot: string, timestamp: string, js: string, behaviour: string}, values: Record<string, string>, expires_at: number}>}
  */
 export async function fetchShield(url, init = {}) {
     const response = await fetch(url, {
@@ -123,17 +123,17 @@ export function armShield(data, names) {
  *
  * Pass FormShield::fieldSet() and the names are read from it. A bare
  * FormShield::fields() map still works, by the order it returns:
- * honeypot, timestamp, js.
+ * honeypot, timestamp, js, behaviour.
  *
- * @param {{names: {honeypot: string, timestamp: string, js: string}} | Record<string, string>} fields
- * @returns {{honeypot: string, timestamp: string, js: string}}
+ * @param {{names: {honeypot: string, timestamp: string, js: string, behaviour: string}} | Record<string, string>} fields
+ * @returns {{honeypot: string, timestamp: string, js: string, behaviour: string}}
  */
 export function fieldNamesFrom(fields) {
     if (fields && typeof fields.names === 'object' && fields.names !== null) {
         return fields.names;
     }
 
-    const [honeypot, timestamp, js] = Object.keys(fields);
+    const [honeypot, timestamp, js, behaviour] = Object.keys(fields);
 
-    return { honeypot, timestamp, js };
+    return { honeypot, timestamp, js, behaviour };
 }
