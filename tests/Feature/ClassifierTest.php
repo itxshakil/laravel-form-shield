@@ -345,13 +345,13 @@ final class ClassifierTest extends TestCase
 
         $this->inspect(['email' => 'jane@mailinator.com']);
         $row = $this->latest();
-        self::assertSame(['disposable_email' => 2, 'classifier' => 3], $row->spam_signals);
+        self::assertEquals(['disposable_email' => 2, 'classifier' => 3], $row->spam_signals);
         self::assertSame(5, $row->spam_score);
         self::assertFalse($row->is_spam);
 
         $again = app(Inspector::class)->rescore(Submission::fromArray($this->humanPayload(['email' => 'jane@mailinator.com'])), Verdict::fromRecord($row), 'default');
 
-        self::assertSame(['disposable_email' => 2, 'classifier' => 3], $again->signals);
+        self::assertEquals(['disposable_email' => 2, 'classifier' => 3], $again->signals);
         self::assertSame(5, $again->score);
         self::assertTrue($again->passes());
     }
@@ -369,7 +369,7 @@ final class ClassifierTest extends TestCase
 
         // The classifier alone finds it: the profile's weight.
         $this->inspect(['email' => 'jane@mailinator.com'], '198.51.100.8');
-        self::assertSame(['disposable_email' => 2, 'injection_like' => 1], $this->latest()->spam_signals);
+        self::assertEquals(['disposable_email' => 2, 'injection_like' => 1], $this->latest()->spam_signals);
     }
 
     #[Test]

@@ -17,6 +17,7 @@ use Itxshakil\FormShield\Events\SubmissionRescored;
 use Itxshakil\FormShield\Inspector;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\SubmissionSnapshot;
+use Itxshakil\FormShield\Support\CacheKey;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Verdict;
 use LogicException;
@@ -74,7 +75,7 @@ final class RescoreSubmission implements ShouldQueue
 
         $cache = $caches->store(Value::string($config->get('form-shield.cache_store')) ?: null);
         $key = $record->getKey();
-        $claim = 'form-shield:rescored:'.hash('xxh128', $record::class.'|'.(is_scalar($key) ? (string) $key : ''));
+        $claim = CacheKey::make('rescored', hash('xxh128', $record::class.'|'.(is_scalar($key) ? (string) $key : '')));
 
         if (! $cache->add($claim, true, self::CLAIM_SECONDS)) {
             return;
