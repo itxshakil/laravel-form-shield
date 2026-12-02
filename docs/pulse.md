@@ -25,6 +25,12 @@ The recorder listens to `SubmissionInspected` and counts three things:
 Only names are recorded.
 No input, address or message text reaches Pulse.
 
+The recorder sees what `SubmissionInspected` carries, so the card leaves out:
+
+- everything, while `form-shield.events` is off (`form-shield:doctor` warns when Pulse is installed and events are off);
+- requests the middleware's rate caps turn away before inspection;
+- what a queued re-score changes later (that is `SubmissionRescored`).
+
 If you list `Itxshakil\FormShield\Pulse\FormShieldRecorder` in `pulse.recorders` yourself, Form Shield leaves it alone and uses your settings.
 
 ## The card

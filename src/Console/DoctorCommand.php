@@ -25,6 +25,7 @@ use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Token;
+use Laravel\Pulse\Pulse;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Throwable;
 
@@ -76,6 +77,7 @@ final class DoctorCommand extends Command
         $this->checkLogTable($config, $recorder);
         $this->checkDeferredSignals($config);
         $this->checkReputationTable($config);
+        $this->checkPulse($config);
         $this->checkPcreJit();
 
         $this->newLine();
@@ -462,6 +464,16 @@ final class DoctorCommand extends Command
 
             $this->reportPass(sprintf('%s [%s]', $user, $store));
         }
+    }
+
+    /** The Pulse card is fed by events: with them off it stays empty. */
+    private function checkPulse(Config $config): void
+    {
+        if (! class_exists(Pulse::class) || Value::bool($config->get('form-shield.events', true), true)) {
+            return;
+        }
+
+        $this->reportWarning('Pulse card', 'Pulse is installed but form-shield.events is off, so the Form Shield card records nothing. Turn events on to fill it.');
     }
 
     private function checkProfiles(Config $config): void

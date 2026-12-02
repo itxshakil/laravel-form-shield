@@ -73,6 +73,23 @@ final class DoctorCommandTest extends TestCase
     }
 
     #[Test]
+    public function pulse_with_events_off_warns(): void
+    {
+        if (! class_exists(\Laravel\Pulse\Pulse::class)) {
+            self::markTestSkipped('laravel/pulse is not installed.');
+        }
+
+        [, $output] = $this->doctor();
+        self::assertStringNotContainsString('Pulse card', $output);
+
+        config()->set('form-shield.events', false);
+        [, $output] = $this->doctor();
+
+        self::assertStringContainsString('Pulse card', $output);
+        self::assertStringContainsString('form-shield.events', $output);
+    }
+
+    #[Test]
     public function a_1x_key_beside_the_default_signals_block_does_not_warn(): void
     {
         // The package's own signals block is always merged in: only a changed value counts as set.
