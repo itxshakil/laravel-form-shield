@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield;
 
 use Illuminate\Container\Container;
-use Illuminate\Support\Carbon;
+use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Itxshakil\FormShield\Config\LegacyConfig;
@@ -645,15 +645,7 @@ class Policy
         }
 
         return hash_equals(Token::marker($token), $marker)
-            || ($this->inLegacyWindow() && ! str_starts_with($token, TokenV2::PREFIX) && hash_equals($token, $marker));
-    }
-
-    /** Whether 1.x tokens are still accepted: `tokens.legacy_until` is set and in the future. */
-    private function inLegacyWindow(): bool
-    {
-        $until = Value::nullableInt($this->get('tokens.legacy_until'));
-
-        return $until !== null && $until > Carbon::now()->getTimestamp();
+            || (Token::inLegacyWindow(Container::getInstance()->make(Config::class)) && ! str_starts_with($token, TokenV2::PREFIX) && hash_equals($token, $marker));
     }
 
     /** @return array<string, mixed> */

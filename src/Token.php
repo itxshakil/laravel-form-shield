@@ -69,11 +69,27 @@ final class Token
         return app(TokenV2::class)->issuedAt($token);
     }
 
+    /**
+     * The end of the 1.x token window, `tokens.legacy_until`, or null when
+     * it is not set. The one place it is read: the verifier, the policy and
+     * `form-shield:doctor` all go through here.
+     */
+    public static function legacyUntil(Config $config): ?int
+    {
+        return Value::nullableInt($config->get('form-shield.tokens.legacy_until'));
+    }
+
+    /** Whether 1.x tokens are still accepted: `tokens.legacy_until` is set and in the future. */
+    public static function inLegacyWindow(Config $config): bool
+    {
+        $until = self::legacyUntil($config);
+
+        return $until !== null && $until > Carbon::now()->getTimestamp();
+    }
+
     private function verifyLegacy(string $token): TokenResult
     {
-        $until = Value::nullableInt($this->config->get('form-shield.tokens.legacy_until'));
-
-        if ($until === null || $until <= Carbon::now()->getTimestamp()) {
+        if (! self::inLegacyWindow($this->config)) {
             return TokenResult::failed(TokenFailure::Malformed);
         }
 

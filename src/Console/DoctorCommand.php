@@ -14,6 +14,7 @@ use Itxshakil\FormShield\Database\ReputationTable;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
+use Itxshakil\FormShield\Token;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Throwable;
 
@@ -96,7 +97,7 @@ final class DoctorCommand extends Command
     /** The 1.x token window should close once every 1.x page could have expired anyway. */
     private function checkLegacyWindow(Config $config): void
     {
-        $until = Value::nullableInt($config->get('form-shield.tokens.legacy_until'));
+        $until = Token::legacyUntil($config);
 
         if ($until === null) {
             return;
