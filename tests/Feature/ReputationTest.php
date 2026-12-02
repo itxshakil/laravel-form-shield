@@ -26,7 +26,6 @@ use Itxshakil\FormShield\Tests\Fixtures\ParaphrasedSpam;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
-use RuntimeException;
 
 final class ReputationTest extends TestCase
 {
@@ -342,10 +341,11 @@ final class ReputationTest extends TestCase
         Lottery::alwaysWin();
         $record = Inquiry::createWithVerdict(['email' => 'p@example.com', 'message' => 'x'], Verdict::clean());
 
-        // The prune is the only read with a limit of its batch size.
+        // The prune is the only read with a limit of its batch size. A real
+        // SQL error: on Postgres it aborts the transaction it runs in.
         DB::listen(static function (QueryExecuted $query): void {
             if (str_contains($query->sql, 'limit 1000')) {
-                throw new RuntimeException('prune failed');
+                DB::statement('select * from form_shield_no_such_table');
             }
         });
 
