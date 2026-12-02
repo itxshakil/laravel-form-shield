@@ -23,11 +23,9 @@ use RuntimeException;
  * session id when the token is bound to one), keyed from APP_KEY. Nothing in
  * the token is secret, so it is signed rather than encrypted.
  *
- * The 16-byte nonce is 8 random bytes followed by an 8-byte fingerprint of
- * the signing key. A bad MAC with a fingerprint no current key matches means
- * the key was rotated away, which is told apart from a tampered token.
- * A forger can fake the fingerprint, but all that earns is an `expired`
- * verdict, which never passes.
+ * The nonce is 16 random bytes. Nothing in it names the signing key, so a
+ * token signed with a key that was rotated away fails as `bad_signature`,
+ * the same as a tampered one. docs/protocol.md specifies the format.
  */
 final class TokenV2
 {
@@ -41,13 +39,23 @@ final class TokenV2
 
     public function mint(string $profile, ?string $sessionId = null, ?int $issuedAt = null): string
     {
+        return $this->mintWith($profile, $sessionId, $issuedAt ?? Carbon::now()->getTimestamp(), random_bytes(16));
+    }
+
+    /**
+     * Mint with a fixed issue time and nonce, for the protocol test vectors.
+     *
+     * @internal
+     */
+    public function mintWith(string $profile, ?string $sessionId, int $issuedAt, string $nonce): string
+    {
         $key = $this->keys()[0] ?? throw new RuntimeException('Form Shield cannot mint a token: APP_KEY is not set.');
 
         $parts = [
             'v2',
-            $this->encode((string) ($issuedAt ?? Carbon::now()->getTimestamp())),
+            $this->encode((string) $issuedAt),
             $this->encode($profile),
-            $this->encode(random_bytes(16)),
+            $this->encode($nonce),
         ];
 
         $body = implode('.', $parts);

@@ -34,12 +34,23 @@ final class ProofOfWork implements ChallengeDriver
 
     public function issue(string $parkedId): Challenge
     {
+        return $this->issueWith($parkedId, random_bytes(12), random_int(0, $this->maxNumber()));
+    }
+
+    /**
+     * Issue with fixed salt bytes and a fixed secret number, for the protocol
+     * test vectors.
+     *
+     * @internal
+     */
+    public function issueWith(string $parkedId, string $random, int $number): Challenge
+    {
         $key = $this->keys()[0] ?? throw new RuntimeException('Form Shield cannot issue a challenge: APP_KEY is not set.');
         $expiresAt = Carbon::now()->getTimestamp() + $this->expiresSeconds();
         $maxNumber = $this->maxNumber();
 
-        $salt = bin2hex(random_bytes(12)).'?expires='.$expiresAt.'&parked='.rawurlencode($parkedId);
-        $challenge = hash('sha256', $salt.random_int(0, $maxNumber));
+        $salt = bin2hex($random).'?expires='.$expiresAt.'&parked='.rawurlencode($parkedId);
+        $challenge = hash('sha256', $salt.$number);
 
         return new Challenge(self::NAME, $parkedId, [
             'algorithm' => 'SHA-256',
