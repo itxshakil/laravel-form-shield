@@ -60,7 +60,8 @@ jobs:
             matrix:
                 php: ["8.3", "8.4", "8.5", "8.6"]
                 # The floors composer.json allows, so a lowest run installs them.
-                laravel: ["^12.0", "^13.45"]
+                # Composer's advisory blocking refuses every 12.x below 12.71.
+                laravel: ["^12.71", "^13.45"]
                 deps: [lowest, highest]
         steps:
             - uses: actions/checkout@v7
@@ -77,19 +78,9 @@ jobs:
                   dependency-versions: ${{ matrix.deps }}
             - run: vendor/bin/phpunit
 
-    database:
-        name: Feature tests (${{ matrix.db.name }})
+    mysql:
+        name: Feature tests (MySQL 8)
         runs-on: ubuntu-latest
-        strategy:
-            fail-fast: false
-            matrix:
-                db:
-                    - name: MySQL 8
-                      connection: mysql
-                      port: 3306
-                    - name: Postgres 16
-                      connection: pgsql
-                      port: 5432
         services:
             mysql:
                 image: mysql:8.4
@@ -102,6 +93,28 @@ jobs:
                     --health-interval=10s
                     --health-timeout=5s
                     --health-retries=10
+        steps:
+            - uses: actions/checkout@v7
+            - uses: shivammathur/setup-php@v2
+              with:
+                  php-version: 8.4
+                  extensions: dom, mbstring, intl, pdo_mysql, sodium
+                  tools: composer
+                  coverage: none
+            - uses: ramsey/composer-install@v4
+            - run: vendor/bin/phpunit --testsuite Feature
+              env:
+                  DB_CONNECTION: mysql
+                  DB_HOST: 127.0.0.1
+                  DB_PORT: 3306
+                  DB_DATABASE: form_shield
+                  DB_USERNAME: root
+                  DB_PASSWORD: password
+
+    postgres:
+        name: Feature tests (Postgres 16)
+        runs-on: ubuntu-latest
+        services:
             postgres:
                 image: postgres:16
                 env:
@@ -119,15 +132,15 @@ jobs:
             - uses: shivammathur/setup-php@v2
               with:
                   php-version: 8.4
-                  extensions: dom, mbstring, intl, pdo_mysql, pdo_pgsql, sodium
+                  extensions: dom, mbstring, intl, pdo_pgsql, sodium
                   tools: composer
                   coverage: none
             - uses: ramsey/composer-install@v4
             - run: vendor/bin/phpunit --testsuite Feature
               env:
-                  DB_CONNECTION: ${{ matrix.db.connection }}
+                  DB_CONNECTION: pgsql
                   DB_HOST: 127.0.0.1
-                  DB_PORT: ${{ matrix.db.port }}
+                  DB_PORT: 5432
                   DB_DATABASE: form_shield
                   DB_USERNAME: root
                   DB_PASSWORD: password
@@ -148,7 +161,7 @@ jobs:
     ci-passed:
         name: CI passed
         if: always()
-        needs: [lint, analyse, packagist, test, database, js]
+        needs: [lint, analyse, packagist, test, mysql, postgres, js]
         runs-on: ubuntu-latest
         steps:
             - name: Fail if any required job failed or was cancelled
