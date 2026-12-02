@@ -61,7 +61,8 @@ trait HasSpamVerdict
     /**
      * The one place a re-score is queued: when a model holding a verdict
      * with deferred signals pending is saved. The built-in log goes through
-     * here too.
+     * here too. Inside a transaction the job is queued once it commits, and
+     * never for a rollback.
      */
     public static function bootHasSpamVerdict(): void
     {
@@ -70,7 +71,7 @@ trait HasSpamVerdict
             $model->pendingRescore = null;
 
             if ($pending !== null) {
-                RescoreSubmission::dispatch($model, $pending['policy'], $pending['snapshot']);
+                RescoreSubmission::dispatch($model, $pending['policy'], $pending['snapshot'])->afterCommit();
             }
         });
     }

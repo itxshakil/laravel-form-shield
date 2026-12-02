@@ -6,6 +6,7 @@ namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Itxshakil\FormShield\Contracts\DeferredSignal;
@@ -262,6 +263,30 @@ final class RescoreTest extends TestCase
         self::assertSame('allow', $row->spam_action);
         self::assertFalse($row->is_spam);
         self::assertSame(['no_mx' => 2, 'would_challenge' => 0], $row->spam_signals);
+    }
+
+    #[Test]
+    public function the_rescore_is_queued_only_once_the_record_is_committed(): void
+    {
+        config()->set('queue.default', 'sync');
+        config()->set('form-shield.store.auto', true);
+
+        DB::transaction(function (): void {
+            FormShield::inspect($this->submit());
+            self::assertSame([], $this->mx->lookups);
+        });
+        self::assertSame(['example.com'], $this->mx->lookups);
+
+        try {
+            DB::transaction(function (): void {
+                FormShield::inspect($this->submit(['email' => 'john@example.org']));
+
+                throw new RuntimeException('rolled back');
+            });
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(['example.com'], $this->mx->lookups);
     }
 
     #[Test]
