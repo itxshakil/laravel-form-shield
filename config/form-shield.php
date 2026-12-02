@@ -354,9 +354,11 @@ return [
     | record, and never for a hard flag. Off by default: it sends the message
     | text to the model's provider, so say why in `reason`.
     |
-    | Before sending, emails and phone numbers are replaced, query strings
-    | are cut from links, and the sender's name (the `inputs.name` values) is
-    | removed. Only the message inputs are sent: no IP, user agent or header.
+    | Before sending, emails and phone numbers are replaced, links are cut to
+    | their host (a path becomes [path]), and the sender's name (the
+    | `inputs.name` values) is removed. This is best effort: it can miss other
+    | personal details. Only the message inputs are sent: no IP, user agent
+    | or header.
     |
     | An answer of `spam_above` or more adds the `classifier` finding. An
     | answer that says the message tries to steer a model adds `injection_like`.

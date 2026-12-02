@@ -52,9 +52,10 @@ final class Redactor
 
     /**
      * The text the AI classifier may send: the message inputs only, with
-     * emails and phone numbers replaced, query strings and fragments cut
-     * from links, and each word of the sender's name (the `inputs.name`
-     * values) replaced. Nothing else of the submission is included.
+     * emails and phone numbers replaced, links cut to their scheme and host
+     * (a path becomes `[path]`), and each word of the sender's name (the
+     * `inputs.name` values) replaced. Nothing else of the submission is
+     * included. It is best effort: patterns can't find every personal detail.
      */
     public static function classifierText(Submission $submission, Policy $policy): string
     {
@@ -74,7 +75,7 @@ final class Redactor
     /** @param list<string> $names */
     private static function personalData(string $text, array $names): string
     {
-        $text = (string) preg_replace_callback(self::URL, static fn (array $match): string => (string) preg_replace('~[?#].*$~su', '', $match[0]), $text);
+        $text = (string) preg_replace_callback(self::URL, self::link(...), $text);
         $text = (string) preg_replace(self::EMAIL, '[email]', $text);
         $text = (string) preg_replace_callback(
             self::PHONE,
@@ -90,6 +91,23 @@ final class Redactor
         }
 
         return $text;
+    }
+
+    /**
+     * A link cut to its scheme and host: the query and fragment are dropped,
+     * and a path, which can name the sender as well as a query can, becomes
+     * `[path]`. Punctuation that ends the sentence stays.
+     *
+     * @param  array<array-key, string>  $match
+     */
+    private static function link(array $match): string
+    {
+        $url = $match[0];
+        $trailing = preg_match('~[.,;:!?)\]}]+$~u', $url, $end) === 1 ? $end[0] : '';
+        $url = (string) preg_replace('~[?#].*$~su', '', substr($url, 0, strlen($url) - strlen($trailing)));
+        $slash = strpos($url, '/', str_contains($url, '://') ? strpos($url, '://') + 3 : 0);
+
+        return ($slash === false || $slash === strlen($url) - 1 ? $url : substr($url, 0, $slash).'/[path]').$trailing;
     }
 
     /** @param list<string> $redact */

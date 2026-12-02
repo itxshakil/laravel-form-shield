@@ -167,7 +167,7 @@ final class ClassifierTest extends TestCase
                 'response_format' => ['type' => 'json_object'],
                 'messages' => [
                     ['role' => 'system', 'content' => Prompt::INSTRUCTIONS],
-                    ['role' => 'user', 'content' => "Hi, [name] [name] here. Mail [email] or call [phone].\nSee https://example.com/offer for the 2026 plan at \$1500."],
+                    ['role' => 'user', 'content' => "Hi, [name] [name] here. Mail [email] or call [phone].\nSee https://example.com/[path] for the 2026 plan at \$1500."],
                 ],
             ], $request->data());
             self::assertSame(self::URL, $request->url());
@@ -177,6 +177,22 @@ final class ClassifierTest extends TestCase
                 self::assertStringNotContainsString($private, $body);
                 self::assertStringNotContainsString($private, (string) json_encode($request->headers()));
             }
+
+            return true;
+        });
+    }
+
+    #[Test]
+    public function a_link_keeps_only_its_host(): void
+    {
+        config()->set('form-shield.threshold', 2);
+        $this->fakeReply(0.1);
+
+        // A path can name the sender as well as a query string can.
+        $this->inspect(['message' => 'My profiles: https://social.example/u/jane-doe-1984, www.example.org/~jdoe/cv.pdf and https://example.net/ or https://example.com.']);
+
+        Http::assertSent(static function (Request $request): bool {
+            self::assertSame('My profiles: https://social.example/[path], www.example.org/[path] and https://example.net/ or https://example.com.', $request->data()['messages'][1]['content']);
 
             return true;
         });

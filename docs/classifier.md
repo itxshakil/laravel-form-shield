@@ -130,11 +130,13 @@ Before sending, the message text itself is cleaned:
 
 - email addresses become `[email]`;
 - phone numbers (7 digits or more, with spaces, dashes, dots, slashes or brackets between them) become `[phone]`;
-- links lose their query string and fragment, so `https://example.com/offer?ref=jane#top` becomes `https://example.com/offer`;
+- links keep only their scheme and host: the query string and fragment are cut, and a path becomes `[path]`, so `https://example.com/u/jane?ref=jane#top` becomes `https://example.com/[path]`;
 - each word of the sender's name, read from the `inputs.name` inputs, becomes `[name]`, wherever it appears in the message.
 
-Redaction is pattern-based, and it cannot find everything.
+Redaction is best effort.
+It is pattern-based, and it cannot find everything.
 A street address, an account number or a name the sender did not type in the name field is sent as written.
+Tell your visitors in your privacy notice that their message may be sent to the provider.
 
 ## Cost cap
 

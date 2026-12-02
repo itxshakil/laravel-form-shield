@@ -124,7 +124,7 @@ These send data off the server once you turn them on:
 |---|---|---|
 | `no_mx` inline | A DNS query for the email's domain, before the response | `signals.no_mx.options.inline` |
 | Turnstile, hCaptcha or Friendly Captcha | The visitor's IP and challenge solution to the provider; the visitor loads the provider's script | `challenge.driver` |
-| AI classifier | The redacted text of a grey-zone message to the model provider, in a queued job; see [AI classifier](classifier.md) | `classifier.enabled` |
+| AI classifier | The redacted text of a grey-zone message to the model provider, in a queued job. Redaction is best effort: it replaces emails, phone numbers, link paths and the sender's name, but can miss other personal details. See [AI classifier](classifier.md) | `classifier.enabled` |
 
 Give each one you turn on a reason in config, next to its switch: `signals.no_mx.options.reason`, `challenge.<driver>.reason`, or `classifier.reason`.
 `form-shield:doctor` warns about any that is on without one.
