@@ -114,6 +114,26 @@ final class TokenV2Test extends TestCase
     }
 
     #[Test]
+    public function only_the_canonical_mac_encoding_verifies(): void
+    {
+        // A MAC with a URL-safe character, so the standard alphabet differs from it.
+        do {
+            $token = $this->token->mint('contact');
+            $signature = strrpos($token, '.') + 1;
+            $mac = substr($token, $signature);
+        } while (strpbrk($mac, '-_') === false);
+        $prefix = substr($token, 0, $signature);
+        // A 32-byte MAC is 43 characters; the last carries 2 unused low bits.
+        $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+        $lowBits = $alphabet[strpos($alphabet, $mac[42]) ^ 1];
+
+        self::assertTrue($this->token->verify($token, 'contact')->valid);
+        self::assertSame(TokenFailure::BadSignature, $this->token->verify($prefix.$mac.'=', 'contact')->failure);
+        self::assertSame(TokenFailure::BadSignature, $this->token->verify($prefix.substr($mac, 0, 42).$lowBits, 'contact')->failure);
+        self::assertSame(TokenFailure::BadSignature, $this->token->verify($prefix.strtr($mac, '-_', '+/'), 'contact')->failure);
+    }
+
+    #[Test]
     public function a_forged_issue_time_fails(): void
     {
         $parts = explode('.', $this->token->mint('contact'));

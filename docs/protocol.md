@@ -120,8 +120,8 @@ The steps run in this order, and the first failure is the result:
 7. Rebuild `body` from the first four segments exactly as received, joined with `.`.
    Do not re-encode them.
    Append `.` and the session id when one is given, as in minting.
-8. Compute the MAC with each `form-shield-token` key in turn, and compare it with the decoded segment 5 in constant time.
-   A decoded MAC of any length other than 32 bytes simply never matches.
+8. Compute the MAC with each `form-shield-token` key in turn, encode it as canonical unpadded base64url, and compare that with segment 5 as received, byte for byte, in constant time.
+   Segment 5 must therefore be exactly 43 characters of the base64url alphabet whose last character has its two unused low bits zero, with no padding.
 9. If no key matches, the token fails as `wrong_session` when a session id was given, and as `bad_signature` when none was.
    A tampered token checked against a session therefore reports `wrong_session`.
    A token bound to a session but checked without one reports `bad_signature`.
@@ -133,10 +133,10 @@ The steps run in this order, and the first failure is the result:
 12. The token is valid.
     The result carries the issue time, the nonce identifier, which is base64url of the decoded nonce bytes, and the decoded profile.
 
-Because step 7 uses the segments as received while step 8 compares decoded bytes, segment 5 is malleable.
-Appending `=` to it, writing it in the standard alphabet, or changing the unused low bits of its last character still verifies.
-A port must accept these the same way, or it will reject tokens that PHP accepts.
-Mint must still emit canonical unpadded base64url.
+Steps 7 and 8 compare the token as received, so a valid token has exactly one spelling.
+Appending `=` to segment 5, writing it in the standard alphabet, or changing the unused low bits of its last character fails as `bad_signature` (or `wrong_session` when a session id was given).
+Segments 2 to 4 need no such rule: they are part of the signed body as received, so any other spelling of them already fails the MAC.
+[Legacy tokens](#legacy-1x-tokens) keep their own lenient decoding.
 
 A token minted for `default` and accepted by another policy is unbound: its form did not name the policy it posts to.
 The inspector records a weight-0 `unbound_token` finding for it, which never changes the score, and `form-shield:report` counts these per policy.

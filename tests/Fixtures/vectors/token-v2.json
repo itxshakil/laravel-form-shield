@@ -163,10 +163,10 @@
             "session_id": null,
             "expected": [
                 {
-                    "valid": true,
-                    "failure": null,
-                    "issued_at": 1791028800,
-                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "valid": false,
+                    "failure": "bad_signature",
+                    "issued_at": null,
+                    "nonce": null,
                     "legacy": false
                 }
             ]
@@ -183,10 +183,10 @@
             "session_id": null,
             "expected": [
                 {
-                    "valid": true,
-                    "failure": null,
-                    "issued_at": 1791028800,
-                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "valid": false,
+                    "failure": "bad_signature",
+                    "issued_at": null,
+                    "nonce": null,
                     "legacy": false
                 }
             ]
@@ -203,10 +203,10 @@
             "session_id": null,
             "expected": [
                 {
-                    "valid": true,
-                    "failure": null,
-                    "issued_at": 1791028800,
-                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "valid": false,
+                    "failure": "bad_signature",
+                    "issued_at": null,
+                    "nonce": null,
                     "legacy": false
                 }
             ]

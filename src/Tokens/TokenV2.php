@@ -95,8 +95,11 @@ final class TokenV2
         $body = implode('.', array_slice($parts, 0, 4));
         $signed = false;
 
+        // Segment 5 must be the canonical encoding of the MAC: unpadded
+        // base64url with zero unused bits. Any other spelling of the same bytes
+        // is refused, so a token has exactly one valid form.
         foreach ($this->keys() as $key) {
-            if (hash_equals($this->mac($body, $sessionId, $key), $mac)) {
+            if (hash_equals($this->encode($this->mac($body, $sessionId, $key)), $parts[4])) {
                 $signed = true;
 
                 break;
