@@ -139,6 +139,8 @@ A provider with no keys falls back to `pow` at runtime, with one logged warning,
 Provider calls time out after 3 seconds, and a failed call counts as a wrong answer, so the submission stays parked.
 An id with nothing parked under it is answered with a `410` before any provider is asked.
 When Turnstile or hCaptcha report the hostname the widget was solved on, it must be the host the solution was posted to.
+The Turnstile widget is rendered with the parked id as its `cData`, and siteverify must return that same `cdata`, so a token solved for one challenge can't be spent on another.
+A page that renders the Turnstile widget itself passes `payload.cdata` as the widget's `cData`.
 The Friendly Captcha script is pinned to one version with its integrity hash.
 
 A provider's widget is rendered on the challenge page, which only a browser form gets.

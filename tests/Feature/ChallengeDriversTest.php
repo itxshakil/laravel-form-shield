@@ -78,7 +78,7 @@ final class ChallengeDriversTest extends TestCase
     #[Test]
     public function turnstile_verifies_with_the_secret(): void
     {
-        Http::fake(['challenges.cloudflare.com/*' => Http::response(['success' => true])]);
+        Http::fake(['challenges.cloudflare.com/*' => Http::response(['success' => true, 'cdata' => 'parked-1'])]);
 
         self::assertTrue($this->app->make(Turnstile::class)->verify('parked-1', 'token-1'));
 
@@ -161,7 +161,7 @@ final class ChallengeDriversTest extends TestCase
         $challenge = $this->app->make($class)->issue('parked-1');
 
         self::assertSame($name, $challenge->driver);
-        self::assertSame(['sitekey' => $siteKey], $challenge->payload);
+        self::assertSame($name === 'turnstile' ? ['sitekey' => $siteKey, 'cdata' => 'parked-1'] : ['sitekey' => $siteKey], $challenge->payload);
         self::assertGreaterThan(Carbon::now()->getTimestamp(), $challenge->expiresAt);
     }
 
@@ -249,8 +249,10 @@ final class ChallengeDriversTest extends TestCase
         $json = $this->postJson('/contact', $this->challenged());
         $json->assertStatus(409)->assertJsonPath('form_shield.challenge.driver', 'turnstile')->assertJsonPath('form_shield.challenge.payload.sitekey', 'ts-site');
         $url = $json->json('form_shield.challenge.url');
+        $cdata = $json->json('form_shield.challenge.payload.cdata');
+        self::assertSame($json->json('form_shield.challenge.parkedId'), $cdata);
 
-        Http::fake(['challenges.cloudflare.com/*' => Http::sequence()->push(['success' => false])->push(['success' => true])]);
+        Http::fake(['challenges.cloudflare.com/*' => Http::sequence()->push(['success' => false])->push(['success' => true, 'cdata' => $cdata])]);
 
         $this->postJson($url, ['solution' => 'bad'])->assertStatus(422);
         $this->postJson($url, ['solution' => 'good'])->assertOk()->assertJsonPath('action', 'allow');
@@ -282,9 +284,20 @@ final class ChallengeDriversTest extends TestCase
     #[DataProvider('providers')]
     public function a_token_solved_on_this_host_is_accepted(string $name, string $class, string $endpoint, string $siteKey): void
     {
-        Http::fake(['*' => Http::response(['success' => true, 'hostname' => 'LOCALHOST'])]);
+        Http::fake(['*' => Http::response(['success' => true, 'hostname' => 'LOCALHOST', 'cdata' => 'parked-1'])]);
 
         self::assertTrue($this->app->make($class)->verify('parked-1', 'token-1'));
+    }
+
+    #[Test]
+    public function a_turnstile_token_solved_for_another_challenge_is_refused(): void
+    {
+        Http::fake(['*' => Http::sequence()
+            ->push(['success' => true, 'hostname' => 'localhost', 'cdata' => 'parked-2'])
+            ->push(['success' => true, 'hostname' => 'localhost'])]);
+
+        self::assertFalse($this->app->make(Turnstile::class)->verify('parked-1', 'token-1'));
+        self::assertFalse($this->app->make(Turnstile::class)->verify('parked-1', 'token-2'));
     }
 
     #[Test]
@@ -312,6 +325,7 @@ final class ChallengeDriversTest extends TestCase
             ->assertOk()
             ->assertSee('https://challenges.cloudflare.com/turnstile/v0/api.js', false)
             ->assertSee('data-sitekey="ts-site"', false)
+            ->assertSee('data-cdata="', false)
             ->assertSee('name="solution"', false);
     }
 

@@ -47,7 +47,23 @@ abstract class SiteverifyDriver implements ChallengeDriver
 
     public function issue(string $parkedId): Challenge
     {
-        return new Challenge($this->name(), $parkedId, ['sitekey' => $this->siteKey()], Carbon::now()->getTimestamp() + max(1, Value::int($this->config->get('form-shield.challenge.expires_seconds'), 600)));
+        return new Challenge($this->name(), $parkedId, $this->payload($parkedId), Carbon::now()->getTimestamp() + max(1, Value::int($this->config->get('form-shield.challenge.expires_seconds'), 600)));
+    }
+
+    /**
+     * What the widget is rendered with. Public: it is sent to the client.
+     *
+     * @return array<string, mixed>
+     */
+    protected function payload(string $parkedId): array
+    {
+        return ['sitekey' => $this->siteKey()];
+    }
+
+    /** A provider-specific check of a successful siteverify response, for this parked submission. */
+    protected function accepts(Response $response, string $parkedId): bool
+    {
+        return true;
     }
 
     public function verify(string $parkedId, string $solution): bool
@@ -70,7 +86,11 @@ abstract class SiteverifyDriver implements ChallengeDriver
 
         $hostname = $response->json('hostname');
 
-        return ! is_string($hostname) || $hostname === '' || strcasecmp($hostname, request()->getHost()) === 0;
+        if (is_string($hostname) && $hostname !== '' && strcasecmp($hostname, request()->getHost()) !== 0) {
+            return false;
+        }
+
+        return $this->accepts($response, $parkedId);
     }
 
     public function siteKey(): string

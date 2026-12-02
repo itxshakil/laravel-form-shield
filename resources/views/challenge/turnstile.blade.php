@@ -8,7 +8,7 @@
     <h1>{{ __('form-shield::messages.challenge_title') }}</h1>
     <form method="POST" action="{{ $url }}" data-form-shield-provider="turnstile">
         <p role="status" aria-live="polite">{{ __('form-shield::messages.challenge_widget') }}</p>
-        <div class="cf-turnstile" data-sitekey="{{ $challenge->payload['sitekey'] }}" data-callback="formShieldSolved"></div>
+        <div class="cf-turnstile" data-sitekey="{{ $challenge->payload['sitekey'] }}" data-cdata="{{ $challenge->payload['cdata'] }}" data-callback="formShieldSolved"></div>
         <input type="hidden" name="solution" value="">
         <noscript><p>{{ __('form-shield::messages.challenge_noscript') }}</p></noscript>
         <p><a href="{{ $back }}">{{ __('form-shield::messages.challenge_back') }}</a></p>
