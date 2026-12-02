@@ -342,6 +342,7 @@ class ContactTest extends TestCase
 - [Accessibility and privacy](docs/accessibility-and-privacy.md)
 - [Privacy](docs/privacy.md): what is stored, retention, and export and erase per email
 - [OWASP mapping](docs/owasp.md): automated threats per form type, and ASVS 5.0 anti-automation
+- [Protocol reference](docs/protocol.md): the token, challenge, fingerprint and form description formats, with test vectors for ports
 - [FAQ](docs/faq.md)
 - [Upgrading from 1.x](UPGRADING.md)
 

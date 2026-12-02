@@ -1,0 +1,703 @@
+{
+    "description": "Token v2 vectors. See docs/protocol.md, section \"Token v2\".",
+    "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+    "derived_keys": [
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "purpose": "form-shield-token",
+            "key_hex": "bb25cba9d9b671816a2f33a05afbf144e402b8d01fd56d699e2b34bfcd9e6d47"
+        },
+        {
+            "app_key": "base64:bm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm4=",
+            "purpose": "form-shield-token",
+            "key_hex": "489c1a7ed5cdc9bba28da89833c793310b5e16879be33a7271dbc58515943384"
+        },
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "purpose": "form-shield-challenge",
+            "key_hex": "4b342b08fbb5e71c8d80375f8ac3e7fc91e69a5b50e57d1e2a85a706cca5eca6"
+        },
+        {
+            "app_key": "not-base64-prefixed",
+            "purpose": "form-shield-token",
+            "key_hex": "2b41547b32974f85cbeeb8f5657ba60826b28fad795800eec45b29994ad8586e"
+        }
+    ],
+    "mint": [
+        {
+            "name": "unbound",
+            "input": {
+                "profile": "contact",
+                "session_id": null,
+                "issued_at": 1791028800,
+                "nonce_hex": "101112131415161718191a1b1c1d1e1f"
+            },
+            "expected": {
+                "body": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw",
+                "mac_input": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw",
+                "mac_hex": "2ccd852733810c50fbea93cd317a01773beffc8d6bb4ba6c38d34ce9fe8d7b2b",
+                "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+                "marker": "f0d3f8583a0011b0faa22e82d9074c1d0643c33e9477d56a49709eb92d314576"
+            }
+        },
+        {
+            "name": "bound to a session",
+            "input": {
+                "profile": "contact",
+                "session_id": "Zk3l9TqS0aBcDeFgHiJkLmNoPqRsTuVwXyZ01234",
+                "issued_at": 1791028800,
+                "nonce_hex": "f0e1d2c3b4a5968778695a4b3c2d1e0f"
+            },
+            "expected": {
+                "body": "v2.MTc5MTAyODgwMA.Y29udGFjdA.8OHSw7Sllod4aVpLPC0eDw",
+                "mac_input": "v2.MTc5MTAyODgwMA.Y29udGFjdA.8OHSw7Sllod4aVpLPC0eDw.Zk3l9TqS0aBcDeFgHiJkLmNoPqRsTuVwXyZ01234",
+                "mac_hex": "d096bfda1e854eb8ec0154a07a1ec1118cd4d0331fe1f2eeb659e001735f6aed",
+                "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.8OHSw7Sllod4aVpLPC0eDw.0Ja_2h6FTrjsAVSgeh7BEYzU0DMf4fLutlngAXNfau0",
+                "marker": "91aa22dbcd5c4f925d36fb7400bcfc62a65b247c2daa91b8b0c3fefa435d9797"
+            }
+        },
+        {
+            "name": "non-ASCII profile name",
+            "input": {
+                "profile": "kontakt-ü",
+                "session_id": null,
+                "issued_at": 1700000000,
+                "nonce_hex": "ffffffffffffffffffffffffffffffff"
+            },
+            "expected": {
+                "body": "v2.MTcwMDAwMDAwMA.a29udGFrdC3DvA._____________________w",
+                "mac_input": "v2.MTcwMDAwMDAwMA.a29udGFrdC3DvA._____________________w",
+                "mac_hex": "a6862ffb3476cac9414a32017fd73ee9051f2e89f7b40568e16dfac38b3db1a8",
+                "token": "v2.MTcwMDAwMDAwMA.a29udGFrdC3DvA._____________________w.poYv-zR2yslBSjIBf9c-6QUfLon3tAVo4W36w4s9sag",
+                "marker": "3e996f679b897f307fa465d970e61dcbc145e5590d7675571495710ad34d3f8d"
+            }
+        },
+        {
+            "name": "default profile, issued at zero",
+            "input": {
+                "profile": "default",
+                "session_id": null,
+                "issued_at": 0,
+                "nonce_hex": "00000000000000000000000000000000"
+            },
+            "expected": {
+                "body": "v2.MA.ZGVmYXVsdA.AAAAAAAAAAAAAAAAAAAAAA",
+                "mac_input": "v2.MA.ZGVmYXVsdA.AAAAAAAAAAAAAAAAAAAAAA",
+                "mac_hex": "a563e97c330662a7c478f485794d92daf2e5b63f6037cc4d48422617d0ada75f",
+                "token": "v2.MA.ZGVmYXVsdA.AAAAAAAAAAAAAAAAAAAAAA.pWPpfDMGYqfEePSFeU2S2vLltj9gN8xNSEImF9Ctp18",
+                "marker": "a6656edc7453700e95103272bcbbd56c830710af5124e8a24e0984e0452f2963"
+            }
+        }
+    ],
+    "verify": [
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "valid",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028800,
+                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "tampered MAC",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.AM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "bad_signature",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "tampered issue time",
+            "token": "v2.MTc5MTAyODgwMQ.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "bad_signature",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "MAC with = padding",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys=",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028800,
+                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "MAC with a non-canonical last character",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neyt",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028800,
+                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "MAC in the standard base64 alphabet",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv/I1rtLpsONNM6f6Neys",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028800,
+                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "MAC of the wrong length",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6N",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "bad_signature",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "wrong profile",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "signup",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "wrong_profile",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "issue time with leading zeros",
+            "token": "v2.MDAwMTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.1MLNidpb1BMc11pTG2Zw71-64oK9_WpH5Sm7UPZA_KU",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028800,
+                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "negative issue time",
+            "token": "v2.LTU.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.7PUtmR6jpbwhGxjUVaBqTym9gdFaET5WXUAW0BA6P_M",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "malformed",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "nonce of 15 bytes",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0e.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "malformed",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "four segments",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "malformed",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "segment not base64",
+            "token": "v2.MTc5MTAyODgwMA.c*ntact.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "malformed",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "v3 prefix, no legacy window",
+            "token": "v3.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "malformed",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "empty",
+            "token": "",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "missing",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "bound token, right session",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.8OHSw7Sllod4aVpLPC0eDw.0Ja_2h6FTrjsAVSgeh7BEYzU0DMf4fLutlngAXNfau0",
+            "profile": "contact",
+            "session_id": "Zk3l9TqS0aBcDeFgHiJkLmNoPqRsTuVwXyZ01234",
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028800,
+                    "nonce": "8OHSw7Sllod4aVpLPC0eDw",
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "bound token, wrong session",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.8OHSw7Sllod4aVpLPC0eDw.0Ja_2h6FTrjsAVSgeh7BEYzU0DMf4fLutlngAXNfau0",
+            "profile": "contact",
+            "session_id": "another-session",
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "wrong_session",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "bound token, no session",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.8OHSw7Sllod4aVpLPC0eDw.0Ja_2h6FTrjsAVSgeh7BEYzU0DMf4fLutlngAXNfau0",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "bad_signature",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "unbound token checked against a session",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "contact",
+            "session_id": "another-session",
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "wrong_session",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "tampered bound token",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.8OHSw7Sllod4aVpLPC0eDw.AJa_2h6FTrjsAVSgeh7BEYzU0DMf4fLutlngAXNfau0",
+            "profile": "contact",
+            "session_id": "Zk3l9TqS0aBcDeFgHiJkLmNoPqRsTuVwXyZ01234",
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "wrong_session",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:bm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm4=",
+            "previous_keys": [
+                "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s="
+            ],
+            "name": "signed with a previous key",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028800,
+                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:bm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm4=",
+            "previous_keys": [],
+            "name": "signed with a key rotated away",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "bad_signature",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": true,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "single use, replayed",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028800,
+                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "legacy": false
+                },
+                {
+                    "valid": false,
+                    "failure": "spent",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": true,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "single use, wrong profile does not spend",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys",
+            "profile": "signup",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "wrong_profile",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                },
+                {
+                    "valid": false,
+                    "failure": "wrong_profile",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028800,
+            "single_use": true,
+            "legacy_until": 1791032400,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "legacy 1.x token inside the window, never spent",
+            "token": "eyJpdiI6IjNlWVVaU3BZcTJyQ3QzNVptNFNXK2c9PSIsInZhbHVlIjoiMGovYTUwSTYveDJqT3dUbm9GY2ZWZz09IiwibWFjIjoiMWVmZDJhZjNkOGRlZjZmYTU5YzA2MzY4MThlNmM3NjdhNzY0NWI3OTlmZGRiMTFkNzQ4NjEzZDdkMzNjMjhhZSIsInRhZyI6IiJ9",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028740,
+                    "nonce": null,
+                    "legacy": true
+                },
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028740,
+                    "nonce": null,
+                    "legacy": true
+                }
+            ]
+        },
+        {
+            "now": 1791028800,
+            "single_use": false,
+            "legacy_until": 1791028800,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "legacy 1.x token after the window",
+            "token": "eyJpdiI6IjNlWVVaU3BZcTJyQ3QzNVptNFNXK2c9PSIsInZhbHVlIjoiMGovYTUwSTYveDJqT3dUbm9GY2ZWZz09IiwibWFjIjoiMWVmZDJhZjNkOGRlZjZmYTU5YzA2MzY4MThlNmM3NjdhNzY0NWI3OTlmZGRiMTFkNzQ4NjEzZDdkMzNjMjhhZSIsInRhZyI6IiJ9",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "malformed",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        }
+    ],
+    "timing": {
+        "min_seconds": 3,
+        "max_age_seconds": 43200,
+        "cases": [
+            {
+                "name": "thirty seconds old",
+                "now": 1791028830,
+                "expected": {
+                    "expired": false,
+                    "too_fast": false
+                },
+                "token": "v2.MTc5MTAyODgwMA.ZGVmYXVsdA.EBESExQVFhcYGRobHB0eHw.kPKighoRLTRM7D5C4sbbiOs3w2z2cUwieDK8pHcrbYA",
+                "profile": "default"
+            },
+            {
+                "name": "two seconds old: too fast",
+                "now": 1791028802,
+                "expected": {
+                    "expired": false,
+                    "too_fast": true
+                },
+                "token": "v2.MTc5MTAyODgwMA.ZGVmYXVsdA.EBESExQVFhcYGRobHB0eHw.kPKighoRLTRM7D5C4sbbiOs3w2z2cUwieDK8pHcrbYA",
+                "profile": "default"
+            },
+            {
+                "name": "exactly min_seconds old",
+                "now": 1791028803,
+                "expected": {
+                    "expired": false,
+                    "too_fast": false
+                },
+                "token": "v2.MTc5MTAyODgwMA.ZGVmYXVsdA.EBESExQVFhcYGRobHB0eHw.kPKighoRLTRM7D5C4sbbiOs3w2z2cUwieDK8pHcrbYA",
+                "profile": "default"
+            },
+            {
+                "name": "exactly max_age_seconds old",
+                "now": 1791072000,
+                "expected": {
+                    "expired": false,
+                    "too_fast": false
+                },
+                "token": "v2.MTc5MTAyODgwMA.ZGVmYXVsdA.EBESExQVFhcYGRobHB0eHw.kPKighoRLTRM7D5C4sbbiOs3w2z2cUwieDK8pHcrbYA",
+                "profile": "default"
+            },
+            {
+                "name": "one second past max_age_seconds",
+                "now": 1791072001,
+                "expected": {
+                    "expired": true,
+                    "too_fast": false
+                },
+                "token": "v2.MTc5MTAyODgwMA.ZGVmYXVsdA.EBESExQVFhcYGRobHB0eHw.kPKighoRLTRM7D5C4sbbiOs3w2z2cUwieDK8pHcrbYA",
+                "profile": "default"
+            },
+            {
+                "name": "issued in the future",
+                "now": 1791028700,
+                "expected": {
+                    "expired": false,
+                    "too_fast": true
+                },
+                "token": "v2.MTc5MTAyODgwMA.ZGVmYXVsdA.EBESExQVFhcYGRobHB0eHw.kPKighoRLTRM7D5C4sbbiOs3w2z2cUwieDK8pHcrbYA",
+                "profile": "default"
+            }
+        ]
+    }
+}

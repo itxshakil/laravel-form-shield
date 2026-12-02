@@ -1,0 +1,498 @@
+{
+    "description": "Campaign fingerprint (SimHash) vectors. See docs/protocol.md, section \"Campaign fingerprint\".",
+    "hash_key": "test-hash-key",
+    "mask_hex": "5ad97e71c7f0c356",
+    "xxh64": [
+        {
+            "input": "",
+            "hex": "ef46db3751d8e999"
+        },
+        {
+            "input": "a",
+            "hex": "d24ec4f1a98c6e5b"
+        },
+        {
+            "input": "abc",
+            "hex": "44bc2cf5ad770999"
+        },
+        {
+            "input": "the quick brown",
+            "hex": "f7ddf37e33344503"
+        },
+        {
+            "input": "xemail xlink xnum",
+            "hex": "e7f8e8ccb37924ea"
+        }
+    ],
+    "fingerprints": [
+        {
+            "name": "plain sentence",
+            "text": "The quick brown fox jumps over the lazy dog near the river bank today.",
+            "words": [
+                "the",
+                "quick",
+                "brown",
+                "fox",
+                "jumps",
+                "over",
+                "the",
+                "lazy",
+                "dog",
+                "near",
+                "the",
+                "river",
+                "bank",
+                "today"
+            ],
+            "shingles": [
+                "the quick brown",
+                "quick brown fox",
+                "brown fox jumps",
+                "fox jumps over",
+                "jumps over the",
+                "over the lazy",
+                "the lazy dog",
+                "lazy dog near",
+                "dog near the",
+                "near the river",
+                "the river bank",
+                "river bank today"
+            ],
+            "fingerprint": "38889d7c2690083f",
+            "stored": "6251e30de160cb69"
+        },
+        {
+            "name": "one word changed",
+            "text": "The quick brown fox leaps over the lazy dog near the river bank today.",
+            "words": [
+                "the",
+                "quick",
+                "brown",
+                "fox",
+                "leaps",
+                "over",
+                "the",
+                "lazy",
+                "dog",
+                "near",
+                "the",
+                "river",
+                "bank",
+                "today"
+            ],
+            "shingles": [
+                "the quick brown",
+                "quick brown fox",
+                "brown fox leaps",
+                "fox leaps over",
+                "leaps over the",
+                "over the lazy",
+                "the lazy dog",
+                "lazy dog near",
+                "dog near the",
+                "near the river",
+                "the river bank",
+                "river bank today"
+            ],
+            "fingerprint": "2c819d762080083f",
+            "stored": "7658e307e770cb69"
+        },
+        {
+            "name": "case folding",
+            "text": "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG NEAR THE RIVER BANK TODAY.",
+            "words": [
+                "the",
+                "quick",
+                "brown",
+                "fox",
+                "jumps",
+                "over",
+                "the",
+                "lazy",
+                "dog",
+                "near",
+                "the",
+                "river",
+                "bank",
+                "today"
+            ],
+            "shingles": [
+                "the quick brown",
+                "quick brown fox",
+                "brown fox jumps",
+                "fox jumps over",
+                "jumps over the",
+                "over the lazy",
+                "the lazy dog",
+                "lazy dog near",
+                "dog near the",
+                "near the river",
+                "the river bank",
+                "river bank today"
+            ],
+            "fingerprint": "38889d7c2690083f",
+            "stored": "6251e30de160cb69"
+        },
+        {
+            "name": "punctuation and whitespace runs",
+            "text": "The quick,  brown\tfox -- jumps!!! over\n\nthe lazy_dog... near (the) river bank: today?",
+            "words": [
+                "the",
+                "quick",
+                "brown",
+                "fox",
+                "jumps",
+                "over",
+                "the",
+                "lazy",
+                "dog",
+                "near",
+                "the",
+                "river",
+                "bank",
+                "today"
+            ],
+            "shingles": [
+                "the quick brown",
+                "quick brown fox",
+                "brown fox jumps",
+                "fox jumps over",
+                "jumps over the",
+                "over the lazy",
+                "the lazy dog",
+                "lazy dog near",
+                "dog near the",
+                "near the river",
+                "the river bank",
+                "river bank today"
+            ],
+            "fingerprint": "38889d7c2690083f",
+            "stored": "6251e30de160cb69"
+        },
+        {
+            "name": "email, link, domain and numbers become placeholders",
+            "text": "Write to jane.doe@example.com or visit https://example.com/offer?id=7 and www.deals.example, or shop.example.net/sale, call 555-0100 by 12/31 for 50% off 3.5 units.",
+            "words": [
+                "write",
+                "to",
+                "xemail",
+                "or",
+                "visit",
+                "xlink",
+                "and",
+                "xlink",
+                "or",
+                "xlink",
+                "call",
+                "xnum",
+                "by",
+                "xnum",
+                "for",
+                "xnum",
+                "off",
+                "xnum",
+                "units"
+            ],
+            "shingles": [
+                "write to xemail",
+                "to xemail or",
+                "xemail or visit",
+                "or visit xlink",
+                "visit xlink and",
+                "xlink and xlink",
+                "and xlink or",
+                "xlink or xlink",
+                "or xlink call",
+                "xlink call xnum",
+                "call xnum by",
+                "xnum by xnum",
+                "by xnum for",
+                "xnum for xnum",
+                "for xnum off",
+                "xnum off xnum",
+                "off xnum units"
+            ],
+            "fingerprint": "546bbe5c081720f6",
+            "stored": "0eb2c02dcfe7e3a0"
+        },
+        {
+            "name": "a bare dotted word is a link",
+            "text": "see file.txt or end.Of sentence",
+            "words": [
+                "see",
+                "xlink",
+                "or",
+                "xlink",
+                "sentence"
+            ],
+            "shingles": [
+                "see xlink or",
+                "xlink or xlink",
+                "or xlink sentence"
+            ],
+            "fingerprint": "03074d63fdee90df",
+            "stored": "59de33123a1e5389"
+        },
+        {
+            "name": "digits inside a word split it",
+            "text": "abc123def and x2 then 4ever",
+            "words": [
+                "abc",
+                "xnum",
+                "def",
+                "and",
+                "x",
+                "xnum",
+                "then",
+                "xnum",
+                "ever"
+            ],
+            "shingles": [
+                "abc xnum def",
+                "xnum def and",
+                "def and x",
+                "and x xnum",
+                "x xnum then",
+                "xnum then xnum",
+                "then xnum ever"
+            ],
+            "fingerprint": "3aa88e29f4d0dbcc",
+            "stored": "6071f0583320189a"
+        },
+        {
+            "name": "fewer than three words",
+            "text": "Hello there",
+            "words": [
+                "hello",
+                "there"
+            ],
+            "shingles": [],
+            "fingerprint": "0000000000000000",
+            "stored": "5ad97e71c7f0c356"
+        },
+        {
+            "name": "exactly three words",
+            "text": "one two three",
+            "words": [
+                "one",
+                "two",
+                "three"
+            ],
+            "shingles": [
+                "one two three"
+            ],
+            "fingerprint": "2a5335e7cb16ca63",
+            "stored": "708a4b960ce60935"
+        },
+        {
+            "name": "repeated shingles vote once",
+            "text": "buy cheap pills buy cheap pills buy cheap pills now",
+            "words": [
+                "buy",
+                "cheap",
+                "pills",
+                "buy",
+                "cheap",
+                "pills",
+                "buy",
+                "cheap",
+                "pills",
+                "now"
+            ],
+            "shingles": [
+                "buy cheap pills",
+                "cheap pills buy",
+                "pills buy cheap",
+                "cheap pills now"
+            ],
+            "fingerprint": "348216ba088c9112",
+            "stored": "6e5b68cbcf7c5244"
+        },
+        {
+            "name": "accented Latin, precomposed (NFC)",
+            "text": "Café crème brûlée à la carte, déjà vu naïve façade",
+            "words": [
+                "café",
+                "crème",
+                "brûlée",
+                "à",
+                "la",
+                "carte",
+                "déjà",
+                "vu",
+                "naïve",
+                "façade"
+            ],
+            "shingles": [
+                "café crème brûlée",
+                "crème brûlée à",
+                "brûlée à la",
+                "à la carte",
+                "la carte déjà",
+                "carte déjà vu",
+                "déjà vu naïve",
+                "vu naïve façade"
+            ],
+            "fingerprint": "001a9c467a503a44",
+            "stored": "5ac3e237bda0f912"
+        },
+        {
+            "name": "accented Latin, decomposed (NFD): combining marks split words",
+            "text": "Café crème brûlée à la carte, déjà vu naïve façade",
+            "words": [
+                "cafe",
+                "cre",
+                "me",
+                "bru",
+                "le",
+                "e",
+                "a",
+                "la",
+                "carte",
+                "de",
+                "ja",
+                "vu",
+                "nai",
+                "ve",
+                "fac",
+                "ade"
+            ],
+            "shingles": [
+                "cafe cre me",
+                "cre me bru",
+                "me bru le",
+                "bru le e",
+                "le e a",
+                "e a la",
+                "a la carte",
+                "la carte de",
+                "carte de ja",
+                "de ja vu",
+                "ja vu nai",
+                "vu nai ve",
+                "nai ve fac",
+                "ve fac ade"
+            ],
+            "fingerprint": "961b06389054c0c8",
+            "stored": "ccc2784957a4039e"
+        },
+        {
+            "name": "Greek: final sigma",
+            "text": "ΟΔΟΣ ΣΟΦΟΣ ΚΑΙ ΚΟΣΜΟΣ ΜΑΣ",
+            "words": [
+                "οδος",
+                "σοφος",
+                "και",
+                "κοσμος",
+                "μας"
+            ],
+            "shingles": [
+                "οδος σοφος και",
+                "σοφος και κοσμος",
+                "και κοσμος μας"
+            ],
+            "fingerprint": "50686de115984728",
+            "stored": "0ab11390d268847e"
+        },
+        {
+            "name": "Cyrillic and CJK",
+            "text": "Привет мир это тест 你好 世界 测试",
+            "words": [
+                "привет",
+                "мир",
+                "это",
+                "тест",
+                "你好",
+                "世界",
+                "测试"
+            ],
+            "shingles": [
+                "привет мир это",
+                "мир это тест",
+                "это тест 你好",
+                "тест 你好 世界",
+                "你好 世界 测试"
+            ],
+            "fingerprint": "321b75ac681088d6",
+            "stored": "68c20bddafe04b80"
+        },
+        {
+            "name": "non-breaking and em spaces separate words",
+            "text": "alpha beta gamma delta",
+            "words": [
+                "alpha",
+                "beta",
+                "gamma",
+                "delta"
+            ],
+            "shingles": [
+                "alpha beta gamma",
+                "beta gamma delta"
+            ],
+            "fingerprint": "42c810024911c380",
+            "stored": "18116e738ee100d6"
+        },
+        {
+            "name": "empty",
+            "text": "",
+            "words": [],
+            "shingles": [],
+            "fingerprint": "0000000000000000",
+            "stored": "5ad97e71c7f0c356"
+        },
+        {
+            "name": "invalid UTF-8 (Latin-1 bytes): each bad sequence is a separator",
+            "text_hex": "636166e9206175206c61697420657374207472e87320626f6e",
+            "words": [
+                "caf",
+                "au",
+                "lait",
+                "est",
+                "tr",
+                "s",
+                "bon"
+            ],
+            "shingles": [
+                "caf au lait",
+                "au lait est",
+                "lait est tr",
+                "est tr s",
+                "tr s bon"
+            ],
+            "fingerprint": "a644f0f882a8a17a",
+            "stored": "fc9d8e894558622c"
+        }
+    ],
+    "distances": [
+        {
+            "a": "0000000000000000",
+            "b": "0000000000000000",
+            "distance": 0
+        },
+        {
+            "a": "0000000000000000",
+            "b": "ffffffffffffffff",
+            "distance": 64
+        },
+        {
+            "a": "8000000000000001",
+            "b": "0000000000000000",
+            "distance": 2
+        },
+        {
+            "a": "38889d7c2690083f",
+            "b": "2c819d762080083f",
+            "distance": 9
+        },
+        {
+            "a": "6251e30de160cb69",
+            "b": "7658e307e770cb69",
+            "distance": 9
+        },
+        {
+            "a": "38889d7c2690083f",
+            "b": "321b75ac681088d6",
+            "distance": 24
+        }
+    ]
+}
