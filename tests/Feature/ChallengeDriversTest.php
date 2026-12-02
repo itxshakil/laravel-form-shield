@@ -304,6 +304,28 @@ final class ChallengeDriversTest extends TestCase
     }
 
     #[Test]
+    public function the_turnstile_test_secret_is_refused_in_production(): void
+    {
+        config()->set('form-shield.challenge.turnstile.secret', Turnstile::TEST_SECRET);
+        config()->set('app.env', 'production');
+        Http::fake(['*' => Http::response(['success' => true, 'hostname' => 'example.com'])]);
+
+        // It passes any token on any host: in production it would wave every bot through.
+        self::assertFalse($this->app->make(Turnstile::class)->verify('parked-1', 'XXXX.DUMMY.TOKEN.XXXX'));
+        Http::assertNothingSent();
+
+        config()->set('form-shield.challenge.driver', 'turnstile');
+        self::assertInstanceOf(ProofOfWork::class, $this->app->make(ChallengeManager::class)->forPolicy());
+        $code = Artisan::call('form-shield:doctor');
+        $output = Artisan::output();
+        self::assertSame(1, $code, $output);
+        self::assertStringContainsString('always-pass test secret', $output);
+
+        config()->set('app.env', 'staging');
+        self::assertTrue($this->app->make(Turnstile::class)->verify('parked-1', 'XXXX.DUMMY.TOKEN.XXXX'));
+    }
+
+    #[Test]
     public function a_turnstile_token_solved_for_another_challenge_is_refused(): void
     {
         Http::fake(['*' => Http::sequence()

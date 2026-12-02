@@ -13,7 +13,8 @@ use Itxshakil\FormShield\Support\Value;
 
 /**
  * Picks the challenge driver: `challenge.driver`, which a profile can
- * override. A driver selected without its keys is a configuration error
+ * override. A driver selected without its keys, or with the provider's
+ * always-pass test secret in production, is a configuration error
  * (`form-shield:doctor` fails on it); at runtime the visitor still gets a
  * challenge, from the proof-of-work driver, and the app logs one warning.
  */
@@ -68,9 +69,15 @@ final class ChallengeManager
 
         $driver = $this->container->make(self::DRIVERS[$name]);
 
-        return $driver instanceof SiteverifyDriver && ! $driver->configured()
-            ? sprintf('challenge.driver is [%s] but challenge.%s.site_key and challenge.%s.secret are not both set.', $name, $name, $name)
-            : null;
+        if (! $driver instanceof SiteverifyDriver) {
+            return null;
+        }
+
+        return match (true) {
+            ! $driver->configured() => sprintf('challenge.driver is [%s] but challenge.%s.site_key and challenge.%s.secret are not both set.', $name, $name, $name),
+            $driver->testSecretInProduction() => sprintf('challenge.%s.secret is the provider\'s always-pass test secret, which passes any solution, and app.env is production. Set your real secret.', $name),
+            default => null,
+        };
     }
 
     private function warnOnce(string $name, string $problem): void

@@ -72,9 +72,19 @@ abstract class SiteverifyDriver implements ChallengeDriver
         return true;
     }
 
+    /**
+     * Whether the always-pass test secret is set while app.env is
+     * production. It passes any token on any host, so there it is refused:
+     * verify() fails, and the manager falls back to proof of work.
+     */
+    public function testSecretInProduction(): bool
+    {
+        return $this->testSecret() && Value::string($this->config->get('app.env')) === 'production';
+    }
+
     public function verify(string $parkedId, string $solution): bool
     {
-        if ($solution === '') {
+        if ($solution === '' || $this->testSecretInProduction()) {
             return false;
         }
 
