@@ -87,7 +87,7 @@ final class TuneCommandTest extends TestCase
 
         self::assertCount(1, $json['proposals']);
         self::assertEquals(
-            ['policy' => 'default', 'key' => 'signals.no_js.weight', 'from' => 2, 'to' => 3, 'precision' => 1.0, 'reviewed' => 40, 'reason' => 'raise'],
+            ['policy' => 'default', 'key' => 'signals.no_js.weight', 'from' => 2, 'to' => 3, 'precision' => 1.0, 'reviewed' => 40, 'reason' => 'raise', 'blocked' => null],
             $json['proposals'][0],
         );
 
@@ -242,6 +242,98 @@ final class TuneCommandTest extends TestCase
     }
 
     #[Test]
+    public function write_refuses_to_add_a_weight_to_a_1x_signals_list(): void
+    {
+        config()->set('form-shield.profiles.contact', ['signals' => ['no_js', 'gibberish']]);
+        $this->withOverrides();
+        $this->fire('no_js', 2, 40, 0, 'contact');
+
+        $json = $this->tune(['--write' => true]);
+
+        self::assertSame('profiles.contact.signals.no_js.weight', $json['proposals'][0]['key']);
+        self::assertStringContainsString('1.x', (string) $json['proposals'][0]['blocked']);
+        self::assertSame(1, $json['exit']);
+        self::assertStringContainsString('profiles.contact.signals', $json['error']);
+        self::assertSame(self::OVERRIDES, $this->overrides());
+    }
+
+    #[Test]
+    public function the_default_policy_is_written_under_profiles_default_when_it_exists(): void
+    {
+        // A 1.x upgrade keeps its default profile: a top-level value would be ignored.
+        config()->set('form-shield.profiles.default', ['threshold' => 5, 'report_only' => ['challenge']]);
+        $this->withOverrides();
+        $this->fire('no_js', 2, 40);
+
+        for ($i = 0; $i < 31; $i++) {
+            Inquiry::createWithVerdict([], Verdict::flagged('score', [Finding::WOULD_CHALLENGE => 0], 5))->markAsSpam('admin');
+        }
+
+        $json = $this->tune(['--write' => true]);
+        $keys = array_column($json['proposals'], 'key');
+
+        self::assertSame(['profiles.default.signals.no_js.weight', 'profiles.default.report_only'], $keys);
+        self::assertSame(0, $json['exit'], (string) $json['error']);
+
+        $loaded = require $this->root.'/form-shield.v1-overrides.php';
+        self::assertSame(3, $loaded['profiles']['default']['signals']['no_js']['weight']);
+        self::assertSame([], $loaded['profiles']['default']['report_only']);
+        self::assertArrayNotHasKey('signals', $loaded);
+    }
+
+    #[Test]
+    public function write_refuses_a_policy_that_would_lose_what_it_inherits_from_profiles_default(): void
+    {
+        config()->set('form-shield.profiles.default', ['threshold' => 6]);
+        $this->withOverrides();
+        $this->fire('no_js', 2, 40, 0, 'contact');
+
+        $json = $this->tune(['--write' => true]);
+
+        self::assertStringContainsString('profiles.default', (string) $json['proposals'][0]['blocked']);
+        self::assertSame(1, $json['exit']);
+        self::assertSame(self::OVERRIDES, $this->overrides());
+    }
+
+    #[Test]
+    public function write_refuses_a_change_the_resolved_policy_would_ignore(): void
+    {
+        // The overrides file holds a profiles.default the loaded config doesn't
+        // show: a top-level weight would be outranked once the file loads.
+        $this->withOverrides("<?php\n\nreturn [\n    'profiles' => [\n        'default' => ['signals' => ['no_js' => ['weight' => 2]]],\n    ],\n];\n");
+        $this->fire('no_js', 2, 40);
+
+        $json = $this->tune(['--write' => true]);
+
+        self::assertSame(1, $json['exit']);
+        self::assertStringContainsString('would leave policy [default] at 2', $json['error']);
+        self::assertStringNotContainsString("'weight' => 3", $this->overrides());
+    }
+
+    #[Test]
+    public function write_refuses_a_policy_declared_in_code(): void
+    {
+        \Itxshakil\FormShield\Facades\FormShield::policy('contact')->signal('no_js', weight: 2);
+        $this->withOverrides();
+        $this->fire('no_js', 2, 40, 0, 'contact');
+        $this->fire('no_js', 2, 40);
+
+        $json = $this->tune(['--write' => true]);
+        $blocked = array_column($json['proposals'], 'blocked', 'policy');
+
+        self::assertStringContainsString('FormShield::policy', (string) $blocked['contact']);
+        self::assertNull($blocked['default']);
+        // The rest is still written.
+        self::assertSame(0, $json['exit']);
+        $loaded = require $this->root.'/form-shield.v1-overrides.php';
+        self::assertSame(3, $loaded['signals']['no_js']['weight']);
+        self::assertArrayNotHasKey('profiles', $loaded);
+
+        Artisan::call('form-shield:tune', ['model' => Inquiry::class]);
+        self::assertStringContainsString('not writable', Artisan::output());
+    }
+
+    #[Test]
     public function report_mode_signal_proposed_for_enforce(): void
     {
         config()->set('form-shield.profiles.contact', [
@@ -257,7 +349,7 @@ final class TuneCommandTest extends TestCase
         $json = $this->tune(['--write' => true]);
 
         self::assertEquals(
-            ['policy' => 'contact', 'key' => 'profiles.contact.report_only', 'from' => ['challenge', 'ban'], 'to' => ['ban'], 'precision' => 1.0, 'reviewed' => 31, 'reason' => 'enforce challenge'],
+            ['policy' => 'contact', 'key' => 'profiles.contact.report_only', 'from' => ['challenge', 'ban'], 'to' => ['ban'], 'precision' => 1.0, 'reviewed' => 31, 'reason' => 'enforce challenge', 'blocked' => null],
             $json['proposals'][0],
         );
         self::assertSame(['ban'], (require $this->root.'/form-shield.v1-overrides.php')['profiles']['contact']['report_only']);
@@ -317,7 +409,7 @@ final class TuneCommandTest extends TestCase
 
         self::assertCount(1, $json['proposals']);
         self::assertEquals(
-            ['policy' => 'default', 'key' => 'signals.no_js.mode', 'from' => 'report', 'to' => 'enforce', 'precision' => 1.0, 'reviewed' => 40, 'reason' => 'enforce'],
+            ['policy' => 'default', 'key' => 'signals.no_js.mode', 'from' => 'report', 'to' => 'enforce', 'precision' => 1.0, 'reviewed' => 40, 'reason' => 'enforce', 'blocked' => null],
             $json['proposals'][0],
         );
     }

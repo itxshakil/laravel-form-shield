@@ -11,8 +11,10 @@ use Itxshakil\FormShield\Enums\SignalMode;
 use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\FormShield;
 use Itxshakil\FormShield\Policy;
+use Itxshakil\FormShield\PolicyRegistry;
 use Itxshakil\FormShield\Reporting\Precision;
 use Itxshakil\FormShield\Reporting\SignalPrecision;
+use Itxshakil\FormShield\Support\ConfigOverlay;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Upgrade\ConfigUpgrader;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -31,7 +33,17 @@ use Throwable;
  * - a hard signal has no weight and is never proposed.
  *
  * Nothing is written without `--write`, and then only to the overrides file
- * `form-shield:upgrade` generates, never to config/form-shield.php.
+ * `form-shield:upgrade` generates, never to config/form-shield.php. The
+ * default policy is written under `profiles.default` when that holds
+ * settings, as after a 1.x upgrade. A change is not written, and says why, when:
+ *
+ * - its policy is declared in code, whose values outrank the config;
+ * - its policy has no profile of its own and inherits `profiles.default`,
+ *   which a new `profiles.<name>` would replace whole;
+ * - it targets a 1.x `signals` list, which can't hold a weight or a mode.
+ *
+ * After rendering, each policy is resolved from the new config, and the file
+ * is written only when every change is the policy's effective value.
  *
  * @phpstan-type Proposal array{
  *     policy: string,
@@ -41,6 +53,7 @@ use Throwable;
  *     precision: float,
  *     reviewed: int,
  *     reason: string,
+ *     blocked: string|null,
  * }
  */
 final class TuneCommand extends Command
@@ -75,7 +88,7 @@ final class TuneCommand extends Command
 
     private ?string $writeError = null;
 
-    public function handle(FormShield $shield): int
+    public function handle(FormShield $shield, PolicyRegistry $registry): int
     {
         $model = $this->verdictModel();
 
@@ -88,12 +101,12 @@ final class TuneCommand extends Command
         $json = (bool) $this->option('json');
 
         $precision = Precision::measure($model, $days, null, (bool) $this->option('without-global-scopes'), $shield);
-        $proposals = $this->proposals($precision, $shield, $min);
+        $proposals = $this->proposals($precision, $shield, $registry, $min);
         $error = null;
         $written = null;
 
         if ($this->option('write') && $proposals !== []) {
-            $written = $this->write($proposals);
+            $written = $this->write($proposals, $registry);
             $error = $written === null ? $this->writeError : null;
         }
 
@@ -119,13 +132,18 @@ final class TuneCommand extends Command
     /**
      * @return list<Proposal>
      */
-    private function proposals(Precision $precision, FormShield $shield, int $min): array
+    private function proposals(Precision $precision, FormShield $shield, PolicyRegistry $registry, int $min): array
     {
         $proposals = [];
+        $config = Value::map(config('form-shield'));
+        $profiles = Value::map($config['profiles'] ?? null);
+        // The package ships an empty profiles.default: only one with settings is inherited.
+        $hasDefault = Value::map($profiles[Precision::DEFAULT_POLICY] ?? null) !== [];
 
         foreach ($precision->policies() as $name) {
             $policy = $shield->profile($name);
-            $prefix = $name === Precision::DEFAULT_POLICY ? [] : ['profiles', $name];
+            $prefix = $name === Precision::DEFAULT_POLICY && ! $hasDefault ? [] : ['profiles', $name];
+            $blocked = $this->blockedPolicy($name, $profiles, $hasDefault, $registry);
 
             foreach ($precision->signals($name) as $row) {
                 if ($row->reviewed < $min) {
@@ -135,6 +153,7 @@ final class TuneCommand extends Command
                 $proposal = $this->signalProposal($row, $policy, $name, $prefix);
 
                 if ($proposal !== null) {
+                    $proposal['blocked'] = $blocked ?? self::blockedList($config, $prefix);
                     $proposals[] = $proposal;
                 }
             }
@@ -149,7 +168,7 @@ final class TuneCommand extends Command
                 }
 
                 $to = array_values(array_diff($reportOnly, [$rule]));
-                $proposals[] = $this->proposal($name, [...$prefix, 'report_only'], $reportOnly, $to, $row, sprintf('enforce %s', $rule));
+                $proposals[] = ['blocked' => $blocked] + $this->proposal($name, [...$prefix, 'report_only'], $reportOnly, $to, $row, sprintf('enforce %s', $rule));
                 $reportOnly = $to;
             }
         }
@@ -188,6 +207,49 @@ final class TuneCommand extends Command
         return null;
     }
 
+    /**
+     * Why no change to this policy can be written to the overrides file, or
+     * null when one can.
+     *
+     * @param  array<array-key, mixed>  $profiles
+     */
+    private function blockedPolicy(string $name, array $profiles, bool $hasDefault, PolicyRegistry $registry): ?string
+    {
+        if (in_array($name, $registry->names(), true)) {
+            return sprintf('policy [%s] is declared in code with FormShield::policy(), whose values outrank the config. Change it there.', $name);
+        }
+
+        if ($name !== Precision::DEFAULT_POLICY && ! array_key_exists($name, $profiles) && $hasDefault) {
+            return sprintf(
+                'policy [%1$s] has no profiles.%1$s and inherits profiles.default, which a new profiles.%1$s would replace whole. Add profiles.%1$s by hand first, starting from profiles.default.',
+                $name,
+            );
+        }
+
+        return null;
+    }
+
+    /**
+     * Why a signal's weight or mode can't be written under this prefix: its
+     * `signals` key is a 1.x list, or null when it isn't.
+     *
+     * @param  array<array-key, mixed>  $config
+     * @param  list<string>  $prefix
+     */
+    private static function blockedList(array $config, array $prefix): ?string
+    {
+        $signals = self::get($config, [...$prefix, 'signals']);
+
+        if (! is_array($signals) || $signals === [] || ! array_is_list($signals)) {
+            return null;
+        }
+
+        return sprintf(
+            '%s is a 1.x list of the signals the policy runs, so it can\'t hold a weight or a mode. Replace it with a signals map, then run this again.',
+            implode('.', [...$prefix, 'signals']),
+        );
+    }
+
     private static function atLeast(SignalPrecision $row, int $percent): bool
     {
         return $row->reviewed > 0 && $row->confirmedSpam * 100 >= $percent * $row->reviewed;
@@ -209,6 +271,7 @@ final class TuneCommand extends Command
             'precision' => round((float) $row->precision(), 4),
             'reviewed' => $row->reviewed,
             'reason' => $reason,
+            'blocked' => null,
         ];
     }
 
@@ -258,6 +321,10 @@ final class TuneCommand extends Command
                 $proposal['precision'] * 100,
                 $proposal['reviewed'],
             ));
+
+            if ($proposal['blocked'] !== null) {
+                $this->line('    <fg=yellow>not writable:</> '.$proposal['blocked']);
+            }
         }
 
         $this->newLine();
@@ -269,7 +336,7 @@ final class TuneCommand extends Command
         }
 
         if ($written !== null) {
-            $this->info(sprintf('Wrote %d change(s) to [%s].', count($proposals), ConfigUpgrader::OVERRIDES));
+            $this->info(sprintf('Wrote %d change(s) to [%s].', count(self::writable($proposals)), ConfigUpgrader::OVERRIDES));
             $this->line(sprintf('The previous file is saved as [%s]. Run `php artisan config:clear` to apply.', $written['backup']));
 
             return self::SUCCESS;
@@ -300,7 +367,17 @@ final class TuneCommand extends Command
             'precision' => $proposal['precision'],
             'reviewed' => $proposal['reviewed'],
             'reason' => $proposal['reason'],
+            'blocked' => $proposal['blocked'],
         ];
+    }
+
+    /**
+     * @param  list<Proposal>  $proposals
+     * @return list<Proposal>
+     */
+    private static function writable(array $proposals): array
+    {
+        return array_values(array_filter($proposals, static fn (array $proposal): bool => $proposal['blocked'] === null));
     }
 
     /**
@@ -309,8 +386,17 @@ final class TuneCommand extends Command
      * @param  list<Proposal>  $proposals
      * @return array{backup: string}|null Null, with `$writeError` set, when nothing was written.
      */
-    private function write(array $proposals): ?array
+    private function write(array $proposals, PolicyRegistry $registry): ?array
     {
+        $blocked = array_values(array_unique(array_filter(array_column($proposals, 'blocked'))));
+        $proposals = self::writable($proposals);
+
+        if ($proposals === []) {
+            $this->writeError = 'Not written: '.implode(' ', $blocked);
+
+            return null;
+        }
+
         $overridesPath = base_path(ConfigUpgrader::OVERRIDES);
         $configPath = config_path('form-shield.php');
 
@@ -352,7 +438,7 @@ final class TuneCommand extends Command
             return null;
         }
 
-        $problem = $this->verify($rendered, array_values($expected));
+        $problem = $this->verify($rendered, array_values($expected), $registry);
 
         if ($problem !== null) {
             $this->writeError = $problem;
@@ -376,11 +462,13 @@ final class TuneCommand extends Command
     /**
      * Loads the rendered file and checks it holds what was proposed. A value
      * bound to `env()` keeps its call when the file is rewritten, and would
-     * silently ignore the change.
+     * silently ignore the change. Then resolves each policy from the config
+     * with the new file laid over it, and checks the change is its effective
+     * value.
      *
      * @param  list<Proposal>  $proposals
      */
-    private function verify(string $rendered, array $proposals): ?string
+    private function verify(string $rendered, array $proposals, PolicyRegistry $registry): ?string
     {
         $file = tempnam(sys_get_temp_dir(), 'fs-tune');
 
@@ -402,7 +490,41 @@ final class TuneCommand extends Command
             }
         }
 
+        $config = ConfigOverlay::apply(Value::map(config('form-shield')), Value::map($loaded));
+
+        foreach ($proposals as $proposal) {
+            $effective = self::effective($registry->resolve($proposal['policy'], $config), $proposal['path']);
+
+            if ($effective !== $proposal['to']) {
+                return sprintf(
+                    'Not written: [%s] would leave policy [%s] at %s, so something else sets it. Edit it by hand.',
+                    implode('.', $proposal['path']),
+                    $proposal['policy'],
+                    self::show(is_int($effective) || is_string($effective) ? $effective : Value::strings($effective)),
+                );
+            }
+        }
+
         return null;
+    }
+
+    /**
+     * The value a resolved policy uses for a proposal's key: a signal's
+     * weight or mode, or the report-only rules.
+     *
+     * @param  list<string>  $path
+     */
+    private static function effective(Policy $policy, array $path): mixed
+    {
+        $key = $path[count($path) - 1];
+
+        if ($key === 'report_only') {
+            return $policy->strings('report_only');
+        }
+
+        $signal = $path[count($path) - 2];
+
+        return $key === 'weight' ? $policy->configuredWeight($signal) : $policy->mode($signal)->value;
     }
 
     /** A copy beside the upgrade tool's own backup, never over an earlier one. */

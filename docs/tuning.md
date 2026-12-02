@@ -89,12 +89,21 @@ php artisan config:clear
 It writes to `form-shield.v1-overrides.php`, beside `composer.json`, the file `form-shield:upgrade` generates and the config loads.
 Before writing, it copies that file to `storage/app/form-shield/form-shield.v1-overrides.backup-<date>.php`.
 Your `env()` calls in the file are kept.
+The default policy's changes go under `profiles.default` when that profile holds settings, as after a 1.x upgrade, and at the top level otherwise.
+
+Some changes are shown but marked "not writable", with the reason, and the others are still written:
+
+- a change to a policy declared in code with `FormShield::policy()`, whose values outrank the config: change it there;
+- a change to a policy that has no profile of its own and inherits a `profiles.default` with settings, since a new `profiles.<name>` would replace all of what it inherits: add the profile by hand first;
+- a weight or mode for a policy whose `signals` key is a 1.x list: replace the list with a signals map first.
+
+Before writing, it resolves each policy from the config with the new file laid over it, and writes nothing unless every change is the value the policy will use.
 
 If the app has no overrides file, or its `config/form-shield.php` does not load one, `--write` prints the changes, explains how to wire the file in, and exits with a failure without writing.
 It also refuses to change a value the overrides file binds to `env()`, since the environment would win again.
 In that case, edit the value by hand.
 
-`--json` prints the proposals, with `written` set to the backup location after a successful write, and `error` set when it could not write.
+`--json` prints the proposals, each with `blocked` set to the reason when it is not writable, with `written` set to the backup location after a successful write, and `error` set when it could not write.
 
 ## Getting enough labels
 
