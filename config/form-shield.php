@@ -184,7 +184,7 @@ return [
         // unless 'options' => ['inline' => true] runs it during inspection,
         // as in 1.x. Turn it off in CI. With `inline` on, say why in
         // `options.reason`: form-shield:doctor warns until you do.
-        'no_mx' => ['enabled' => (bool) env('FORM_SHIELD_DNS_CHECK', true), 'weight' => 2, 'mode' => 'enforce', 'options' => ['reason' => null]],
+        'no_mx' => ['enabled' => env('FORM_SHIELD_DNS_CHECK', true), 'weight' => 2, 'mode' => 'enforce', 'options' => ['reason' => null]],
 
         // Off until you name the scripts your visitors write in: a message
         // whose letters are mostly in other scripts then fires. Use PCRE script
@@ -334,14 +334,14 @@ return [
     */
 
     'agents' => [
-        'enabled' => (bool) env('FORM_SHIELD_AGENTS', false),
+        'enabled' => env('FORM_SHIELD_AGENTS', false),
         'origins' => [],
         'hosts' => [],
         'max_signature_age' => 300,
         'max_warmups_per_hour' => 60,
         'reason' => null,
         'descriptions' => [
-            'enabled' => (bool) env('FORM_SHIELD_FORM_DESCRIPTIONS', false),
+            'enabled' => env('FORM_SHIELD_FORM_DESCRIPTIONS', false),
             'max_age' => 300,
             'middleware' => [],
         ],
@@ -373,7 +373,7 @@ return [
     */
 
     'classifier' => [
-        'enabled' => (bool) env('FORM_SHIELD_CLASSIFIER', false),
+        'enabled' => env('FORM_SHIELD_CLASSIFIER', false),
         'driver' => env('FORM_SHIELD_CLASSIFIER_DRIVER', 'openai_compatible'),
         'reason' => null,
         'grey_zone' => 2,
@@ -609,7 +609,7 @@ return [
     */
 
     'store' => [
-        'auto' => (bool) env('FORM_SHIELD_STORE', false),
+        'auto' => env('FORM_SHIELD_STORE', false),
 
         // Must extend Itxshakil\FormShield\Models\ShieldSubmission.
         'model' => Itxshakil\FormShield\Models\ShieldSubmission::class,

@@ -122,7 +122,7 @@ final class FormShieldServiceProvider extends ServiceProvider
             $router->aliasMiddleware('form-shield', InspectSubmission::class);
         });
 
-        if ($this->app->make('config')->get('form-shield.route.enabled')) {
+        if (Value::bool($this->app->make('config')->get('form-shield.route.enabled'))) {
             $this->registerRoute();
         }
 

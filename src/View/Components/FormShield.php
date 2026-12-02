@@ -57,7 +57,7 @@ final class FormShield extends Component
         $this->honeypotId = $this->honeypotField.'-'.Str::lower(Str::random(8));
         $this->token = $token->mint($profile);
 
-        if (config('form-shield.route.enabled')) {
+        if (Value::bool(config('form-shield.route.enabled'))) {
             $name = Value::string(config('form-shield.route.name'), 'form-shield.fields');
 
             if (Route::has($name)) {
