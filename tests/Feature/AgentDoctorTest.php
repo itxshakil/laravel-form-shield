@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Support\Facades\Artisan;
+use Itxshakil\FormShield\Facades\FormShield;
 use Itxshakil\FormShield\Tests\TestCase;
 use PHPUnit\Framework\Attributes\Test;
 
@@ -73,5 +74,30 @@ final class AgentDoctorTest extends TestCase
         config()->set('app.url', '');
 
         self::assertStringNotContainsString('Agent hosts', $this->doctor()[1]);
+    }
+
+    #[Test]
+    public function allow_with_no_listed_agent_is_an_error(): void
+    {
+        FormShield::policy('contact')->allowAgents();
+
+        [$code, $output] = $this->doctor();
+
+        self::assertSame(1, $code, $output);
+        self::assertMatchesRegularExpression('/Policy \[contact\] allowed_agents \.+ FAIL/', $output);
+        self::assertStringContainsString('proves key ownership, not trust', $output);
+
+        FormShield::policy('contact')->allowAgents(['agent.example']);
+        config()->set('form-shield.profiles.quote', ['agent_policy' => 'allow']);
+
+        [$code, $output] = $this->doctor();
+
+        self::assertSame(1, $code, $output);
+        self::assertDoesNotMatchRegularExpression('/Policy \[contact\] allowed_agents/', $output);
+        self::assertMatchesRegularExpression('/Policy \[quote\] allowed_agents \.+ FAIL/', $output);
+
+        config()->set('form-shield.profiles.quote', ['agent_policy' => 'allow', 'allowed_agents' => ['agent.example']]);
+        [$code, $output] = $this->doctor();
+        self::assertSame(0, $code, $output);
     }
 }

@@ -171,8 +171,9 @@ final class FormDescriptionTest extends TestCase
         FormShield::policy('listed')->allowAgents(['agent.example'])->describe('Listed.', []);
 
         // Signatures are not verified while agents.enabled is off, so no signing is offered.
+        // allow with no listed agent acts as score.
         $this->getJson('/.well-known/form-shield/open')
-            ->assertJsonPath('agents', ['policy' => 'allow', 'restricted' => false, 'authentication' => null]);
+            ->assertJsonPath('agents', ['policy' => 'score', 'restricted' => false, 'authentication' => null]);
 
         config()->set('form-shield.agents.enabled', true);
 
@@ -192,7 +193,7 @@ final class FormDescriptionTest extends TestCase
         $this->getJson('/.well-known/form-shield/blocked')
             ->assertJsonPath('agents', ['policy' => 'block', 'restricted' => false, 'authentication' => $authentication]);
         $this->getJson('/.well-known/form-shield/open')
-            ->assertJsonPath('agents', ['policy' => 'allow', 'restricted' => false, 'authentication' => $authentication, 'browser_token' => $waiver]);
+            ->assertJsonPath('agents', ['policy' => 'score', 'restricted' => false, 'authentication' => $authentication]);
         $this->getJson('/.well-known/form-shield/listed')
             ->assertJsonPath('agents', ['policy' => 'allow', 'restricted' => true, 'authentication' => $authentication, 'browser_token' => $waiver]);
 

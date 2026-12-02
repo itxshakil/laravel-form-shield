@@ -102,14 +102,23 @@ A verified agent is one whose signature verified, or a bot your edge verified (s
 Its verdict's actor is `agent:<identity>`, such as `agent:agent.example`, and the log stores it in `spam_actor`.
 When a request carries both, the signature's identity wins, because it names the agent more precisely.
 
+Verified proves key ownership, not trust.
+Anyone with a domain can publish a key directory and sign requests with it, so a spammer can be a verified agent too.
+Form Shield therefore treats only known agents differently:
+
+- an agent whose identity is listed in the policy's `allowed_agents`;
+- an agent whose key directory is the well-known one of an origin listed in `agents.origins`.
+
+Any other verified agent is scored like anyone else, and only its identity is recorded as the actor.
+
 Each form decides what to do with verified agents.
 There are three policies:
 
 | Policy | What it does |
 |---|---|
-| `score` | The default. The agent is scored like anyone, except that `no_js` and `too_fast` are skipped: an agent runs no shield script and fills a form at machine speed. It still needs a valid token. |
-| `allow` | Everything `score` skips, and the token check too, so an agent that never loaded the page can post. The `header_mismatch` and `behaviour` signals are skipped as well, since they judge a browser. |
-| `block` | The submission is quarantined with an `agent_blocked` finding. The agent gets your normal success response, as any quarantine does. |
+| `score` | The default. A known agent is scored like anyone, except that `no_js` and `too_fast` are skipped: an agent runs no shield script and fills a form at machine speed. It still needs a valid token. An unknown agent is scored like anyone, with nothing skipped. |
+| `allow` | For the agents listed in `allowed_agents`: everything `score` skips, and the token check too, so an agent that never loaded the page can post. The `header_mismatch` and `behaviour` signals are skipped as well, since they judge a browser. Any other agent is scored. With an empty list, `allow` acts as `score`, and `form-shield:doctor` reports an error. |
+| `block` | Every verified agent is quarantined with an `agent_blocked` finding. The agent gets your normal success response, as any quarantine does. |
 
 Rate caps, bans, the honeypot and the content signals (`gibberish`, `excessive_links`, `campaign`, `injection_like`, `reputation` and the rest) always apply.
 An allowed agent that posts spam is still quarantined on its score.
@@ -119,15 +128,15 @@ Set the policy in code:
 
 ```php
 // In a service provider's boot()
-FormShield::policy('contact')->allowAgents();
-FormShield::policy('quote')->allowAgents(['agent.example']);
+FormShield::policy('contact')->allowAgents(['agent.example', 'agent.example/keys.json']);
 FormShield::policy('signup')->blockAgents();
 FormShield::policy('newsletter')->scoreAgents();
 ```
 
-`allowAgents()` with a list allows only the agents named there, by identity.
+`allowAgents()` allows only the agents named in its list, by identity.
 Any other verified agent is scored.
-Identities are compared without regard to case.
+Called with no list, it allows no one, and the form acts as `score`.
+The host part of an identity is compared without regard to case, and a path part byte for byte.
 An edge-verified bot's identity is `cloudflare-verified:<category>` or `vercel-verified:<name>`, and it can be listed too.
 
 Or in the config, at the top level for every form, or per profile:
@@ -144,6 +153,7 @@ Or in the config, at the top level for every form, or per profile:
 ```
 
 An `agent_policy` that is not one of `allow`, `score` or `block` scores, and `form-shield:doctor` warns.
+Under `score`, agents listed in `allowed_agents` are known, so they skip `no_js` and `too_fast`.
 
 With `agents.enabled` off, no signature is verified, so only edge-verified bots are agents.
 
@@ -165,7 +175,7 @@ Sign it with Web Bot Auth, and allow its identity on the forms it fills:
 FormShield::policy('contact')->allowAgents(['checks.your-site.example']);
 ```
 
-Publish the key directory on a host you control, turn on `agents.enabled`, and list that origin in `agents.origins`.
+Publish the key directory at the well-known path of a host you control, turn on `agents.enabled`, and list that origin in `agents.origins`.
 Only that agent skips the token and browser checks, and any other agent is still scored.
 
 Or put the machine it runs on in the rate-limit allowlist:
@@ -193,7 +203,7 @@ Form Shield never reads your Blade forms to guess.
 ```php
 // In a service provider's boot()
 FormShield::policy('contact')
-    ->allowAgents()
+    ->allowAgents(['agent.example'])
     ->describe('Send a message to the support team.', [
         'email' => ['type' => 'email', 'required' => true, 'max_length' => 255, 'description' => 'Where we reply.'],
         'name' => 'string',

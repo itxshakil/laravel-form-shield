@@ -9,6 +9,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
+use Itxshakil\FormShield\Actor;
 use Itxshakil\FormShield\Agents\SignatureVerifier;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\Reason;
@@ -104,7 +105,7 @@ final class AgentPolicyTest extends TestCase
     #[Test]
     public function an_allowed_agent_skips_timing_and_js_penalties(): void
     {
-        FormShield::policy('contact')->allowAgents();
+        FormShield::policy('contact')->allowAgents(['signature-agent.test']);
 
         $unsigned = $this->inspect($this->unsignedRequest($this->fastPayloadWithoutJs()));
         self::assertSame(Action::Quarantine, $unsigned->action);
@@ -133,7 +134,7 @@ final class AgentPolicyTest extends TestCase
         self::assertContains('header_mismatch', $this->signals($scored));
         self::assertContains('behaviour', $this->signals($scored));
 
-        FormShield::policy('contact')->allowAgents();
+        FormShield::policy('contact')->allowAgents(['signature-agent.test']);
         $allowed = $this->inspect($this->signedRequest($payload, $server));
         self::assertNotContains('header_mismatch', $this->signals($allowed));
         self::assertNotContains('behaviour', $this->signals($allowed));
@@ -197,7 +198,7 @@ final class AgentPolicyTest extends TestCase
     public function an_agent_still_hits_rate_caps(): void
     {
         config()->set('form-shield.rate_limits.per_ip_per_day', 1);
-        FormShield::policy('contact')->allowAgents();
+        FormShield::policy('contact')->allowAgents(['signature-agent.test']);
 
         self::assertSame(Action::Allow, $this->inspect($this->signedRequest($this->agentPayload()))->action);
 
@@ -214,7 +215,7 @@ final class AgentPolicyTest extends TestCase
         // A quarantine as an unsigned sender earns the ban.
         $this->inspect($this->unsignedRequest(['name' => 'Bot']));
 
-        FormShield::policy('contact')->allowAgents();
+        FormShield::policy('contact')->allowAgents(['signature-agent.test']);
         self::assertSame(Action::Ban, $this->inspect($this->signedRequest($this->agentPayload()))->action);
     }
 
@@ -259,7 +260,7 @@ final class AgentPolicyTest extends TestCase
     {
         config()->set('form-shield.store.auto', true);
         (require __DIR__.'/../../database/migrations/create_form_shield_submissions_table.php.stub')->up();
-        FormShield::policy('contact')->allowAgents();
+        FormShield::policy('contact')->allowAgents(['signature-agent.test']);
 
         $this->inspect($this->signedRequest($this->agentPayload()));
         $this->inspect($this->unsignedRequest($this->humanPayload(profile: 'contact')));
@@ -271,7 +272,7 @@ final class AgentPolicyTest extends TestCase
     #[Test]
     public function an_allowed_agent_is_still_quarantined_on_content(): void
     {
-        FormShield::policy('contact')->allowAgents();
+        FormShield::policy('contact')->allowAgents(['signature-agent.test']);
 
         $verdict = $this->inspect($this->signedRequest([
             ...$this->agentPayload(),
@@ -303,12 +304,19 @@ final class AgentPolicyTest extends TestCase
         $allowed = $this->inspect($this->unsignedRequest($this->agentPayload(), $edge));
         self::assertSame(Action::Allow, $allowed->action);
 
-        // Scored by default: the token is still required.
+        // Scored by default, and unlisted, so it is scored like anyone.
         FormShield::policy('contact')->scoreAgents();
-        $scored = $this->inspect($this->unsignedRequest($this->fastPayloadWithoutJs(), $edge));
+        $unlisted = $this->inspect($this->unsignedRequest($this->fastPayloadWithoutJs(), $edge));
+        self::assertSame('agent:cloudflare-verified:search-engine', (string) $unlisted->actor);
+        self::assertSame(Action::Quarantine, $unlisted->action);
+        self::assertContains('too_fast', $this->signals($unlisted));
+
+        // Listed under score, it skips the timing and JS penalties, but the token is still required.
+        config()->set('form-shield.profiles.edge', ['agent_policy' => 'score', 'allowed_agents' => ['cloudflare-verified:search-engine']]);
+        $scored = FormShield::inspect($this->unsignedRequest([...$this->agentPayload(), ...$this->formShieldFields(1, withJs: false, profile: 'edge')], $edge), 'edge');
         self::assertSame(Action::Allow, $scored->action);
         self::assertSame([], array_intersect(['too_fast', 'no_js'], $this->signals($scored)));
-        $tokenless = $this->inspect($this->unsignedRequest($this->agentPayload(), $edge));
+        $tokenless = FormShield::inspect($this->unsignedRequest($this->agentPayload(), $edge), 'edge');
         self::assertSame(Action::Quarantine, $tokenless->action);
         self::assertContains('no_token', $this->signals($tokenless));
 
@@ -331,8 +339,77 @@ final class AgentPolicyTest extends TestCase
         self::assertContains('no_token', $this->signals($unlisted));
 
         // A later allowAgents() call replaces the list.
-        FormShield::policy('contact')->allowAgents();
+        FormShield::policy('contact')->allowAgents(['signature-agent.test']);
         self::assertSame(Action::Allow, $this->inspect($this->signedRequest($this->agentPayload()))->action);
+    }
+
+    #[Test]
+    public function allow_with_no_list_fails_closed_to_score(): void
+    {
+        // Anyone with a domain can publish keys: verified proves key ownership, not trust.
+        FormShield::policy('contact')->allowAgents();
+        self::assertSame('score', FormShield::profile('contact')->agentRule(Actor::agent('signature-agent.test')));
+
+        $tokenless = $this->inspect($this->signedRequest($this->agentPayload()));
+        self::assertSame(Action::Quarantine, $tokenless->action);
+        self::assertSame(self::AGENT, (string) $tokenless->actor);
+        self::assertContains('no_token', $this->signals($tokenless));
+
+        // The same in config, at the top level or per profile.
+        config()->set('form-shield.agent_policy', 'allow');
+        config()->set('form-shield.profiles.quote', ['agent_policy' => 'allow', 'allowed_agents' => []]);
+        self::assertContains('no_token', $this->signals(FormShield::inspect($this->signedRequest($this->agentPayload()), 'quote')));
+        self::assertContains('no_token', $this->signals(FormShield::inspect($this->signedRequest($this->agentPayload()), 'default')));
+    }
+
+    #[Test]
+    public function an_unknown_agent_is_scored_like_anyone(): void
+    {
+        // A self-hosted key set makes a verified agent, not a known one.
+        $verdict = $this->inspect($this->signedRequest($this->fastPayloadWithoutJs()));
+
+        self::assertSame(self::AGENT, (string) $verdict->actor);
+        self::assertSame(Action::Quarantine, $verdict->action);
+        self::assertContains('too_fast', $this->signals($verdict));
+        self::assertContains('no_js', $this->signals($verdict));
+    }
+
+    #[Test]
+    public function a_known_agent_skips_timing_and_js_under_score(): void
+    {
+        // Known by its listed origin...
+        config()->set('form-shield.agents.origins', ['https://signature-agent.test']);
+        $byOrigin = $this->inspect($this->signedRequest($this->fastPayloadWithoutJs()));
+        self::assertSame(Action::Allow, $byOrigin->action);
+        self::assertSame([], array_intersect(['too_fast', 'no_js'], $this->signals($byOrigin)));
+
+        // ...or by its identity in allowed_agents, under score.
+        config()->set('form-shield.agents.origins', []);
+        config()->set('form-shield.profiles.contact', ['agent_policy' => 'score', 'allowed_agents' => ['signature-agent.test']]);
+        $byList = $this->inspect($this->signedRequest($this->fastPayloadWithoutJs()));
+        self::assertSame(Action::Allow, $byList->action);
+        self::assertSame([], array_intersect(['too_fast', 'no_js'], $this->signals($byList)));
+    }
+
+    #[Test]
+    public function a_listed_origin_does_not_vouch_for_other_paths_on_it(): void
+    {
+        $uploaded = 'https://signature-agent.test/uploads/mallory/keys.json';
+        $this->publishTestKey($uploaded);
+        config()->set('form-shield.agents.origins', ['https://signature-agent.test']);
+        $now = Carbon::now()->getTimestamp();
+
+        $verdict = $this->inspect($this->sign(
+            $this->unsignedRequest($this->fastPayloadWithoutJs()),
+            'sig1',
+            '"@authority" "signature-agent";key="sig1"',
+            sprintf(';created=%d;expires=%d;keyid="%s";tag="web-bot-auth"', $now, $now + 300, self::TEST_KEY_ID),
+            ['"@authority": example.com', '"signature-agent";key="sig1": "'.$uploaded.'"'],
+            'sig1="'.$uploaded.'"',
+        ));
+
+        self::assertSame('agent:signature-agent.test/uploads/mallory/keys.json', (string) $verdict->actor);
+        self::assertContains('too_fast', $this->signals($verdict));
     }
 
     #[Test]
@@ -341,7 +418,7 @@ final class AgentPolicyTest extends TestCase
         config()->set('form-shield.agents.enabled', false);
         Queue::fake();
         $this->app->bind(SignatureVerifier::class, static fn (): never => throw new RuntimeException('The verifier must not run.'));
-        FormShield::policy('contact')->allowAgents();
+        FormShield::policy('contact')->allowAgents(['signature-agent.test']);
 
         $verdict = $this->inspect($this->signedRequest($this->fastPayloadWithoutJs()));
 
@@ -372,8 +449,9 @@ final class AgentPolicyTest extends TestCase
     public function score_is_the_default(): void
     {
         self::assertSame('score', Policy::resolve('contact', (array) config('form-shield'))->agentPolicy());
+        config()->set('form-shield.agents.origins', ['https://signature-agent.test']);
 
-        // The JS and timing penalties are skipped...
+        // For a known agent, the JS and timing penalties are skipped...
         $fast = $this->inspect($this->signedRequest($this->fastPayloadWithoutJs()));
         self::assertSame(Action::Allow, $fast->action);
         self::assertSame(self::AGENT, (string) $fast->actor);

@@ -15,6 +15,7 @@ use Itxshakil\FormShield\Classifiers\LaravelAiClassifier;
 use Itxshakil\FormShield\Classifiers\MonthlyBudget;
 use Itxshakil\FormShield\Config\LegacyConfig;
 use Itxshakil\FormShield\Database\ReputationTable;
+use Itxshakil\FormShield\PolicyRegistry;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
@@ -44,8 +45,11 @@ final class DoctorCommand extends Command
 
     private int $failures = 0;
 
-    public function handle(Config $config, SubmissionRecorder $recorder, ChallengeManager $challenges, MonthlyBudget $budget): int
+    public function handle(Config $config, SubmissionRecorder $recorder, ChallengeManager $challenges, MonthlyBudget $budget, PolicyRegistry $policies): int
     {
+        // Artisan keeps one command instance: a second run counts afresh.
+        $this->failures = 0;
+
         $this->checkAppKey($config);
         $this->checkPreviousKeys($config);
         $this->checkLegacyWindow($config);
@@ -55,6 +59,7 @@ final class DoctorCommand extends Command
         $this->checkClassifier($config, $budget);
         $this->checkAgentOrigins($config);
         $this->checkAgentHosts($config);
+        $this->checkAllowedAgents($config, $policies);
         $this->checkHoneypotName($config);
         $this->checkCacheStores($config);
         $this->checkProfiles($config);
@@ -316,6 +321,21 @@ final class DoctorCommand extends Command
         }
 
         $this->reportPass(sprintf('Agent hosts [%s]', $hosts->source === AppHosts::TRUSTED_HOSTS ? AppHosts::TRUSTED_HOSTS : implode(', ', $hosts->hosts)));
+    }
+
+    /** `allow` with no list acts as `score`: name the agents, or say `score`. */
+    private function checkAllowedAgents(Config $config, PolicyRegistry $policies): void
+    {
+        $shield = Value::map($config->get('form-shield'));
+
+        foreach (array_values(array_unique([...$this->profileNames($config), ...$policies->names()])) as $name) {
+            if ($policies->resolve($name, $shield)->allowsNoListedAgent()) {
+                $this->reportFailure(
+                    sprintf('Policy [%s] allowed_agents', $name),
+                    'agent_policy is allow with no allowed_agents, so it acts as score: a verified signature proves key ownership, not trust, and anyone with a domain can publish keys. List the agent identities to allow.',
+                );
+            }
+        }
     }
 
     private function checkHoneypotName(Config $config): void

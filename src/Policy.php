@@ -38,10 +38,10 @@ class Policy
     /** The rules `reportOnly()` can take. */
     public const REPORTABLE = ['challenge', 'ban', 'rate_limit'];
 
-    /** Let a verified agent through the JavaScript, timing, token, header and behaviour checks. */
+    /** Let a listed verified agent through the JavaScript, timing, token, header and behaviour checks. */
     public const AGENTS_ALLOW = 'allow';
 
-    /** Score a verified agent like anyone, without the JavaScript and timing penalties. The default. */
+    /** Score a verified agent like anyone; a known one without the JavaScript and timing penalties. The default. */
     public const AGENTS_SCORE = 'score';
 
     /** Quarantine every verified agent, with the same success-looking response. */
@@ -289,10 +289,12 @@ class Policy
     }
 
     /**
-     * Let verified agents skip the checks they can't pass: the JavaScript,
-     * timing and token checks, and the header and behaviour signals. Rate
-     * caps, bans and content signals still apply. Name identities, such as
-     * 'agent.example', to allow only those agents; any other is scored.
+     * Let the named verified agents skip the checks they can't pass: the
+     * JavaScript, timing and token checks, and the header and behaviour
+     * signals. Rate caps, bans and content signals still apply. Name
+     * identities, such as 'agent.example'; any other agent is scored. With
+     * no identity it allows no one and acts as scoreAgents(), since a
+     * verified signature proves key ownership, not trust.
      *
      * @param  list<string>  $identities
      */
@@ -301,7 +303,7 @@ class Policy
         return $this->put(['agent_policy' => self::AGENTS_ALLOW, 'allowed_agents' => $identities]);
     }
 
-    /** Score verified agents like anyone else, without the JavaScript and timing penalties. The default. */
+    /** Score verified agents like anyone else; known ones without the JavaScript and timing penalties. The default. */
     public function scoreAgents(): static
     {
         return $this->put(['agent_policy' => self::AGENTS_SCORE, 'allowed_agents' => []]);
@@ -363,9 +365,28 @@ class Policy
     }
 
     /**
+     * The agent policy as it applies: `allow` with an empty `allowed_agents`
+     * is `score`, since anyone with a domain can publish keys, and a
+     * verified signature proves key ownership, not trust.
+     * form-shield:doctor reports it.
+     */
+    public function agentPolicyInEffect(): string
+    {
+        $policy = $this->agentPolicy();
+
+        return $policy === self::AGENTS_ALLOW && $this->strings('allowed_agents') === [] ? self::AGENTS_SCORE : $policy;
+    }
+
+    /** Whether `allow` is set with no `allowed_agents`, so it acts as `score`. */
+    public function allowsNoListedAgent(): bool
+    {
+        return $this->agentPolicy() === self::AGENTS_ALLOW && $this->strings('allowed_agents') === [];
+    }
+
+    /**
      * How this policy treats the actor: one of AGENT_POLICIES for a verified
-     * agent, or null for anyone else. An agent missing from a non-empty
-     * `allowed_agents` list is scored.
+     * agent, or null for anyone else. Under `allow`, an agent missing from
+     * `allowed_agents` is scored.
      */
     public function agentRule(Actor $actor): ?string
     {
@@ -373,14 +394,31 @@ class Policy
             return null;
         }
 
-        $policy = $this->agentPolicy();
-        $allowed = array_map(self::agentIdentity(...), $this->strings('allowed_agents'));
+        $policy = $this->agentPolicyInEffect();
 
-        if ($policy === self::AGENTS_ALLOW && $allowed !== [] && ! in_array(self::agentIdentity($actor->identity), $allowed, true)) {
-            return self::AGENTS_SCORE;
+        return $policy === self::AGENTS_ALLOW && ! $this->listsAgent($actor) ? self::AGENTS_SCORE : $policy;
+    }
+
+    /**
+     * Whether a verified agent is a known one, which is spared the timing
+     * and JavaScript penalties: its identity is in `allowed_agents`, or it
+     * is the well-known directory of an origin in `agents.origins`. Any
+     * other verified agent is scored like anyone else.
+     *
+     * @param  list<string>  $originHosts  The hosts of `agents.origins`.
+     */
+    public function knowsAgent(Actor $actor, array $originHosts): bool
+    {
+        if ($actor->kind !== Actor::AGENT || $actor->identity === null) {
+            return false;
         }
 
-        return $policy;
+        return $this->listsAgent($actor) || in_array(self::agentIdentity($actor->identity), $originHosts, true);
+    }
+
+    private function listsAgent(Actor $actor): bool
+    {
+        return in_array(self::agentIdentity((string) $actor->identity), array_map(self::agentIdentity(...), $this->strings('allowed_agents')), true);
     }
 
     /**

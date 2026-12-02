@@ -7,6 +7,7 @@ namespace Itxshakil\FormShield;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\Carbon;
+use Itxshakil\FormShield\Agents\KeyDirectory;
 use Itxshakil\FormShield\Classifiers\Classification;
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
@@ -58,9 +59,13 @@ use Throwable;
  *
  * A verified agent (a Web Bot Auth signature, else a bot the edge verified)
  * is the actor, and the policy's agent rule shapes steps 2 to 4: `block`
- * quarantines it right after the caps; `score` skips `too_fast` and `no_js`;
- * `allow` also skips the token checks, `header_mismatch` and `behaviour`.
- * Caps, bans, the honeypot and the content signals always apply.
+ * quarantines it right after the caps. A known agent (listed in
+ * `allowed_agents`, or the well-known directory of an `agents.origins`
+ * origin) skips `too_fast` and `no_js` under `score`; under `allow`, which
+ * applies only to listed agents, it also skips the token checks,
+ * `header_mismatch` and `behaviour`. An unknown verified agent is scored
+ * like anyone else. Caps, bans, the honeypot and the content signals
+ * always apply.
  *
  * A submission marked `withChallengeSolved()` (the replay of a challenge the
  * sender solved) skips the token checks, which its first pass already made,
@@ -172,6 +177,22 @@ final class Inspector implements InspectorContract
         return $identity === null ? null : Actor::agent($identity);
     }
 
+    /** @return list<string> The hosts of `agents.origins`, whose well-known directories are known agents. */
+    private function agentOriginHosts(): array
+    {
+        $hosts = [];
+
+        foreach (Value::strings($this->config->get('form-shield.agents.origins')) as $origin) {
+            $normalised = KeyDirectory::origin($origin);
+
+            if ($normalised !== null) {
+                $hosts[] = substr($normalised, strlen('https://'));
+            }
+        }
+
+        return $hosts;
+    }
+
     /**
      * Count the submission against the caps, unless the middleware already
      * did. Returns the rate-limited verdict when it is over an enforced cap;
@@ -213,6 +234,9 @@ final class Inspector implements InspectorContract
         $findings = [];
         $agent = $this->agentActor($submission, $profile, $findings);
         $rule = $agent === null ? null : $profile->agentRule($agent);
+        // Only a known agent is spared the timing and JavaScript penalties:
+        // anyone with a domain can publish keys and verify.
+        $known = $agent !== null && $profile->knowsAgent($agent, $this->agentOriginHosts());
 
         // A blocked agent is quarantined like any spam, with the same
         // response. The block is this form's choice, so it is no strike.
@@ -254,15 +278,15 @@ final class Inspector implements InspectorContract
                     return Verdict::make(Action::Expired, Actor::unknown(), [], $profile->name, threat: $profile->threat());
                 }
 
-                // An agent fills a form at machine speed: timing says nothing about it.
-                if ($agent === null && $elapsed < $profile->int('min_seconds', 3)) {
+                // A known agent fills a form at machine speed: timing says nothing about it.
+                if (! $known && $elapsed < $profile->int('min_seconds', 3)) {
                     $findings[] = new Finding(Reason::TooFast->value, 0, true);
                 }
             }
         }
 
         $actor = $agent ?? ($solved || ($tokenValid && $scriptRan) ? Actor::human() : Actor::unknown());
-        $skips = array_map(static fn (BuiltInSignal $signal): string => $signal->value, $rule === null ? [] : self::AGENT_SKIPS[$rule] ?? []);
+        $skips = array_map(static fn (BuiltInSignal $signal): string => $signal->value, $rule === null || ! $known ? [] : self::AGENT_SKIPS[$rule] ?? []);
 
         foreach ($this->signals->hard() as $name => $signal) {
             if ($profile->enabled($name)) {

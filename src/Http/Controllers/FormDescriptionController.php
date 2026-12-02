@@ -81,7 +81,7 @@ final class FormDescriptionController
     private function agents(Policy $policy, Config $config): array
     {
         $verifies = Value::bool($config->get('form-shield.agents.enabled'));
-        $rule = $policy->agentPolicy();
+        $rule = $policy->agentPolicyInEffect();
 
         $agents = [
             'policy' => $rule,

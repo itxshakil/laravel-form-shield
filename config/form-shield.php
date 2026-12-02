@@ -395,14 +395,17 @@ return [
 
     /*
     | What a form does with a verified agent: one whose Web Bot Auth signature
-    | verified, or a bot the edge verified. 'score' (the default) scores it
-    | like anyone, without the JavaScript and timing penalties. 'allow' also
-    | waives the token and the header and behaviour signals. 'block'
-    | quarantines it, with the same success-looking response. Rate caps, bans
-    | and content signals always apply. `allowed_agents` limits 'allow' to the
-    | listed identities, such as 'agent.example'; any other agent is scored.
-    | Both can be set per profile, or with a policy's allowAgents(),
-    | scoreAgents() and blockAgents(). See docs/agents.md.
+    | verified, or a bot the edge verified. Verified proves key ownership, not
+    | trust, so only known agents (listed in `allowed_agents`, or from an
+    | `agents.origins` origin) are treated differently. 'score' (the default)
+    | scores a known agent without the JavaScript and timing penalties, and
+    | any other like anyone. 'allow' also waives the token and the header and
+    | behaviour signals, for the listed identities only, such as
+    | 'agent.example'; with an empty list it acts as 'score'. 'block'
+    | quarantines every verified agent, with the same success-looking
+    | response. Rate caps, bans and content signals always apply. Both can be
+    | set per profile, or with a policy's allowAgents(), scoreAgents() and
+    | blockAgents(). See docs/agents.md.
     */
 
     'agent_policy' => 'score',
