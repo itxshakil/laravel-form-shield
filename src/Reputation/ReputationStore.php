@@ -73,8 +73,11 @@ final class ReputationStore
     /** One write in this many prunes, on its way out. */
     private const PRUNE_ODDS = 100;
 
-    /** The most rows one prune looks at, the longest unchanged first. */
+    /** The most rows one prune deletes. */
     private const PRUNE_BATCH = 1000;
+
+    /** Rows with a count of 2^20 or more are never pruned: they take years to fade. */
+    private const PRUNE_MAX_BITS = 20;
 
     public function __construct(
         private readonly DatabaseManager $db,
@@ -133,33 +136,39 @@ final class ReputationStore
     }
 
     /**
-     * Delete the learned rows whose decayed spam and ham are both under
-     * PRUNE_BELOW, among the longest unchanged. Decay can't be computed
-     * portably in SQL, so it is computed here and the rows are deleted by id.
-     * In its own transaction: a failure is reported, rolls back alone, and
-     * never undoes the label.
+     * Delete up to PRUNE_BATCH learned rows whose decayed spam and ham are
+     * both under PRUNE_BELOW. Decay can't be computed portably in SQL, so
+     * the rows are matched by size and age instead: a count under 2^n, last
+     * written more than n + log2(1 / PRUNE_BELOW) half-lives ago, has decayed
+     * under PRUNE_BELOW. Every row matched has faded, so a prune never
+     * stalls on old rows that have not; a row is pruned at most one
+     * half-life after it fades. In its own transaction: a failure is
+     * reported, rolls back alone, and never undoes the label.
      */
     private function prune(ConnectionInterface $connection, Carbon $now): void
     {
-        try {
-            $connection->transaction(function () use ($connection, $now): void {
-                $faded = [];
+        $halfLife = $this->halfLife() * 86400;
+        $fadeHalfLives = log(1 / self::PRUNE_BELOW, 2);
 
-                $rows = $connection->table(ReputationTable::NAME)
+        try {
+            $connection->transaction(function () use ($connection, $now, $halfLife, $fadeHalfLives): void {
+                $faded = $connection->table(ReputationTable::NAME)
                     ->whereNull('policy')
-                    ->orderBy('updated_at')
+                    ->where(static function (Builder $query) use ($now, $halfLife, $fadeHalfLives): void {
+                        for ($bits = 0; $bits <= self::PRUNE_MAX_BITS; $bits++) {
+                            $before = $now->copy()->subSeconds((int) ceil(($bits + $fadeHalfLives) * $halfLife));
+                            $below = 2 ** $bits;
+
+                            $query->orWhere(static fn (Builder $query): Builder => $query
+                                ->where('updated_at', '<', $before)
+                                ->where('spam', '<', $below)
+                                ->where('ham', '<', $below));
+                        }
+                    })
                     ->orderBy('id')
                     ->limit(self::PRUNE_BATCH)
-                    ->get(['id', 'spam', 'ham', 'updated_at']);
-
-                foreach ($rows as $row) {
-                    $updated = $this->updatedAt($row->updated_at, $now);
-
-                    if ($this->decay(Value::float($row->spam), $updated, $now) < self::PRUNE_BELOW
-                        && $this->decay(Value::float($row->ham), $updated, $now) < self::PRUNE_BELOW) {
-                        $faded[] = $row->id;
-                    }
-                }
+                    ->pluck('id')
+                    ->all();
 
                 if ($faded !== []) {
                     $connection->table(ReputationTable::NAME)->whereIn('id', $faded)->delete();
@@ -228,8 +237,8 @@ final class ReputationStore
             $rows = [...$rows, ...$connection->table(ReputationTable::NAME)
                 ->whereNull('policy')
                 ->where('kind', 'fingerprint')
-                ->where('updated_at', '>=', $now->copy()->subDays(self::READ_HALF_LIVES * $this->halfLife()))
-                ->orderByDesc('updated_at')
+                ->where('seen_at', '>=', $now->copy()->subDays(self::READ_HALF_LIVES * $this->halfLife()))
+                ->orderByDesc('seen_at')
                 ->orderByDesc('id')
                 ->limit(max(1, $maxScan))
                 ->get(['kind', 'key', 'spam', 'ham', 'updated_at'])

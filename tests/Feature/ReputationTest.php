@@ -337,6 +337,47 @@ final class ReputationTest extends TestCase
     }
 
     #[Test]
+    public function the_prune_gets_past_old_rows_that_have_not_faded(): void
+    {
+        $old = Carbon::now()->subDays(400);
+        // More old, heavy rows than one prune looks at, all older than the faded one.
+        foreach (array_chunk(range(1, 1001), 250) as $chunk) {
+            DB::table(ReputationTable::NAME)->insert(array_map(static fn (int $i): array => [
+                'kind' => 'ip', 'key' => 'heavy'.$i, 'spam' => 1_000_000, 'ham' => 0, 'seen_at' => $old, 'updated_at' => $old,
+            ], $chunk));
+        }
+        $faded = Carbon::now()->subDays(200);
+        DB::table(ReputationTable::NAME)->insert(['kind' => 'ip', 'key' => 'faded', 'spam' => 1, 'ham' => 0, 'seen_at' => $faded, 'updated_at' => $faded]);
+
+        Lottery::alwaysWin();
+
+        try {
+            Inquiry::createWithVerdict(['email' => 'p@example.com', 'message' => 'x'], Verdict::clean())->markAsSpam();
+        } finally {
+            Lottery::determineResultNormally();
+        }
+
+        self::assertSame(0, DB::table(ReputationTable::NAME)->where('key', 'faded')->count());
+        self::assertSame(1001, DB::table(ReputationTable::NAME)->where('key', 'like', 'heavy%')->count());
+    }
+
+    #[Test]
+    public function the_fingerprint_scan_reads_the_most_recently_seen(): void
+    {
+        [$first, $second] = ParaphrasedSpam::campaigns()['explainer_video'];
+        $row = static fn (string $key, Carbon $seen, Carbon $updated): array => [
+            'kind' => 'fingerprint', 'key' => $key, 'bucket' => 0, 'spam' => 5, 'ham' => 0, 'seen_at' => $seen, 'updated_at' => $updated,
+        ];
+        DB::table(ReputationTable::NAME)->insert([
+            $row(Hasher::fingerprint(SimHash::of($first)), Carbon::now()->subMinute(), Carbon::now()->subHours(2)),
+            $row(str_repeat('0', 16), Carbon::now()->subHour(), Carbon::now()->subHour()),
+        ]);
+        config()->set('form-shield.signals.reputation.options.max_scan', 1);
+
+        self::assertSame(['fingerprint'], $this->reputation($this->inspect(overrides: ['message' => $second]))?->evidence['kinds']);
+    }
+
+    #[Test]
     public function a_failed_prune_is_reported_and_keeps_the_review(): void
     {
         Exceptions::fake();
