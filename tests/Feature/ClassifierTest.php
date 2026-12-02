@@ -17,6 +17,7 @@ use Itxshakil\FormShield\Events\SubmissionRescored;
 use Itxshakil\FormShield\Facades\FormShield;
 use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\FormShield as FormShieldManager;
+use Itxshakil\FormShield\Inspector;
 use Itxshakil\FormShield\Models\ShieldSubmission;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
@@ -326,6 +327,27 @@ final class ClassifierTest extends TestCase
         self::assertSame(['classifier'], $injection[0]->evidence['patterns']);
         self::assertSame(0, $injection[0]->weight);
         self::assertSame(['injection_like' => 0], $this->latest()->spam_signals);
+    }
+
+    #[Test]
+    public function a_rescore_run_again_does_not_count_the_classifier_twice(): void
+    {
+        // Still in the grey zone after the classifier's 3: a second pass would ask again.
+        config()->set('form-shield.threshold', 6);
+        config()->set('form-shield.classifier.grey_zone', 4);
+        $this->fakeReply(0.9);
+
+        $this->inspect(['email' => 'jane@mailinator.com']);
+        $row = $this->latest();
+        self::assertSame(['disposable_email' => 2, 'classifier' => 3], $row->spam_signals);
+        self::assertSame(5, $row->spam_score);
+        self::assertFalse($row->is_spam);
+
+        $again = app(Inspector::class)->rescore(Submission::fromArray($this->humanPayload(['email' => 'jane@mailinator.com'])), Verdict::fromRecord($row), 'default');
+
+        self::assertSame(['disposable_email' => 2, 'classifier' => 3], $again->signals);
+        self::assertSame(5, $again->score);
+        self::assertTrue($again->passes());
     }
 
     #[Test]

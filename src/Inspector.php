@@ -348,16 +348,26 @@ final class Inspector implements InspectorContract
      * rebuilt from a redacted snapshot without the address: a quarantine
      * found here is no strike toward a ban.
      *
+     * A re-score run again on its own result gives the same verdict: what
+     * an earlier re-score added (the queued deferred signals and the
+     * classifier) is dropped before they run again. The stored
+     * `injection_like` stays as it was.
+     *
      * @param  Verdict  $before  The stored verdict, from `Verdict::fromRecord()`.
      * @param  string  $policy  The policy the re-score was queued for.
      */
     public function rescore(Submission $submission, Verdict $before, string $policy): Verdict
     {
         $profile = $this->policies->resolve($policy, Value::map($this->config->get('form-shield')));
+        $rerun = [Classification::SIGNAL, ...array_values(array_filter(
+            array_keys($this->signals->deferred()),
+            static fn (string $name): bool => ! self::inline($profile, $name),
+        ))];
         // The first pass judged the band on a partial score: judge it again.
         $findings = array_values(array_filter(
             $before->findings,
-            static fn (Finding $finding): bool => $finding->signal !== Finding::WOULD_CHALLENGE,
+            static fn (Finding $finding): bool => $finding->signal !== Finding::WOULD_CHALLENGE
+                && ! in_array($finding->signal, $rerun, true),
         ));
         $this->runDeferred($submission, $profile, $findings, $this->hasEnforcedHard($findings), inline: false);
         $this->classification->classify($submission, $profile, $findings);

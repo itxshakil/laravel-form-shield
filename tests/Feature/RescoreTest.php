@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Itxshakil\FormShield\Contracts\DeferredSignal;
@@ -24,6 +25,7 @@ use Itxshakil\FormShield\Tests\Fixtures\Inquiry;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 
 final class RescoreTest extends TestCase
 {
@@ -170,13 +172,77 @@ final class RescoreTest extends TestCase
         $row = ShieldSubmission::query()->firstOrFail();
         $row->markAsHam('reviewer-1');
 
-        Queue::pushedJobs()[RescoreSubmission::class][0]['job']->handle(app(Inspector::class), config(), app('events'));
+        Queue::pushedJobs()[RescoreSubmission::class][0]['job']->handle(app(Inspector::class), config(), app('events'), app('cache'));
 
         $row->refresh();
         self::assertFalse($row->is_spam);
         self::assertSame('reviewer', $row->spam_source->value);
         self::assertSame('reviewer-1', $row->reviewed_by);
         self::assertSame([], $this->mx->lookups);
+    }
+
+    #[Test]
+    public function a_rescore_run_again_on_its_own_result_changes_nothing(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        $this->mx->deadDomains = ['nowhere.test'];
+
+        FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+        $job = Queue::pushedJobs()[RescoreSubmission::class][0]['job'];
+        $row = ShieldSubmission::query()->firstOrFail();
+
+        $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+        $first = $row->fresh()?->only(['is_spam', 'spam_score', 'spam_signals', 'spam_action', 'spam_reason']);
+        self::assertSame(['no_mx' => 2], $first['spam_signals'] ?? null);
+
+        // A redelivery after the claim has gone: the result must not stack on itself.
+        Cache::flush();
+        $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        self::assertSame($first, $row->fresh()?->only(['is_spam', 'spam_score', 'spam_signals', 'spam_action', 'spam_reason']));
+    }
+
+    #[Test]
+    public function a_redelivered_rescore_is_a_no_op(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        $this->mx->deadDomains = ['nowhere.test'];
+        Event::fake([SubmissionRescored::class]);
+
+        FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+        $job = Queue::pushedJobs()[RescoreSubmission::class][0]['job'];
+
+        $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+        $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        self::assertSame(['nowhere.test'], $this->mx->lookups);
+        Event::assertDispatchedTimes(SubmissionRescored::class, 1);
+    }
+
+    #[Test]
+    public function a_rescore_that_fails_before_saving_can_run_again(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        $this->mx->deadDomains = ['nowhere.test'];
+
+        FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+        $job = Queue::pushedJobs()[RescoreSubmission::class][0]['job'];
+
+        ShieldSubmission::saving(static fn (): bool => throw new RuntimeException('database went away'));
+
+        try {
+            $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+            self::fail('The save should have thrown.');
+        } catch (RuntimeException) {
+        }
+
+        ShieldSubmission::flushEventListeners();
+        $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        self::assertSame(['no_mx' => 2], ShieldSubmission::query()->firstOrFail()->spam_signals);
     }
 
     #[Test]
@@ -192,7 +258,7 @@ final class RescoreTest extends TestCase
         $row->forceFill(['spam_profile' => 'default'])->save();
         $job = Queue::pushedJobs()[RescoreSubmission::class][0]['job'];
 
-        (new RescoreSubmission($row, 'strict', $job->snapshot))->handle(app(Inspector::class), config(), app('events'));
+        (new RescoreSubmission($row, 'strict', $job->snapshot))->handle(app(Inspector::class), config(), app('events'), app('cache'));
 
         $row->refresh();
         self::assertTrue($row->is_spam);

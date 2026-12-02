@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Jobs;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -19,6 +20,7 @@ use Itxshakil\FormShield\SubmissionSnapshot;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Verdict;
 use LogicException;
+use Throwable;
 
 /**
  * Runs the deferred (networked) signals after the response, on a stored record,
@@ -32,6 +34,11 @@ use LogicException;
  *
  * A row a reviewer already decided is left alone: the person's call stands.
  * Without a stored record, deferred signals don't run (see `options.inline`).
+ *
+ * A record is re-scored once: the job claims it in the cache (the
+ * `form-shield.cache_store`, else the default store) before it runs, so a
+ * redelivered copy does nothing, and gives the claim back when it fails
+ * before the save, so a retry still runs.
  */
 final class RescoreSubmission implements ShouldQueue
 {
@@ -42,6 +49,9 @@ final class RescoreSubmission implements ShouldQueue
 
     public bool $deleteWhenMissingModels = true;
 
+    /** How long a record's claim is kept: past any queue's retry window. */
+    private const CLAIM_SECONDS = 7 * 86400;
+
     /** @param  Model  $record  A model using HasSpamVerdict. */
     public function __construct(
         public readonly Model $record,
@@ -49,7 +59,7 @@ final class RescoreSubmission implements ShouldQueue
         public readonly SubmissionSnapshot $snapshot,
     ) {}
 
-    public function handle(Inspector $inspector, Config $config, Dispatcher $events): void
+    public function handle(Inspector $inspector, Config $config, Dispatcher $events, CacheFactory $caches): void
     {
         if (! method_exists($this->record, 'applyVerdict')) {
             throw new LogicException(sprintf('%s must use the HasSpamVerdict trait to be re-scored.', $this->record::class));
@@ -62,12 +72,26 @@ final class RescoreSubmission implements ShouldQueue
             return;
         }
 
-        $before = Verdict::fromRecord($record);
-        $submission = Submission::fromArray($this->snapshot->input, null, $this->snapshot->userAgent);
-        $after = $inspector->rescore($submission, $before, $this->policy);
+        $cache = $caches->store(Value::string($config->get('form-shield.cache_store')) ?: null);
+        $key = $record->getKey();
+        $claim = 'form-shield:rescored:'.hash('xxh128', $record::class.'|'.(is_scalar($key) ? (string) $key : ''));
 
-        $record->applyVerdict($after);
-        $record->save();
+        if (! $cache->add($claim, true, self::CLAIM_SECONDS)) {
+            return;
+        }
+
+        try {
+            $before = Verdict::fromRecord($record);
+            $submission = Submission::fromArray($this->snapshot->input, null, $this->snapshot->userAgent);
+            $after = $inspector->rescore($submission, $before, $this->policy);
+
+            $record->applyVerdict($after);
+            $record->save();
+        } catch (Throwable $e) {
+            $cache->forget($claim);
+
+            throw $e;
+        }
 
         if (Value::bool($config->get('form-shield.events', true), true)) {
             $events->dispatch(new SubmissionRescored($record, $before, $after));
