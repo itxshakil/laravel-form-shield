@@ -8,7 +8,7 @@
         {
             "name": "plain parked id",
             "input": {
-                "parked_id": "parked-1",
+                "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
                 "now": 1791028800,
                 "random_hex": "000102030405060708090a0b",
                 "number": 42
@@ -16,19 +16,19 @@
             "expected": {
                 "payload": {
                     "algorithm": "SHA-256",
-                    "challenge": "ee2ebf96537aee947e39eb91c485859ed42e66590410a568dbbc6688ddc50d05",
-                    "salt": "000102030405060708090a0b?expires=1791029400&parked=parked-1",
-                    "signature": "bd52e9842b146c8cde859e25ebe8b55fb89bf74dba02fb498ce48c315693f1b3",
+                    "challenge": "110585995e0cf161dab3a5290ababce5ad88d3892c776339c9ffb4f820158aef",
+                    "salt": "000102030405060708090a0b?expires=1791029400&parked=kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
+                    "signature": "df92bedd43216316d845010de330e63bada5d7dcab639fab30add68650124ea7",
                     "maxnumber": 1000
                 },
                 "expires_at": 1791029400,
-                "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6ImJkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ=="
+                "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiZGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9"
             }
         },
         {
-            "name": "parked id that needs percent-encoding",
+            "name": "secret number zero, parked id ending in digits",
             "input": {
-                "parked_id": "id with/ä+1~*'",
+                "parked_id": "0000000000zzzzzzzzzzZZZZZZZZZZ9999999999",
                 "now": 1791028800,
                 "random_hex": "a0a1a2a3a4a5a6a7a8a9aaab",
                 "number": 0
@@ -36,13 +36,13 @@
             "expected": {
                 "payload": {
                     "algorithm": "SHA-256",
-                    "challenge": "37cd4a517e89e018b4356f85dc5f51e6815b9e3cc7627cbfb9edbf9472991417",
-                    "salt": "a0a1a2a3a4a5a6a7a8a9aaab?expires=1791029400&parked=id%20with%2F%C3%A4%2B1~%2A%27",
-                    "signature": "99fb84c943514184d27190a20a9fcc410447ff1916e5047ef2fec94b4aaa084d",
+                    "challenge": "8eba3e9bf01ab03441754761bd0dc73f937be00a3eaa9bf847c08527551e631d",
+                    "salt": "a0a1a2a3a4a5a6a7a8a9aaab?expires=1791029400&parked=0000000000zzzzzzzzzzZZZZZZZZZZ9999999999",
+                    "signature": "b6ba16951338e98028128dee839ddb4b9913bc03d5572d1d7de0eef91a84ffb7",
                     "maxnumber": 1000
                 },
                 "expires_at": 1791029400,
-                "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMzdjZDRhNTE3ZTg5ZTAxOGI0MzU2Zjg1ZGM1ZjUxZTY4MTViOWUzY2M3NjI3Y2JmYjllZGJmOTQ3Mjk5MTQxNyIsIm51bWJlciI6MCwic2FsdCI6ImEwYTFhMmEzYTRhNWE2YTdhOGE5YWFhYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPWlkJTIwd2l0aCUyRiVDMyVBNCUyQjF+JTJBJTI3Iiwic2lnbmF0dXJlIjoiOTlmYjg0Yzk0MzUxNDE4NGQyNzE5MGEyMGE5ZmNjNDEwNDQ3ZmYxOTE2ZTUwNDdlZjJmZWM5NGI0YWFhMDg0ZCJ9"
+                "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiOGViYTNlOWJmMDFhYjAzNDQxNzU0NzYxYmQwZGM3M2Y5MzdiZTAwYTNlYWE5YmY4NDdjMDg1Mjc1NTFlNjMxZCIsIm51bWJlciI6MCwic2FsdCI6ImEwYTFhMmEzYTRhNWE2YTdhOGE5YWFhYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPTAwMDAwMDAwMDB6enp6enp6enp6WlpaWlpaWlpaWjk5OTk5OTk5OTkiLCJzaWduYXR1cmUiOiJiNmJhMTY5NTEzMzhlOTgwMjgxMjhkZWU4MzlkZGI0Yjk5MTNiYzAzZDU1NzJkMWQ3ZGUwZWVmOTFhODRmZmI3In0="
             }
         },
         {
@@ -71,9 +71,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "valid",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6ImJkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiZGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9",
             "expected": [
                 true
             ]
@@ -82,9 +82,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "replayed",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6ImJkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiZGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9",
             "expected": [
                 true,
                 false
@@ -93,10 +93,10 @@
         {
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
-            "name": "valid, percent-encoded parked id",
-            "parked_id": "id with/ä+1~*'",
+            "name": "valid, secret number zero",
+            "parked_id": "0000000000zzzzzzzzzzZZZZZZZZZZ9999999999",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMzdjZDRhNTE3ZTg5ZTAxOGI0MzU2Zjg1ZGM1ZjUxZTY4MTViOWUzY2M3NjI3Y2JmYjllZGJmOTQ3Mjk5MTQxNyIsIm51bWJlciI6MCwic2FsdCI6ImEwYTFhMmEzYTRhNWE2YTdhOGE5YWFhYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPWlkJTIwd2l0aCUyRiVDMyVBNCUyQjF+JTJBJTI3Iiwic2lnbmF0dXJlIjoiOTlmYjg0Yzk0MzUxNDE4NGQyNzE5MGEyMGE5ZmNjNDEwNDQ3ZmYxOTE2ZTUwNDdlZjJmZWM5NGI0YWFhMDg0ZCJ9",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiOGViYTNlOWJmMDFhYjAzNDQxNzU0NzYxYmQwZGM3M2Y5MzdiZTAwYTNlYWE5YmY4NDdjMDg1Mjc1NTFlNjMxZCIsIm51bWJlciI6MCwic2FsdCI6ImEwYTFhMmEzYTRhNWE2YTdhOGE5YWFhYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPTAwMDAwMDAwMDB6enp6enp6enp6WlpaWlpaWlpaWjk5OTk5OTk5OTkiLCJzaWduYXR1cmUiOiJiNmJhMTY5NTEzMzhlOTgwMjgxMjhkZWU4MzlkZGI0Yjk5MTNiYzAzZDU1NzJkMWQ3ZGUwZWVmOTFhODRmZmI3In0=",
             "expected": [
                 true
             ]
@@ -116,9 +116,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "one second before expiry",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791029399,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6ImJkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiZGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9",
             "expected": [
                 true
             ]
@@ -127,9 +127,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "at expiry",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791029400,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6ImJkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiZGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9",
             "expected": [
                 false
             ]
@@ -138,9 +138,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "wrong number",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDMsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6ImJkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDMsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiZGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9",
             "expected": [
                 false
             ]
@@ -149,9 +149,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "number as a JSON float",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIuMCwic2FsdCI6IjAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPXBhcmtlZC0xIiwic2lnbmF0dXJlIjoiYmQ1MmU5ODQyYjE0NmM4Y2RlODU5ZTI1ZWJlOGI1NWZiODliZjc0ZGJhMDJmYjQ5OGNlNDhjMzE1NjkzZjFiMyJ9",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIuMCwic2FsdCI6IjAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPWtYN1FtMkx3OVJ0QjR2TmM4WWhKM3NEZjZHelAxYUV1NVdvSzBpYWEiLCJzaWduYXR1cmUiOiJkZjkyYmVkZDQzMjE2MzE2ZDg0NTAxMGRlMzMwZTYzYmFkYTVkN2RjYWI2MzlmYWIzMGFkZDY4NjUwMTI0ZWE3In0=",
             "expected": [
                 false
             ]
@@ -160,9 +160,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "number as a JSON string",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6IjQyIiwic2FsdCI6IjAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPXBhcmtlZC0xIiwic2lnbmF0dXJlIjoiYmQ1MmU5ODQyYjE0NmM4Y2RlODU5ZTI1ZWJlOGI1NWZiODliZjc0ZGJhMDJmYjQ5OGNlNDhjMzE1NjkzZjFiMyJ9",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6IjQyIiwic2FsdCI6IjAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPWtYN1FtMkx3OVJ0QjR2TmM4WWhKM3NEZjZHelAxYUV1NVdvSzBpYWEiLCJzaWduYXR1cmUiOiJkZjkyYmVkZDQzMjE2MzE2ZDg0NTAxMGRlMzMwZTYzYmFkYTVkN2RjYWI2MzlmYWIzMGFkZDY4NjUwMTI0ZWE3In0=",
             "expected": [
                 false
             ]
@@ -171,9 +171,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "tampered signature",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6IjBkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiMGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9",
             "expected": [
                 false
             ]
@@ -182,9 +182,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "uppercase signature",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6IkJENTJFOTg0MkIxNDZDOENERTg1OUUyNUVCRThCNTVGQjg5QkY3NERCQTAyRkI0OThDRTQ4QzMxNTY5M0YxQjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiREY5MkJFREQ0MzIxNjMxNkQ4NDUwMTBERTMzMEU2M0JBREE1RDdEQ0FCNjM5RkFCMzBBREQ2ODY1MDEyNEVBNyJ9",
             "expected": [
                 false
             ]
@@ -193,9 +193,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "uppercase challenge",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiRUUyRUJGOTY1MzdBRUU5NDdFMzlFQjkxQzQ4NTg1OUVENDJFNjY1OTA0MTBBNTY4REJCQzY2ODhEREM1MEQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6ImJkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1RTBDRjE2MURBQjNBNTI5MEFCQUJDRTVBRDg4RDM4OTJDNzc2MzM5QzlGRkI0RjgyMDE1OEFFRiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiZGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9",
             "expected": [
                 false
             ]
@@ -204,9 +204,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "algorithm SHA-1",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMSIsImNoYWxsZW5nZSI6ImVlMmViZjk2NTM3YWVlOTQ3ZTM5ZWI5MWM0ODU4NTllZDQyZTY2NTkwNDEwYTU2OGRiYmM2Njg4ZGRjNTBkMDUiLCJudW1iZXIiOjQyLCJzYWx0IjoiMDAwMTAyMDMwNDA1MDYwNzA4MDkwYTBiP2V4cGlyZXM9MTc5MTAyOTQwMCZwYXJrZWQ9cGFya2VkLTEiLCJzaWduYXR1cmUiOiJiZDUyZTk4NDJiMTQ2YzhjZGU4NTllMjVlYmU4YjU1ZmI4OWJmNzRkYmEwMmZiNDk4Y2U0OGMzMTU2OTNmMWIzIn0=",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMSIsImNoYWxsZW5nZSI6IjExMDU4NTk5NWUwY2YxNjFkYWIzYTUyOTBhYmFiY2U1YWQ4OGQzODkyYzc3NjMzOWM5ZmZiNGY4MjAxNThhZWYiLCJudW1iZXIiOjQyLCJzYWx0IjoiMDAwMTAyMDMwNDA1MDYwNzA4MDkwYTBiP2V4cGlyZXM9MTc5MTAyOTQwMCZwYXJrZWQ9a1g3UW0yTHc5UnRCNHZOYzhZaEozc0RmNkd6UDFhRXU1V29LMGlhYSIsInNpZ25hdHVyZSI6ImRmOTJiZWRkNDMyMTYzMTZkODQ1MDEwZGUzMzBlNjNiYWRhNWQ3ZGNhYjYzOWZhYjMwYWRkNjg2NTAxMjRlYTcifQ==",
             "expected": [
                 false
             ]
@@ -215,9 +215,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "algorithm in lowercase",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJzaGEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6ImJkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJzaGEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiZGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9",
             "expected": [
                 false
             ]
@@ -226,9 +226,9 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "wrong parked id",
-            "parked_id": "parked-2",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iab",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6ImJkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiZGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9",
             "expected": [
                 false
             ]
@@ -239,9 +239,9 @@
                 "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s="
             ],
             "name": "signed with a previous key",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6ImJkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiZGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9",
             "expected": [
                 true
             ]
@@ -250,9 +250,9 @@
             "app_key": "base64:bm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm4=",
             "previous_keys": [],
             "name": "signed with a key rotated away",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6ImJkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiZGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9",
             "expected": [
                 false
             ]
@@ -271,21 +271,65 @@
         {
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
+            "name": "parked id percent-encoded in the salt",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
+            "now": 1791028810,
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiODU3YjYxNDhlOGU1ODJkYTVjMWM1ZDc1OWJjODM3NjEzOGJlNGFmNjY2NTYzZTU4OGExMGZkMzBiYjM1YjA4OSIsIm51bWJlciI6Mywic2FsdCI6IjAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPSU2Qlg3UW0yTHc5UnRCNHZOYzhZaEozc0RmNkd6UDFhRXU1V29LMGlhYSIsInNpZ25hdHVyZSI6ImY3MjFiNjczYTMwMzdjZTc4M2ZhMzg0OTRiMDE4ZDRhNjljMzgzNDRhOGZjYzkyZmE1ZDQxMmE4YzMzNjUxMzYifQ==",
+            "expected": [
+                false
+            ]
+        },
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "salt parameters in the other order",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
+            "now": 1791028810,
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiNDUzOWJkYWVjNWJhYTg4YjQ3YTIwZTJmNTRkYjA0YWFmOTY2NmMyNzdmMDI1MTM5MjQyMmM3MWIzMTk1YzIwNSIsIm51bWJlciI6Mywic2FsdCI6IjAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYj9wYXJrZWQ9a1g3UW0yTHc5UnRCNHZOYzhZaEozc0RmNkd6UDFhRXU1V29LMGlhYSZleHBpcmVzPTE3OTEwMjk0MDAiLCJzaWduYXR1cmUiOiJmYTZjODJlMWM4Y2ZiOWI0Y2M5MTlmM2UxM2Y0OWI5N2ExNDNhYjVjMDM4NmQ0ZDlkMDdkZjM5NTA0ZDMyMDE3In0=",
+            "expected": [
+                false
+            ]
+        },
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "salt with an extra parameter",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
+            "now": 1791028810,
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTJmZWIzYmQ2MTlhZTUwNGJhYWJiNzI5YzMwMWM3ZGVhZDI1NjkxNDZmMTc1M2JmNTAyZTU1ZTExODg2OTU0YiIsIm51bWJlciI6Mywic2FsdCI6IjAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPWtYN1FtMkx3OVJ0QjR2TmM4WWhKM3NEZjZHelAxYUV1NVdvSzBpYWEmeD0xIiwic2lnbmF0dXJlIjoiZjI4ZWM1OTc3MGNhNGI1NGE5MWNjODgyZWJkODkwMDBkZTA3MmFiNmU2NGE0YzhlMjkxZjA0ZGM5MzNjYTNkNCJ9",
+            "expected": [
+                false
+            ]
+        },
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "salt with uppercase hex",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
+            "now": 1791028810,
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZGY0NzA2MmQ1YzQ4MzBjODg4ZTkwNDIzNzhhNDM4NDRjZmM4Nzc5NjhjOWE3NmNhODg5YzgxMTJkNDZhMzA0YSIsIm51bWJlciI6Mywic2FsdCI6IjAwMDEwMjAzMDQwNTA2MDcwODA5MEEwQj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPWtYN1FtMkx3OVJ0QjR2TmM4WWhKM3NEZjZHelAxYUV1NVdvSzBpYWEiLCJzaWduYXR1cmUiOiJkMWQ0ZGUwYTk2ZTI3ZmY3NDY3ZjdjOGIzYmE5YWU3MzEwYWY5NTBkMDM5MmEwNDM3YWU2YTY2N2NmOGRhMzdjIn0=",
+            "expected": [
+                false
+            ]
+        },
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
             "name": "digits moved from the salt into the number",
             "parked_id": "Abc123XyZ0Abc123XyZ0Abc123XyZ0Abc123XyZ",
             "now": 1791028810,
             "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiY2FjMGM4YzcwZTMwZjMzMzA4M2JjZTcwMzBlYTE1ZWQ3YjBhNzNiMDFiMGMzY2Y4NjNkOWJhMjk2MzA3YjJhMCIsIm51bWJlciI6OTEwMDAsInNhbHQiOiJmZmVlZGRjY2JiYWE5OTg4Nzc2NjU1NDQ/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1BYmMxMjNYeVowQWJjMTIzWHlaMEFiYzEyM1h5WjBBYmMxMjNYeVoiLCJzaWduYXR1cmUiOiI2NGMwYzBlNzg4ZGZjN2E1MDBkNzg2MWEwMWI2NTVjMmYwYTI1Yzk1MTdhYTk4N2ZmNDlkZjNmY2UyZTQ1NTVmIn0=",
             "expected": [
-                true
+                false
             ]
         },
         {
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "solution in base64url",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
-            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiZWUyZWJmOTY1MzdhZWU5NDdlMzllYjkxYzQ4NTg1OWVkNDJlNjY1OTA0MTBhNTY4ZGJiYzY2ODhkZGM1MGQwNSIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI_ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1wYXJrZWQtMSIsInNpZ25hdHVyZSI6ImJkNTJlOTg0MmIxNDZjOGNkZTg1OWUyNWViZThiNTVmYjg5YmY3NGRiYTAyZmI0OThjZTQ4YzMxNTY5M2YxYjMifQ==",
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI_ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhIiwic2lnbmF0dXJlIjoiZGY5MmJlZGQ0MzIxNjMxNmQ4NDUwMTBkZTMzMGU2M2JhZGE1ZDdkY2FiNjM5ZmFiMzBhZGQ2ODY1MDEyNGVhNyJ9",
             "expected": [
                 false
             ]
@@ -294,7 +338,7 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "not base64",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
             "solution": "!!!",
             "expected": [
@@ -305,7 +349,7 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "base64 of something that is not JSON",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
             "solution": "aGVsbG8=",
             "expected": [
@@ -316,7 +360,7 @@
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
             "name": "empty",
-            "parked_id": "parked-1",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,
             "solution": "",
             "expected": [

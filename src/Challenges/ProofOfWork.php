@@ -7,6 +7,7 @@ namespace Itxshakil\FormShield\Challenges;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Carbon;
+use InvalidArgumentException;
 use Itxshakil\FormShield\Contracts\ChallengeDriver;
 use Itxshakil\FormShield\Support\CacheKey;
 use Itxshakil\FormShield\Support\CacheStore;
@@ -19,13 +20,21 @@ use RuntimeException;
  *
  * The client finds the number `n` in [0, maxnumber] where sha256(salt . n)
  * equals `challenge`. The salt carries its expiry and the parked submission id
- * (`<random>?expires=<unix>&parked=<id>`), and `signature` is an HMAC of the
- * challenge, so a solution can be checked without storing anything. Only the
- * spent salts are stored.
+ * (`<24 hex>?expires=<unix>&parked=<40 letters and digits>`), and `signature`
+ * is an HMAC of the challenge, so a solution can be checked without storing
+ * anything. Only the spent salts are stored.
+ *
+ * A solution's salt must have exactly that layout. The hash covers salt and
+ * number as one string, so a looser parse would let digits move between them.
  */
 final class ProofOfWork implements ChallengeDriver
 {
     public const NAME = 'pow';
+
+    /** A parked id: what ParkedSubmission::park() makes, and the challenge route accepts. */
+    private const PARKED_ID = '/^[A-Za-z0-9]{40}$/D';
+
+    private const SALT = '/^[0-9a-f]{24}\?expires=([0-9]+)&parked=([A-Za-z0-9]{40})$/D';
 
     public function __construct(
         private readonly Config $config,
@@ -45,11 +54,19 @@ final class ProofOfWork implements ChallengeDriver
      */
     public function issueWith(string $parkedId, string $random, int $number): Challenge
     {
+        if (preg_match(self::PARKED_ID, $parkedId) !== 1) {
+            throw new InvalidArgumentException('A parked id is 40 ASCII letters and digits.');
+        }
+
+        if (strlen($random) !== 12) {
+            throw new InvalidArgumentException('The salt takes 12 random bytes.');
+        }
+
         $key = $this->keys()[0] ?? throw new RuntimeException('Form Shield cannot issue a challenge: APP_KEY is not set.');
         $expiresAt = Carbon::now()->getTimestamp() + $this->expiresSeconds();
         $maxNumber = $this->maxNumber();
 
-        $salt = bin2hex($random).'?expires='.$expiresAt.'&parked='.rawurlencode($parkedId);
+        $salt = bin2hex($random).'?expires='.$expiresAt.'&parked='.$parkedId;
         $challenge = hash('sha256', $salt.$number);
 
         return new Challenge(self::NAME, $parkedId, [
@@ -84,15 +101,11 @@ final class ProofOfWork implements ChallengeDriver
             return false;
         }
 
-        $query = [];
-        parse_str((string) parse_url('?'.(explode('?', $salt, 2)[1] ?? ''), PHP_URL_QUERY), $query);
-        $expires = $query['expires'] ?? null;
-
-        if (! is_string($expires) || ! ctype_digit($expires) || ($query['parked'] ?? null) !== $parkedId) {
+        if (preg_match(self::SALT, $salt, $layout) !== 1 || ! hash_equals($layout[2], $parkedId)) {
             return false;
         }
 
-        $remaining = (int) $expires - Carbon::now()->getTimestamp();
+        $remaining = (int) $layout[1] - Carbon::now()->getTimestamp();
 
         return $remaining > 0 && $this->spend($salt, $remaining);
     }

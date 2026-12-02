@@ -231,13 +231,19 @@ The parked id is 40 random ASCII letters and digits.
 ### Salt layout
 
 ```
-salt = hex(12 random bytes) "?expires=" decimal(expires_at) "&parked=" percent(parked_id)
+salt = hex(12 random bytes) "?expires=" decimal(expires_at) "&parked=" parked_id
 ```
 
 - The random part is 24 lowercase hex characters.
 - `expires_at` is `now + challenge.expires_seconds`, which defaults to 600 and is at least 1.
-- `percent()` is PHP `rawurlencode`: RFC 3986 percent-encoding that leaves only `A-Z`, `a-z`, `0-9`, `-`, `_`, `.` and `~` as they are, with uppercase hex digits.
-  A space becomes `%20`, never `+`.
+- The parked id is written as it is: it is 40 ASCII letters and digits, so it needs no encoding.
+  Issuing for any other parked id fails.
+
+The salt therefore matches this regular expression, anchored at both ends:
+
+```
+^[0-9a-f]{24}\?expires=([0-9]+)&parked=([A-Za-z0-9]{40})$
+```
 
 The secret is a uniform random integer in `[0, maxnumber]`, both ends included.
 It is not sent.
@@ -279,10 +285,10 @@ The steps run in this order, and any failure rejects the solution:
 6. `hex(SHA-256(salt || decimal(number)))` must equal `challenge`, compared in constant time.
    Comparison is byte for byte, so an uppercase `challenge` fails.
 7. `hex(HMAC-SHA256(key, challenge))` must equal `signature` for one of the `form-shield-challenge` keys, also byte for byte.
-8. Take the part of `salt` after its first `?`, and cut it at the first `#`.
-   Parse it as an `application/x-www-form-urlencoded` query with PHP `parse_str`: split on `&`, decode `+` as a space and `%XX` as a byte, and keep the last of repeated names.
-9. `expires` must be a string of one or more ASCII digits.
-10. `parked` must be a string equal to the parked id in the URL, byte for byte.
+8. `salt` must match the salt layout's regular expression exactly, with nothing before or after it.
+   Nothing in it is decoded: a percent-encoded character, another parameter order, an extra parameter or uppercase hex fails.
+9. `expires` is the first group of that match.
+10. The second group must equal the parked id in the URL, byte for byte.
 11. `remaining = expires - now` must be greater than 0.
     A solution is rejected in the second it expires.
 12. Spend the salt (see below).
@@ -301,8 +307,8 @@ A solution passes once.
 
 The challenge hash covers `salt || decimal(number)` as one string, so it does not fix where the salt ends.
 When the parked id ends in a digit, a client can move that digit from the end of the salt to the front of the number and keep the same hash and signature.
-The salt then names a parked id one character shorter.
-Parked ids are always 40 characters, so the shorter id never names a parked submission, and the vector `digits moved from the salt into the number` pins this behaviour.
+The salt then names a parked id of 39 characters, which the salt layout refuses, so the solution fails at step 8.
+The vector `digits moved from the salt into the number` pins this.
 
 ### Vectors
 
@@ -310,7 +316,7 @@ Parked ids are always 40 characters, so the shorter id never names a parked subm
 
 - `issue` gives the parked id, the time, the 12 random bytes and the secret, with the payload, the expiry and the solution the browser scripts post.
 - `verify` gives a solution, the parked id, the time and the keys, then the result of each successive verification.
-  The cases include a wrong number, a float number, a tampered signature, an uppercase challenge, a wrong parked id, an expired challenge, a replay and a retired key.
+  The cases include a wrong number, a float number, a tampered signature, an uppercase challenge, a wrong parked id, an expired challenge, a replay, a retired key, and correctly signed salts that break the layout: a percent-encoded parked id, parameters in another order, an extra parameter, uppercase hex and digits moved into the number.
 
 ## 3. Campaign fingerprint (SimHash)
 

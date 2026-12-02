@@ -198,7 +198,7 @@ final class ChallengeDriversTest extends TestCase
 
         self::assertInstanceOf(ProofOfWork::class, $manager->forPolicy());
         self::assertInstanceOf(ProofOfWork::class, $manager->forPolicy());
-        self::assertSame('pow', $manager->forPolicy()->issue('parked-1')->driver);
+        self::assertSame('pow', $manager->forPolicy()->issue(str_repeat('a', 40))->driver);
 
         Log::shouldHaveReceived('warning')->once();
     }
