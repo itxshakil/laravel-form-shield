@@ -406,6 +406,32 @@ PHP);
     }
 
     #[Test]
+    public function a_component_tag_over_several_lines_is_read_whole(): void
+    {
+        file_put_contents($this->root.'/resources/views/contact.blade.php', implode("\n", [
+            '<form>',
+            '<x-form-shield',
+            '    id="contact-shield"',
+            '    profile="contact" />',
+            '<x-form-shield',
+            '    :class="$form->shieldClass"',
+            '/>',
+            '<x-form-shield :data="$form->extra" :profile="$form->policy" />',
+            '</form>',
+        ])."\n");
+
+        $output = $this->upgrade();
+
+        self::assertStringContainsString('resources/views/contact.blade.php:5', $output);
+
+        foreach ([2, 8] as $line) {
+            self::assertStringNotContainsString('resources/views/contact.blade.php:'.$line, $output);
+        }
+
+        self::assertStringContainsString('1 note(s)', $output);
+    }
+
+    #[Test]
     public function an_app_that_never_published_the_config_still_upgrades(): void
     {
         unlink($this->root.'/config/form-shield.php');

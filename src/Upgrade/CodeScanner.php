@@ -35,9 +35,13 @@ final class CodeScanner
 
     /** @var list<array{pattern: string, hint: string}> Advisory notes for PHP and Blade files. */
     private const NOTES = [
-        ['pattern' => '/<x-form-shield(?![\w-])(?![^>]*\bprofile=)/', 'hint' => self::UNBOUND_HINT.': <x-form-shield profile="contact" />'],
         ['pattern' => '/FormShield::(?:fields|fieldSet)\(\s*\)/', 'hint' => self::UNBOUND_HINT.': FormShield::fieldSet(\'contact\')'],
     ];
+
+    /** A whole `<x-form-shield>` tag, over as many lines as it takes; a quoted `>` doesn't end it. */
+    private const COMPONENT_TAG = '/<x-form-shield(?![\w-])(?:"[^"]*"|\'[^\']*\'|[^\'">])*>/';
+
+    private const COMPONENT_NOTE = self::UNBOUND_HINT.': <x-form-shield profile="contact" />';
 
     /** A script reading the shield fields the server passed it. */
     private const SCRIPT_NOTE = ['pattern' => '/\bformShield\b/', 'hint' => self::UNBOUND_HINT.' in the FormShield::fieldSet() call that feeds this script'];
@@ -76,6 +80,10 @@ final class CodeScanner
             $listensToEvents = preg_match(self::EVENT_FILE, $source) === 1;
             $importsProfile = preg_match(self::PROFILE_IMPORT, $source) === 1;
 
+            foreach ($this->unboundComponents($source) as $line) {
+                $found[] = ['file' => $file, 'line' => $line, 'hint' => self::COMPONENT_NOTE, 'note' => true];
+            }
+
             foreach (explode("\n", $source) as $index => $text) {
                 foreach (self::RULES as $rule) {
                     if (preg_match($rule['pattern'], $text) === 1) {
@@ -102,6 +110,28 @@ final class CodeScanner
         usort($found, static fn (array $a, array $b): int => [$a['file'], $a['line']] <=> [$b['file'], $b['line']]);
 
         return $found;
+    }
+
+    /**
+     * The lines where an `<x-form-shield>` tag that sets no `profile` starts.
+     *
+     * @return list<int>
+     */
+    private function unboundComponents(string $source): array
+    {
+        if (preg_match_all(self::COMPONENT_TAG, $source, $tags, PREG_OFFSET_CAPTURE) === false) {
+            return [];
+        }
+
+        $lines = [];
+
+        foreach ($tags[0] as [$tag, $offset]) {
+            if (preg_match('/(?<![\w-])profile=/', $tag) !== 1) {
+                $lines[] = substr_count($source, "\n", 0, $offset) + 1;
+            }
+        }
+
+        return $lines;
     }
 
     /**
