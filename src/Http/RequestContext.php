@@ -20,8 +20,9 @@ use Throwable;
  * headers it never saw.
  *
  * Only these headers are kept, and never stored. The edge headers named in
- * `edge.*` are kept only when the request came through a trusted proxy: from
- * anyone else they are the client's own words.
+ * `edge.*` are kept only when the request came from the edge (a trusted
+ * proxy that sent `edge.secret`, see EdgeHeaders::trusted()): from anyone
+ * else they are the client's own words. The secret itself is never kept.
  *
  * With `agents.enabled` on, the request's Web Bot Auth signature is verified
  * here, once per request, since the signature covers the request itself. A
@@ -61,8 +62,9 @@ final class RequestContext
 
         $names = self::HEADERS;
 
-        if ($request->isFromTrustedProxy()) {
-            $names = [...$names, ...EdgeHeaders::configured(app(Config::class))];
+        // Only a trusted proxy can be the edge; asked first, so a bare unit test needs no config.
+        if ($request->isFromTrustedProxy() && EdgeHeaders::trusted($request, $config = app(Config::class))) {
+            $names = [...$names, ...EdgeHeaders::configured($config)];
         }
 
         foreach ($names as $name) {

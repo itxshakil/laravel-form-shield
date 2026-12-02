@@ -290,11 +290,15 @@ return [
     | Edge adapters. The names of the request headers your CDN or app sets
     | from its own bot detection. Every name is null, which leaves its adapter
     | off. The headers are read only from a request that came through a
-    | trusted proxy: if your trusted proxies are wrong, anyone can forge them.
-    | See docs/edge.md.
+    | trusted proxy and carries `secret` in the `secret_header` header, which
+    | your edge adds to every request. A trusted address alone is not enough:
+    | cloud egress ranges are shared. Without a secret no edge header is
+    | read, and `form-shield:doctor` warns. See docs/edge.md.
     */
 
     'edge' => [
+        'secret_header' => 'X-Form-Shield-Edge-Secret',
+        'secret' => env('FORM_SHIELD_EDGE_SECRET'),
         'cloudflare' => [
             'score_header' => null,
             'verified_bot_header' => null,

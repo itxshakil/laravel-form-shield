@@ -291,8 +291,10 @@ final class AgentPolicyTest extends TestCase
     {
         config()->set('form-shield.edge.cloudflare.verified_bot_header', 'X-Edge-Verified-Bot');
         config()->set('form-shield.edge.cloudflare.verified_bot_category_header', 'X-Edge-Bot-Category');
+        config()->set('form-shield.edge.secret_header', 'X-Edge-Secret');
+        config()->set('form-shield.edge.secret', 'edge-secret');
         Request::setTrustedProxies(['10.0.0.1'], Request::HEADER_X_FORWARDED_FOR);
-        $edge = ['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.5', 'HTTP_X_EDGE_VERIFIED_BOT' => 'true', 'HTTP_X_EDGE_BOT_CATEGORY' => 'Search Engine'];
+        $edge = ['REMOTE_ADDR' => '10.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.5', 'HTTP_X_EDGE_VERIFIED_BOT' => 'true', 'HTTP_X_EDGE_BOT_CATEGORY' => 'Search Engine', 'HTTP_X_EDGE_SECRET' => 'edge-secret'];
 
         FormShield::policy('contact')->blockAgents();
         $blocked = $this->inspect($this->unsignedRequest($this->agentPayload(), $edge));

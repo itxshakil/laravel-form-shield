@@ -100,4 +100,22 @@ final class AgentDoctorTest extends TestCase
         [$code, $output] = $this->doctor();
         self::assertSame(0, $code, $output);
     }
+
+    #[Test]
+    public function edge_headers_without_a_secret_warn(): void
+    {
+        self::assertStringNotContainsString('Edge secret', $this->doctor()[1]);
+
+        config()->set('form-shield.edge.cloudflare.verified_bot_header', 'X-Edge-Verified-Bot');
+        [$code, $output] = $this->doctor();
+        self::assertSame(0, $code, $output);
+        self::assertMatchesRegularExpression('/Edge secret \.+ WARN/', $output);
+        self::assertStringContainsString('FORM_SHIELD_EDGE_SECRET', $output);
+
+        config()->set('form-shield.edge.secret', 'a-long-random-value-the-edge-sends');
+        self::assertMatchesRegularExpression('/Edge secret \.+ OK/', $this->doctor()[1]);
+
+        config()->set('form-shield.edge.secret_header', null);
+        self::assertMatchesRegularExpression('/Edge secret \.+ WARN/', $this->doctor()[1]);
+    }
 }

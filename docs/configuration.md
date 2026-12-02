@@ -33,7 +33,7 @@ The important ones:
 | `route` | disabled | The JSON fields endpoint. |
 | `hash_key` | `FORM_SHIELD_HASH_KEY` | Secret for the hashed identifiers in the log and the reputation table. Keep it apart from `APP_KEY`. |
 | `reputation` | `half_life_days` 30 | How fast review labels fade from the local reputation. See [reputation](reputation.md). |
-| `edge` | all header names `null` | The headers your Cloudflare or Vercel edge sets from its own bot detection, for the `edge_bot_score` signal. See [edge signals](edge.md). |
+| `edge` | all header names `null` | The headers your Cloudflare or Vercel edge sets from its own bot detection, for the `edge_bot_score` signal. They are read only from a trusted proxy that sends `edge.secret` (`FORM_SHIELD_EDGE_SECRET`) in the `edge.secret_header` header (`X-Form-Shield-Edge-Secret`). See [edge signals](edge.md). |
 | `agents` | off | Verifying Web Bot Auth agent signatures, which fetches each agent's key directory in a queued job. `agents.hosts` lists the hosts a signature must be made for (else the trusted hosts, else the `app.url` host), and `agents.max_signature_age` (300) is how long a signature is accepted. See [agents](agents.md). |
 | `classifier` | off | The opt-in AI classifier for grey-zone messages in the queued re-score: its driver, grey zone, spam threshold and monthly cost cap. See [AI classifier](classifier.md). |
 | `agent_policy` | `score` | What a form does with a verified agent: `allow`, `score` or `block`. See [agents](agents.md#what-a-form-does-with-a-verified-agent). |

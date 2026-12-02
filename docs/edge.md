@@ -10,16 +10,42 @@ Your edge copies its verdict into request headers.
 You tell Form Shield the header names in `edge` in `config/form-shield.php`.
 A header name left at `null` keeps that adapter off.
 
-Form Shield reads these headers only when the request came through a trusted proxy.
+Form Shield reads these headers only when the request came from your edge: through a trusted proxy, and carrying a secret that only your edge and your app know.
 From any other client they are ignored, and nothing fires.
 
-## Trusted proxies must be right
+## The edge secret
 
 Anyone can send any header.
-If your trusted proxies are misconfigured, for example set to `*` while the app is also reachable directly, a bot can send `X-Edge-Bot-Score: 99` or `X-Edge-Verified-Bot: true` itself.
-It would then pass as a human or as a verified agent.
-Trust only your CDN's address ranges, and make sure the app cannot be reached except through the edge.
-Have the edge overwrite these headers on every request, so a value sent by the client never survives.
+A trusted proxy address is not enough to tell your edge apart: Cloudflare Workers and Vercel functions share egress ranges with every other customer, and with `trustProxies(at: '*')` every client counts as a trusted proxy.
+So your edge adds a shared secret to every request it forwards, and Form Shield reads the edge headers only when the secret matches.
+
+Generate a long random value, for example with `php -r 'echo bin2hex(random_bytes(32));'`, and set it in `.env`:
+
+```dotenv
+FORM_SHIELD_EDGE_SECRET=your-long-random-value
+```
+
+```php
+'edge' => [
+    'secret_header' => 'X-Form-Shield-Edge-Secret',
+    'secret' => env('FORM_SHIELD_EDGE_SECRET'),
+    // ...
+],
+```
+
+Have the edge set `X-Form-Shield-Edge-Secret` on every request, with the "Set static" option of a Transform Rule, or with `headers.set()` in a Snippet or a Vercel function.
+The value is compared in constant time.
+Without a secret, every edge header is ignored, and `form-shield:doctor` warns while any edge header is named.
+
+The secret travels to your origin on every request, so keep the connection between the edge and your app private:
+
+- On Cloudflare, turn on [Authenticated Origin Pulls](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/), so your origin accepts TLS only from Cloudflare, or connect the origin with [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/), so it is not reachable directly at all.
+- Trust only your edge's address ranges as proxies, rather than `*`, and make sure the app cannot be reached except through the edge.
+- Have the edge overwrite every edge header on every request, so a value sent by the client never survives.
+- Rotate the secret if it ever leaks, for example into a log.
+
+A verified bot that the edge names is a known agent only when its identity, such as `cloudflare-verified:search-engine`, is listed in the form's `allowed_agents`.
+Any other edge-verified bot is scored like anyone else: see [agents](agents.md#what-a-form-does-with-a-verified-agent).
 
 ## Cloudflare
 
@@ -35,6 +61,7 @@ export default {
     const bot = request.cf?.botManagement ?? {};
     const headers = new Headers(request.headers);
 
+    headers.set('X-Form-Shield-Edge-Secret', SECRET);
     headers.set('X-Edge-Bot-Score', String(bot.score ?? ''));
     headers.set('X-Edge-Verified-Bot', String(bot.verifiedBot ?? false));
     headers.set('X-Edge-Ja4', bot.ja4 ?? '');
@@ -44,8 +71,10 @@ export default {
 };
 ```
 
+`SECRET` is the edge secret, stored as a secret of the Snippet or Worker, never in its source.
+
 With a Transform Rule, add a request header modification with the same three headers, set from `cf.bot_management.score`, `cf.bot_management.verified_bot` and `cf.bot_management.ja4`.
-Set each header with the "Set dynamic" option, so a value from the client is replaced.
+Set each header with the "Set dynamic" option, so a value from the client is replaced, and set `X-Form-Shield-Edge-Secret` with "Set static".
 
 Then name the headers:
 
@@ -80,6 +109,7 @@ import { checkBotId } from 'botid/server';
 
 const verdict = await checkBotId();
 
+headers.set('X-Form-Shield-Edge-Secret', process.env.FORM_SHIELD_EDGE_SECRET);
 headers.set('X-Edge-Botid', verdict.isVerifiedBot ? 'verified-bot' : verdict.isBot ? 'bot' : 'human');
 headers.set('X-Edge-Botid-Name', verdict.verifiedBotName ?? '');
 ```
@@ -110,6 +140,8 @@ It sets the verdict's actor instead: `agent:cloudflare-verified:<category>` or `
 The category or name is lowercased, reduced to `a-z`, `0-9` and `-`, and cut to 40 characters.
 It is `unknown` when the header is missing.
 A verified bot follows the form's agent policy, the same as a signed agent: see [agents](agents.md#what-a-form-does-with-a-verified-agent).
+It is a known agent only when its identity is listed in `allowed_agents`.
 
-The headers survive a challenge replay the same way the forwarding headers do: the replay carries them only when the request that solved the challenge came through a trusted proxy.
+The headers survive a challenge replay the same way the forwarding headers do: the replay carries them, with the edge secret, only when the request that solved the challenge came through a trusted proxy.
+They are read on the replay only when that secret matches, as on any request.
 A submission built from an array, without a request, carries no headers and stays silent.

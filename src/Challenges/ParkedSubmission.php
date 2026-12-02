@@ -156,11 +156,13 @@ final readonly class ParkedSubmission
         }
 
         $proxied = $live->isFromTrustedProxy();
+        $config = app(Config::class);
 
         // The edge headers (bot score and the like) travel like the forwarding
-        // headers: only from a trusted proxy, as they came.
+        // headers: only from a trusted proxy, as they came, with the edge's
+        // secret, so the replay is judged as the edge request it was.
         $passed = $proxied
-            ? [...self::LIVE_HEADERS, ...self::FORWARDED_HEADERS, ...EdgeHeaders::configured(app(Config::class))]
+            ? [...self::LIVE_HEADERS, ...self::FORWARDED_HEADERS, ...EdgeHeaders::configured($config), ...array_filter([EdgeHeaders::secretHeader($config)])]
             : self::LIVE_HEADERS;
 
         foreach ($passed as $name) {

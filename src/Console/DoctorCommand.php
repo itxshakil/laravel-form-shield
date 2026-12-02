@@ -15,6 +15,7 @@ use Itxshakil\FormShield\Classifiers\LaravelAiClassifier;
 use Itxshakil\FormShield\Classifiers\MonthlyBudget;
 use Itxshakil\FormShield\Config\LegacyConfig;
 use Itxshakil\FormShield\Database\ReputationTable;
+use Itxshakil\FormShield\Edge\EdgeHeaders;
 use Itxshakil\FormShield\PolicyRegistry;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
@@ -60,6 +61,7 @@ final class DoctorCommand extends Command
         $this->checkAgentOrigins($config);
         $this->checkAgentHosts($config);
         $this->checkAllowedAgents($config, $policies);
+        $this->checkEdgeSecret($config);
         $this->checkHoneypotName($config);
         $this->checkCacheStores($config);
         $this->checkProfiles($config);
@@ -336,6 +338,22 @@ final class DoctorCommand extends Command
                 );
             }
         }
+    }
+
+    /** Edge headers are read only with the shared secret: without one, the adapters are off. */
+    private function checkEdgeSecret(Config $config): void
+    {
+        if (EdgeHeaders::configured($config) === []) {
+            return;
+        }
+
+        if (EdgeHeaders::secretHeader($config) === null || Value::string($config->get('form-shield.edge.secret')) === '') {
+            $this->reportWarning('Edge secret', 'Edge headers are configured, but edge.secret_header or FORM_SHIELD_EDGE_SECRET is not set, so they are ignored. Have your edge add the secret to every request it forwards, and set it here. See docs/edge.md.');
+
+            return;
+        }
+
+        $this->reportPass('Edge secret');
     }
 
     private function checkHoneypotName(Config $config): void
