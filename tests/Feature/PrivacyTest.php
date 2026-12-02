@@ -111,6 +111,30 @@ final class PrivacyTest extends TestCase
     }
 
     #[Test]
+    public function the_export_never_writes_through_a_planted_link(): void
+    {
+        $this->log('jane@example.com');
+        $dir = sys_get_temp_dir().'/form-shield-export-'.uniqid();
+        mkdir($dir);
+        file_put_contents($dir.'/victim', 'keep me');
+        symlink($dir.'/victim', $dir.'/export.json');
+        $export = ['email' => 'jane@example.com', '--output' => $dir.'/export.json'];
+
+        try {
+            self::assertSame(1, Artisan::call('form-shield:privacy:export', $export));
+            self::assertSame(0, Artisan::call('form-shield:privacy:export', [...$export, '--force' => true]));
+
+            self::assertFalse(is_link($dir.'/export.json'));
+            self::assertSame(0600, fileperms($dir.'/export.json') & 0777);
+            self::assertSame('keep me', file_get_contents($dir.'/victim'));
+        } finally {
+            @unlink($dir.'/export.json');
+            @unlink($dir.'/victim');
+            @rmdir($dir);
+        }
+    }
+
+    #[Test]
     public function export_writes_to_a_file_and_covers_app_models(): void
     {
         $inquiry = Inquiry::createWithVerdict(['email' => 'Jane@example.com', 'message' => 'hi'], Verdict::flagged('honeypot'));

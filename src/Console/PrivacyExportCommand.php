@@ -70,14 +70,24 @@ final class PrivacyExportCommand extends Command
             return self::SUCCESS;
         }
 
-        if (! (bool) $this->option('force') && file_exists($output)) {
+        $force = (bool) $this->option('force');
+
+        if (! $force && (file_exists($output) || is_link($output))) {
             $this->error(sprintf('[%s] already exists. Pass --force to overwrite it.', $output));
 
             return self::FAILURE;
         }
 
-        if (! $this->writePrivately($output, $json.PHP_EOL)) {
-            $this->error(sprintf('Could not write [%s].', $output));
+        if ($force && (file_exists($output) || is_link($output)) && ! @unlink($output)) {
+            $this->error(sprintf('Could not replace [%s].', $output));
+
+            return self::FAILURE;
+        }
+
+        $problem = $this->writePrivately($output, $json.PHP_EOL);
+
+        if ($problem !== null) {
+            $this->error($problem);
 
             return self::FAILURE;
         }
@@ -88,25 +98,38 @@ final class PrivacyExportCommand extends Command
     }
 
     /**
-     * Write personal data readable by its owner only (0600). The data goes
-     * into a fresh file beside the target, which tempnam() creates as 0600,
-     * and is then moved into place, so the target is never readable by
-     * others, not even for a moment, and an existing file is replaced whole.
+     * Write personal data readable by its owner only (0600), into a file
+     * this call creates: `x` mode creates it exclusively, so a file or link
+     * that appears at the path meanwhile is never written through or over,
+     * and the umask makes it 0600 from the start. A partial file is removed.
+     *
+     * @return string|null Why it could not be written, or null.
      */
-    private function writePrivately(string $path, string $contents): bool
+    private function writePrivately(string $path, string $contents): ?string
     {
-        $temporary = @tempnam(dirname($path), '.form-shield-export-');
+        $umask = umask(0077);
 
-        if ($temporary === false) {
-            return false;
+        try {
+            $handle = @fopen($path, 'x');
+        } finally {
+            umask($umask);
         }
 
-        if (! @chmod($temporary, 0600) || @file_put_contents($temporary, $contents) === false || ! @rename($temporary, $path)) {
-            @unlink($temporary);
-
-            return false;
+        if ($handle === false) {
+            return file_exists($path) || is_link($path)
+                ? sprintf('[%s] already exists. Pass --force to overwrite it.', $path)
+                : sprintf('Could not write [%s].', $path);
         }
 
-        return true;
+        $written = @fwrite($handle, $contents);
+        $closed = @fclose($handle);
+
+        if ($written !== strlen($contents) || ! $closed || ! @chmod($path, 0600)) {
+            @unlink($path);
+
+            return sprintf('Could not write [%s].', $path);
+        }
+
+        return null;
     }
 }
