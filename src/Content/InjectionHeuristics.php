@@ -95,7 +95,14 @@ final class InjectionHeuristics
         '/^[ \t]{0,3}#{3}[ \t]{0,3}Instruction/imu',
     ];
 
-    private const CONTROL_CHARACTERS_PATTERN = '/[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]/u';
+    /**
+     * Invisible characters that hide or reorder text: the zero-width space,
+     * the direction marks, word joiner and byte order mark, and the bidi
+     * embeddings, overrides and isolates. The zero-width joiner (U+200D) and
+     * non-joiner (U+200C) are left out: emoji sequences and scripts such as
+     * Persian and the Indic ones need them in ordinary text.
+     */
+    private const CONTROL_CHARACTERS_PATTERN = '/[\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}\x{2066}-\x{2069}\x{FEFF}]/u';
 
     /** @var list<string>|null */
     private static ?array $overridePatterns = null;
