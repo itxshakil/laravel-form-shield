@@ -374,13 +374,25 @@ class Policy
         }
 
         $policy = $this->agentPolicy();
-        $allowed = array_map(static fn (string $identity): string => mb_strtolower(trim($identity)), $this->strings('allowed_agents'));
+        $allowed = array_map(self::agentIdentity(...), $this->strings('allowed_agents'));
 
-        if ($policy === self::AGENTS_ALLOW && $allowed !== [] && ! in_array(mb_strtolower($actor->identity), $allowed, true)) {
+        if ($policy === self::AGENTS_ALLOW && $allowed !== [] && ! in_array(self::agentIdentity($actor->identity), $allowed, true)) {
             return self::AGENTS_SCORE;
         }
 
         return $policy;
+    }
+
+    /**
+     * An agent identity as compared: the host part (up to the first `/`)
+     * without regard to case, the path byte for byte.
+     */
+    private static function agentIdentity(string $identity): string
+    {
+        $identity = trim($identity);
+        $slash = strpos($identity, '/');
+
+        return $slash === false ? mb_strtolower($identity) : mb_strtolower(substr($identity, 0, $slash)).substr($identity, $slash);
     }
 
     /** The score from which a submission is challenged, or null when no valid challenge band is set. */

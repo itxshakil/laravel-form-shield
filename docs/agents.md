@@ -74,7 +74,11 @@ Anything else, including a malformed header, is treated as an unsigned request, 
 - The agent's key directory publishes an Ed25519 key whose JWK thumbprint (RFC 7638) is the `keyid`.
 - The signature verifies over the request as your app received it.
 
-The agent's identity is the host of its `Signature-Agent` URL, such as `agent.example`, and the key that signed is its `keyid`.
+The agent's identity names its key directory, and the key that signed is its `keyid`.
+For a directory at the well-known path, the identity is the host alone, such as `agent.example`.
+For a directory at any other path, the identity is the host and the path, such as `agent.example/keys.json`.
+Anyone who can put a file on a host could publish a key set at some path there, so that key set does not speak for the host.
+To allow such an agent, list its identity exactly, path included.
 Keys published at one URL only verify signatures that name that URL, even on the same host.
 
 The older form of `Signature-Agent`, a bare quoted URL such as `"https://agent.example"`, is accepted too, covered as `"signature-agent"`.
@@ -361,5 +365,6 @@ The request chooses the origin, so the fetch is locked down:
 - Redirects are not followed.
 - The fetch times out after 3 seconds.
 - A response larger than 64 KB is cut off while it downloads, and refused.
-- Only a 200 response with the type `application/http-message-signatures-directory+json` or `application/json` is read.
+- Only a 200 response with the type `application/http-message-signatures-directory+json` is read.
+  `application/json` is accepted too, but only at the well-known path.
 - A directory with more than 32 keys is refused.

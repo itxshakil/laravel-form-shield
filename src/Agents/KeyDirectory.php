@@ -38,8 +38,8 @@ use RuntimeException;
  *     proxy is used, so nothing else resolves the host.
  *   - No redirects, a 3 second timeout, and a 64 KB cap enforced as the
  *     body streams in.
- *   - Only a 200 with the directory media type (or application/json) and a
- *     JWKS of at most 32 keys is read; only OKP Ed25519 signing keys are
+ *   - Only a 200 with the directory media type and a JWKS of at most 32
+ *     keys is read (application/json too, on the well-known path only); only OKP Ed25519 signing keys are
  *     kept, indexed by their RFC 7638 thumbprint. A `kid` is never trusted:
  *     one that is not the thumbprint drops the key.
  *
@@ -143,6 +143,27 @@ final class KeyDirectory
         }
 
         return is_string($path) && preg_match(self::PATH_PATTERN, $path) === 1 ? $origin.$path : null;
+    }
+
+    /**
+     * The agent identity a directory URL vouches for: the host alone for the
+     * well-known path, else the host and the path, such as
+     * `agent.example/keys.json`. The host is lowercase; the path is kept as
+     * sent, since another path on the same host may belong to someone else.
+     * Null when the URL is refused.
+     */
+    public static function identity(string $uri): ?string
+    {
+        $url = self::url($uri);
+
+        if ($url === null) {
+            return null;
+        }
+
+        $host = substr((string) self::origin($url), strlen('https://'));
+        $path = substr($url, strlen('https://'.$host));
+
+        return $path === self::PATH ? $host : $host.$path;
     }
 
     /**
@@ -315,7 +336,11 @@ final class KeyDirectory
 
         $type = strtolower(trim(explode(';', $response->getHeaderLine('Content-Type'))[0]));
 
-        if ($type !== self::MEDIA_TYPE && $type !== 'application/json') {
+        // Any file host serves application/json, so off the well-known path
+        // only the directory's own media type says the file is a key set.
+        $wellKnown = parse_url($url, PHP_URL_PATH) === self::PATH;
+
+        if ($type !== self::MEDIA_TYPE && ($type !== 'application/json' || ! $wellKnown)) {
             return $this->failed($url, 'media type '.$type);
         }
 

@@ -35,7 +35,8 @@ use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
  *     string. A member that carries parameters is ignored.
  *   - The member is an https URL, and the key directory it names, already
  *     cached, publishes a key whose RFC 7638 thumbprint is the `keyid`.
- *     The agent's identity is the URL's host.
+ *     The agent's identity is the URL's host for the well-known directory,
+ *     else its host and path (see KeyDirectory::identity()).
  *   - The Ed25519 signature verifies over the rebuilt signature base.
  *
  * Anything else, including malformed headers, is an unsigned request:
@@ -126,10 +127,10 @@ final class SignatureVerifier
         }
 
         $member = $agents === null ? $this->legacyMember($covered, $legacyAgent) : $this->dictionaryMember($covered, $label, $agents);
-        $origin = $member === null ? null : KeyDirectory::origin($member);
         $directory = $member === null ? null : KeyDirectory::url($member);
+        $identity = $directory === null ? null : KeyDirectory::identity($directory);
 
-        if ($origin === null || $directory === null) {
+        if ($directory === null || $identity === null) {
             return null;
         }
 
@@ -140,7 +141,7 @@ final class SignatureVerifier
             return null;
         }
 
-        return new VerifiedAgent(substr($origin, strlen('https://')), $params['keyid']);
+        return new VerifiedAgent($identity, $params['keyid']);
     }
 
     private function fresh(int $created, int $expires): bool

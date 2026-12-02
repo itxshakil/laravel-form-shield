@@ -143,7 +143,8 @@ final class KeyDirectoryTest extends TestCase
 
         // The query and fragment are dropped; the path is fetched as sent.
         self::assertSame($agent, (string) $this->sent[0]['request']->getUri());
-        self::assertEquals(new VerifiedAgent('signature-agent.test', self::TEST_KEY_ID), $this->app->make(SignatureVerifier::class)->verify($this->signedRequest($agent)));
+        // A directory off the well-known path names its own identity: host and path.
+        self::assertEquals(new VerifiedAgent('signature-agent.test/keys/jwks.json', self::TEST_KEY_ID), $this->app->make(SignatureVerifier::class)->verify($this->signedRequest($agent)));
 
         // Keys published at one path do not vouch for another on the same host.
         self::assertSame([], $this->directory()->keys(self::ORIGIN));
@@ -391,6 +392,29 @@ final class KeyDirectoryTest extends TestCase
         $this->transport->append($this->directoryResponse([$this->testKeyJwk()], headers: ['Content-Type' => 'application/json; charset=utf-8']));
         $this->directory()->refresh(self::ORIGIN);
         self::assertArrayHasKey(self::TEST_KEY_ID, $this->directory()->keys(self::ORIGIN));
+    }
+
+    #[Test]
+    public function a_path_directory_needs_the_directory_media_type(): void
+    {
+        $agent = 'https://signature-agent.test/uploads/keys.json';
+
+        // Any file host serves application/json: off the well-known path it is not enough.
+        $this->transport->append($this->directoryResponse([$this->testKeyJwk()], headers: ['Content-Type' => 'application/json']));
+        $this->directory()->refresh($agent);
+        self::assertSame([], $this->directory()->keys($agent));
+
+        $this->transport->append($this->directoryResponse([$this->testKeyJwk()]));
+        $this->directory()->refresh($agent);
+        self::assertArrayHasKey(self::TEST_KEY_ID, $this->directory()->keys($agent));
+    }
+
+    #[Test]
+    public function the_identity_is_the_host_for_the_well_known_path_and_host_and_path_otherwise(): void
+    {
+        self::assertSame('signature-agent.test', KeyDirectory::identity(self::DIRECTORY));
+        self::assertSame('signature-agent.test/Keys/jwks.json', KeyDirectory::identity('https://Signature-Agent.test/Keys/jwks.json'));
+        self::assertNull(KeyDirectory::identity('http://signature-agent.test/keys.json'));
     }
 
     #[Test]

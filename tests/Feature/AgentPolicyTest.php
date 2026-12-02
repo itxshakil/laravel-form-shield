@@ -163,6 +163,37 @@ final class AgentPolicyTest extends TestCase
     }
 
     #[Test]
+    public function any_path_on_an_allowlisted_host_is_not_that_identity(): void
+    {
+        // Anyone who can put a file on the agent's host publishes a key set there.
+        $uploaded = 'https://signature-agent.test/uploads/mallory/keys.json';
+        $this->publishTestKey($uploaded);
+        $now = Carbon::now()->getTimestamp();
+        $signed = fn (): Request => $this->sign(
+            $this->unsignedRequest($this->agentPayload()),
+            'sig1',
+            '"@authority" "signature-agent";key="sig1"',
+            sprintf(';created=%d;expires=%d;keyid="%s";tag="web-bot-auth"', $now, $now + 300, self::TEST_KEY_ID),
+            ['"@authority": example.com', '"signature-agent";key="sig1": "'.$uploaded.'"'],
+            'sig1="'.$uploaded.'"',
+        );
+
+        FormShield::policy('contact')->allowAgents(['signature-agent.test']);
+        $verdict = $this->inspect($signed());
+        self::assertSame('agent:signature-agent.test/uploads/mallory/keys.json', (string) $verdict->actor);
+        self::assertSame(Action::Quarantine, $verdict->action);
+        self::assertContains('no_token', $this->signals($verdict));
+
+        // Named exactly, it is that identity; the host is compared without regard to case.
+        FormShield::policy('contact')->allowAgents(['Signature-Agent.test/uploads/mallory/keys.json']);
+        self::assertSame(Action::Allow, $this->inspect($signed())->action);
+
+        // The path is compared byte for byte.
+        FormShield::policy('contact')->allowAgents(['signature-agent.test/uploads/Mallory/keys.json']);
+        self::assertSame(Action::Quarantine, $this->inspect($signed())->action);
+    }
+
+    #[Test]
     public function an_agent_still_hits_rate_caps(): void
     {
         config()->set('form-shield.rate_limits.per_ip_per_day', 1);
