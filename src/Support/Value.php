@@ -40,14 +40,15 @@ final class Value
     /**
      * A bool, an int (0 is false), or a string such as `"true"`, `"false"`,
      * `"1"`, `"0"`, `"on"`, `"off"`, `"yes"` or `"no"`, as a config value read
-     * from the environment can arrive. Anything else is the default.
+     * from the environment can arrive. Anything else is the default, a blank
+     * string included: an env var left empty must not turn a flag off.
      */
     public static function bool(mixed $value, bool $default = false): bool
     {
         return match (true) {
             is_bool($value) => $value,
             is_int($value) => $value !== 0,
-            is_string($value) => filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? $default,
+            is_string($value) && trim($value) !== '' => filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? $default,
             default => $default,
         };
     }

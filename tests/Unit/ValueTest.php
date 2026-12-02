@@ -13,7 +13,7 @@ final class ValueTest extends TestCase
     #[Test]
     public function bool_reads_the_strings_an_environment_value_arrives_as(): void
     {
-        foreach (['false', 'FALSE', '0', 'off', 'no', ''] as $off) {
+        foreach (['false', 'FALSE', '0', 'off', 'no'] as $off) {
             self::assertFalse(Value::bool($off, true), var_export($off, true));
         }
 
@@ -21,6 +21,10 @@ final class ValueTest extends TestCase
             self::assertTrue(Value::bool($on), $on);
         }
 
+        // A blank env var keeps the default, so it can't switch a flag off.
+        self::assertTrue(Value::bool('', true));
+        self::assertTrue(Value::bool('  ', true));
+        self::assertFalse(Value::bool(''));
         self::assertTrue(Value::bool('maybe', true));
         self::assertFalse(Value::bool('maybe'));
         self::assertTrue(Value::bool(null, true));
