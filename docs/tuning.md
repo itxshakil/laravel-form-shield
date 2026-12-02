@@ -54,6 +54,48 @@ If a challenge band, a ban or a rate limit is in [report-only mode](report-only.
 Change one thing at a time, and note the date in the config file.
 You'll want to compare windows before and after.
 
+## Letting it propose the changes
+
+```bash
+php artisan form-shield:tune "App\Models\Inquiry"
+php artisan form-shield:tune --days=90 --min-reviewed=50
+php artisan form-shield:tune --json
+```
+
+`form-shield:tune` reads the same precision numbers as the report, per policy, and prints the changes they justify.
+Each line shows the old value, the new one, the precision, and the number of reviewed rows behind it.
+It never changes anything unless you pass `--write`.
+
+| Measured | Proposed |
+|---|---|
+| A soft signal at 98% or better | Weight up by 1, never to or above the policy's quarantine threshold. |
+| A soft signal under 90% | Weight down by 1, never below 0. |
+| A signal in `report` mode at 95% or better | Mode `enforce`. |
+| A report-only rule (`challenge`, `ban`, `rate_limit`) whose `would_*` finding is at 95% or better | The rule removed from `report_only`, so it is applied. |
+
+A signal needs at least `--min-reviewed` reviewed rows before anything is proposed, 30 by default.
+A hard signal has no weight, so it is never proposed.
+A signal that fired under a named policy is proposed for that policy, under `profiles.<name>`.
+A table without the `spam_profile` column cannot tell policies apart, so every row counts under `default`.
+
+## Writing the changes
+
+```bash
+php artisan form-shield:tune --write
+php artisan config:clear
+```
+
+`--write` never touches `config/form-shield.php`.
+It writes to `form-shield.v1-overrides.php`, beside `composer.json`, the file `form-shield:upgrade` generates and the config loads.
+Before writing, it copies that file to `storage/app/form-shield/form-shield.v1-overrides.backup-<date>.php`.
+Your `env()` calls in the file are kept.
+
+If the app has no overrides file, or its `config/form-shield.php` does not load one, `--write` prints the changes, explains how to wire the file in, and exits with a failure without writing.
+It also refuses to change a value the overrides file binds to `env()`, since the environment would win again.
+In that case, edit the value by hand.
+
+`--json` prints the proposals, with `written` set to the backup location after a successful write, and `error` set when it could not write.
+
 ## Getting enough labels
 
 The report is only as good as your labels:

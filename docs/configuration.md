@@ -96,6 +96,7 @@ FORM_SHIELD_REVIEW_URL=https://example.com/admin/quarantine
 | `form-shield:columns {table} [--migrate] [--no-index] [--upgrade]` | Writes a migration adding the spam columns to an existing table. `--no-index` leaves out the `is_spam` index, and `--upgrade` adds the 2.0 columns to a table that has the 1.x ones. |
 | `form-shield:upgrade [--dry-run] [--migrate] [--force]` | Moves a 1.x app to 2.0: the config, the hash key, the migrations, and a list of code to change. See [UPGRADING](../UPGRADING.md). |
 | `form-shield:report [model] [--days=30] [--profile=] [--without-global-scopes] [--json]` | Precision per signal against reviewed rows, and the report-only rules. With no model, it reports on the built-in log. `--profile` filters on the stored policy name. `--json` prints it for scripts. |
+| `form-shield:tune [model] [--days=30] [--min-reviewed=30] [--without-global-scopes] [--write] [--json]` | Proposes weight and mode changes from measured precision, per policy. `--write` saves them to `form-shield.v1-overrides.php` after backing it up, and never edits `config/form-shield.php`. |
 | `form-shield:doctor` | Checks the setup; see [Checking the setup](#checking-the-setup). |
 | `form-shield:digest [model] [--hours=24] [--to=*] [--without-global-scopes] [--dry-run]` | Mails a summary of recent quarantine; see [the quarantine digest](storing-and-reviewing.md#the-quarantine-digest). |
 
