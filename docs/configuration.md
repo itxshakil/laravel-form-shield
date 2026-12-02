@@ -39,7 +39,7 @@ The important ones:
 | `agent_policy` | `score` | What a form does with a verified agent: `allow`, `score` or `block`. See [agents](agents.md#what-a-form-does-with-a-verified-agent). |
 | `allowed_agents` | `[]` | The agent identities `allow` is limited to; any other agent is scored. Empty allows every verified agent. |
 | `store` | manual, encrypted, hashed, 90 days | The built-in submissions log, and `raw_identifiers` to keep the raw IP and email too. See [storing and reviewing](storing-and-reviewing.md#option-2-the-built-in-log). |
-| `digest` | no recipients | Who gets `form-shield:digest`, and its review link. See [the quarantine digest](storing-and-reviewing.md#the-quarantine-digest). |
+| `digest` | no recipients | Who gets `form-shield:digest`, its review link, and its optional Slack and webhook channels. See [the quarantine digest](storing-and-reviewing.md#the-quarantine-digest). |
 | `profiles` | `default` | Per-form overrides. See [policies](policies.md). |
 
 ## Checking the setup
@@ -105,7 +105,7 @@ FORM_SHIELD_REVIEW_URL=https://example.com/admin/quarantine
 | `form-shield:report [model] [--days=30] [--profile=] [--without-global-scopes] [--json]` | Precision per signal against reviewed rows, and the report-only rules. With no model, it reports on the built-in log. `--profile` filters on the stored policy name. `--json` prints it for scripts. |
 | `form-shield:tune [model] [--days=30] [--min-reviewed=30] [--without-global-scopes] [--write] [--json]` | Proposes weight and mode changes from measured precision, per policy. `--write` saves them to `form-shield.v1-overrides.php` after backing it up, and never edits `config/form-shield.php`. |
 | `form-shield:doctor` | Checks the setup; see [Checking the setup](#checking-the-setup). |
-| `form-shield:digest [model] [--hours=24] [--to=*] [--without-global-scopes] [--dry-run]` | Mails a summary of recent quarantine; see [the quarantine digest](storing-and-reviewing.md#the-quarantine-digest). |
+| `form-shield:digest [model] [--hours=24] [--channel=*] [--to=*] [--without-global-scopes] [--dry-run]` | Sends a summary of recent quarantine by mail, Slack or webhook; see [the quarantine digest](storing-and-reviewing.md#the-quarantine-digest). |
 
 ## Publishing other resources
 

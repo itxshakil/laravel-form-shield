@@ -99,6 +99,79 @@ class QuarantineDigest extends Notification
         return $message->line('Mark each one with markAsHam() or markAsSpam(). Those labels are what form-shield:report measures each signal against.');
     }
 
+    /**
+     * The Slack incoming-webhook body, as Block Kit.
+     * Counts and names only: no input, address or message text.
+     *
+     * @return array<string, mixed>
+     */
+    public function toSlack(): array
+    {
+        $app = Value::string(config('app.name'), 'Laravel');
+        $title = sprintf('%s: %d %s quarantined', $app, $this->quarantined, $this->quarantined === 1 ? 'submission' : 'submissions');
+
+        $lines = [
+            sprintf('Senders saw a normal success message, so a real person caught here will not know to try again. %d waiting for review in total.', $this->waiting),
+            '',
+            ...array_map(
+                fn (string $reason, int $count): string => sprintf('- %s: %d', $this->mrkdwn($reason), $count),
+                array_keys($this->reasons),
+                $this->reasons,
+            ),
+        ];
+
+        foreach (['Signals behind the score' => $this->signals, 'Report-only, not applied' => $this->wouldHave, 'By threat' => $this->threats] as $label => $counts) {
+            if ($counts !== []) {
+                $lines[] = '';
+                $lines[] = $label.': '.implode(', ', array_map(
+                    fn (string $name, int $count): string => sprintf('%s (%d)', $this->mrkdwn($name), $count),
+                    array_keys($counts),
+                    $counts,
+                ));
+            }
+        }
+
+        $blocks = [
+            ['type' => 'header', 'text' => ['type' => 'plain_text', 'text' => $title]],
+            ['type' => 'section', 'text' => ['type' => 'mrkdwn', 'text' => implode("\n", $lines)]],
+        ];
+
+        if ($this->reviewUrl !== null && $this->reviewUrl !== '') {
+            $blocks[] = ['type' => 'actions', 'elements' => [[
+                'type' => 'button',
+                'text' => ['type' => 'plain_text', 'text' => 'Review quarantined submissions'],
+                'url' => $this->reviewUrl,
+            ]]];
+        }
+
+        return ['text' => $title, 'blocks' => $blocks];
+    }
+
+    /**
+     * The webhook body: counts, names and the review link.
+     * No input, address or message text.
+     *
+     * @return array{quarantined: int, waiting: int, hours: int, reasons: array<string, int>, signals: array<string, int>, would_have: array<string, int>, threats: array<string, int>, review_url: ?string}
+     */
+    public function toWebhook(): array
+    {
+        return [
+            'quarantined' => $this->quarantined,
+            'waiting' => $this->waiting,
+            'hours' => $this->hours,
+            'reasons' => $this->reasons,
+            'signals' => $this->signals,
+            'would_have' => $this->wouldHave,
+            'threats' => $this->threats,
+            'review_url' => $this->reviewUrl !== '' ? $this->reviewUrl : null,
+        ];
+    }
+
+    private function mrkdwn(string $text): string
+    {
+        return str_replace(['&', '<', '>'], ['&amp;', '&lt;', '&gt;'], $text);
+    }
+
     private function describe(string $reason): string
     {
         return match ($reason) {

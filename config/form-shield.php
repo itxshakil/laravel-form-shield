@@ -651,6 +651,19 @@ return [
         // Where people review quarantined submissions (your admin screen),
         // shown as the digest's button. Null leaves the button out.
         'review_url' => env('FORM_SHIELD_REVIEW_URL'),
+
+        // Opt-in channels for `form-shield:digest --channel=slack` and
+        // `--channel=webhook`. Each sends counts and reason names to the URL
+        // you set, never message text or personal data. Say why in its
+        // `reason`, or `form-shield:doctor` warns.
+        'slack_webhook_url' => env('FORM_SHIELD_DIGEST_SLACK_WEBHOOK_URL'),
+        'slack_reason' => null,
+
+        // A webhook of your own. With a `webhook_secret` the body is signed:
+        // `X-Form-Shield-Signature: sha256=<HMAC-SHA256 of the body>`.
+        'webhook_url' => env('FORM_SHIELD_DIGEST_WEBHOOK_URL'),
+        'webhook_secret' => env('FORM_SHIELD_DIGEST_WEBHOOK_SECRET'),
+        'webhook_reason' => null,
     ],
 
     /*

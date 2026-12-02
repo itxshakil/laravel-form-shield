@@ -235,12 +235,62 @@ Nothing is sent when nothing was quarantined.
 |---|---|
 | `{model?}` | A model using `HasSpamVerdict`. Defaults to the built-in log. |
 | `--hours=24` | How far back to look. Match it to the schedule. |
-| `--to=*` | Recipients, instead of `digest.to`. |
+| `--channel=*` | `mail`, `slack` or `webhook`. Repeat it to send to several. Defaults to `mail`. |
+| `--to=*` | Mail recipients, instead of `digest.to`. |
 | `--without-global-scopes` | Read rows a global scope on the model hides. |
 | `--dry-run` | Print the summary instead of sending it. |
 
-It sends `Itxshakil\FormShield\Notifications\QuarantineDigest` through the `mail` channel.
-For Slack or another channel, extend it and send it from your own command; its public properties carry the counts.
+By default it sends `Itxshakil\FormShield\Notifications\QuarantineDigest` through the `mail` channel.
+For another channel of your own, extend it and send it from your own command; its public properties carry the counts.
+
+### Slack and webhook
+
+Both are opt-in and off until you set a URL.
+Neither needs a package beyond Laravel itself: Form Shield posts JSON with Laravel's HTTP client, so it does not depend on `laravel/slack-notification-channel`.
+
+```dotenv
+FORM_SHIELD_DIGEST_SLACK_WEBHOOK_URL=https://hooks.slack.com/services/T000/B000/XXXX
+FORM_SHIELD_DIGEST_WEBHOOK_URL=https://ops.your-company.com/hooks/form-shield
+FORM_SHIELD_DIGEST_WEBHOOK_SECRET=a-long-random-string   # optional: signs the webhook body
+```
+
+```php
+Schedule::command('form-shield:digest', ['--channel' => ['mail', 'slack']])->dailyAt('08:00');
+```
+
+Slack gets a Block Kit message built for an incoming webhook: a header, the counts by reason, and a button to `digest.review_url`.
+
+The webhook gets this JSON body:
+
+```json
+{
+  "quarantined": 3,
+  "waiting": 4,
+  "hours": 24,
+  "reasons": {"score": 2, "honeypot": 1},
+  "signals": {"no_js": 2},
+  "would_have": {},
+  "threats": {},
+  "review_url": "https://your-app.test/admin/quarantine"
+}
+```
+
+It holds counts, reason and signal names and the review link.
+It never holds a message, an address or any other input.
+
+With `digest.webhook_secret` set, the request carries `X-Form-Shield-Signature: sha256=<hex>`.
+The hex is the HMAC-SHA256 of the raw request body, keyed with the secret.
+Verify it on the receiving side against the bytes you received, before parsing, with a constant-time comparison:
+
+```php
+$expected = 'sha256='.hash_hmac('sha256', $request->getContent(), config('services.form_shield.webhook_secret'));
+
+abort_unless(hash_equals($expected, (string) $request->header('X-Form-Shield-Signature')), 401);
+```
+
+Each channel sends data off your server, so `form-shield:doctor` lists them under outbound features.
+Say why in `digest.slack_reason` and `digest.webhook_reason`, so your privacy notice can.
+A channel that is down fails the command, and the other channels still go out.
 
 ## Pruning
 

@@ -15,32 +15,37 @@ use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\FormShield;
+use Itxshakil\FormShield\Notifications\DigestPoster;
 use Itxshakil\FormShield\Notifications\QuarantineDigest;
 use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Reporting\Precision;
 use Itxshakil\FormShield\Support\Value;
+use RuntimeException;
 use Stringable;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 
 /**
- * Mails a summary of the submissions quarantined in the last day, so a real
- * person caught by mistake gets found. Nothing is sent when nothing new was
- * quarantined.
+ * Sends a summary of the submissions quarantined in the last day, by mail,
+ * to Slack or to a webhook, so a real person caught by mistake gets found.
+ * Nothing is sent when nothing new was quarantined.
  */
 final class DigestCommand extends Command
 {
     use ResolvesVerdictModel;
 
+    private const CHANNELS = ['mail', 'slack', 'webhook'];
+
     protected $signature = 'form-shield:digest
         {model? : The Eloquent model that stores submissions (uses HasSpamVerdict). Defaults to the built-in log}
         {--hours=24 : How far back to look}
-        {--to=* : Who gets it. Defaults to digest.to}
+        {--channel=* : Where it goes: mail, slack or webhook. Repeat for several. Defaults to mail}
+        {--to=* : Who gets the mail. Defaults to digest.to}
         {--without-global-scopes : Read every row, even ones a global scope on the model hides}
         {--dry-run : Print the summary instead of sending it}';
 
-    protected $description = 'Mail a summary of recently quarantined submissions, so false positives get reviewed';
+    protected $description = 'Send a summary of recently quarantined submissions by mail, Slack or webhook, so false positives get reviewed';
 
-    public function handle(Config $config, FormShield $shield): int
+    public function handle(Config $config, FormShield $shield, DigestPoster $poster): int
     {
         $model = $this->verdictModel();
 
@@ -48,14 +53,15 @@ final class DigestCommand extends Command
             return self::FAILURE;
         }
 
-        $hours = max(1, (int) $this->option('hours'));
-        $recipients = $this->recipients($config);
+        $channels = $this->channels();
+        $dryRun = (bool) $this->option('dry-run');
 
-        if ($recipients === [] && ! $this->option('dry-run')) {
-            $this->error('No recipients. Set FORM_SHIELD_DIGEST_TO (digest.to), or pass --to.');
-
+        if ($channels === null || (! $dryRun && ! $this->configured($config, $channels))) {
             return self::FAILURE;
         }
+
+        $hours = max(1, (int) $this->option('hours'));
+        $recipients = $this->recipients($config);
 
         $instance = new $model;
         $since = Carbon::now()->subHours($hours);
@@ -110,17 +116,76 @@ final class DigestCommand extends Command
             $this->threats($shield, $policies),
         );
 
-        if ($this->option('dry-run')) {
+        if ($dryRun) {
             $this->printSummary($digest);
 
             return self::SUCCESS;
         }
 
-        Notification::route('mail', $recipients)->notify($digest);
+        $failed = false;
 
-        $this->components->info(sprintf('Digest of %d quarantined sent to %s.', $quarantined, implode(', ', $recipients)));
+        foreach ($channels as $channel) {
+            try {
+                $this->deliver($channel, $digest, $poster, $config, $recipients);
+                $this->components->info(sprintf('Digest of %d quarantined sent by %s.', $quarantined, $channel));
+            } catch (RuntimeException $e) {
+                $this->components->error(sprintf('The %s digest failed: %s.', $channel, $e->getMessage()));
+                $failed = true;
+            }
+        }
 
-        return self::SUCCESS;
+        return $failed ? self::FAILURE : self::SUCCESS;
+    }
+
+    /**
+     * @param  list<string>  $recipients
+     *
+     * @throws RuntimeException
+     */
+    private function deliver(string $channel, QuarantineDigest $digest, DigestPoster $poster, Config $config, array $recipients): void
+    {
+        match ($channel) {
+            'slack' => $poster->slack($digest, Value::string($config->get('form-shield.digest.slack_webhook_url'))),
+            'webhook' => $poster->webhook($digest, Value::string($config->get('form-shield.digest.webhook_url')), Value::string($config->get('form-shield.digest.webhook_secret')) ?: null),
+            default => Notification::route('mail', $recipients)->notify($digest),
+        };
+    }
+
+    /** @return list<string>|null The chosen channels, or null after reporting an unknown one. */
+    private function channels(): ?array
+    {
+        $channels = array_values(array_unique(Value::strings($this->option('channel')) ?: ['mail']));
+
+        foreach ($channels as $channel) {
+            if (! in_array($channel, self::CHANNELS, true)) {
+                $this->error(sprintf('Unknown channel [%s]. Use mail, slack or webhook.', $channel));
+
+                return null;
+            }
+        }
+
+        return $channels;
+    }
+
+    /** @param  list<string>  $channels */
+    private function configured(Config $config, array $channels): bool
+    {
+        $missing = [
+            'mail' => [$this->recipients($config) !== [], 'No recipients. Set FORM_SHIELD_DIGEST_TO (digest.to), or pass --to.'],
+            'slack' => [Value::string($config->get('form-shield.digest.slack_webhook_url')) !== '', 'No Slack webhook. Set FORM_SHIELD_DIGEST_SLACK_WEBHOOK_URL (digest.slack_webhook_url).'],
+            'webhook' => [Value::string($config->get('form-shield.digest.webhook_url')) !== '', 'No webhook URL. Set FORM_SHIELD_DIGEST_WEBHOOK_URL (digest.webhook_url).'],
+        ];
+
+        $ok = true;
+
+        foreach ($channels as $channel) {
+            if (! $missing[$channel][0]) {
+                $this->error($missing[$channel][1]);
+                $ok = false;
+            }
+        }
+
+        return $ok;
     }
 
     /**

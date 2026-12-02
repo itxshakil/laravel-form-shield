@@ -155,8 +155,8 @@ final class DoctorCommand extends Command
      *     signal's `options.reason`, read per profile.
      *   - `driver`: a hosted challenge driver, on when a profile selects it;
      *     the reason is `challenge.<driver>.reason`.
-     *   - `config`: a config key that turns the call on (`enabled`); the
-     *     reason is the config key named by `reason`.
+     *   - `config`: a config key that turns the call on (`enabled`, a flag or
+     *     a URL); the reason is the config key named by `reason`.
      *
      * @return list<array{label: string, kind: 'signal'|'driver'|'config', signal?: string, option?: string, driver?: string, enabled?: string, reason?: string}>
      */
@@ -169,6 +169,8 @@ final class DoctorCommand extends Command
             ['label' => 'friendly_captcha challenge', 'kind' => 'driver', 'driver' => 'friendly_captcha'],
             ['label' => 'agent key directory', 'kind' => 'config', 'enabled' => 'form-shield.agents.enabled', 'reason' => 'form-shield.agents.reason'],
             ['label' => 'AI classifier', 'kind' => 'config', 'enabled' => 'form-shield.classifier.enabled', 'reason' => 'form-shield.classifier.reason'],
+            ['label' => 'digest Slack', 'kind' => 'config', 'enabled' => 'form-shield.digest.slack_webhook_url', 'reason' => 'form-shield.digest.slack_reason'],
+            ['label' => 'digest webhook', 'kind' => 'config', 'enabled' => 'form-shield.digest.webhook_url', 'reason' => 'form-shield.digest.webhook_reason'],
         ];
     }
 
@@ -188,7 +190,7 @@ final class DoctorCommand extends Command
                     'challenge.'.($feature['driver'] ?? '').'.reason',
                 ],
                 'config' => [
-                    Value::bool($config->get($feature['enabled'] ?? '')),
+                    Value::bool($config->get($feature['enabled'] ?? '')) || Value::string($config->get($feature['enabled'] ?? '')) !== '',
                     Value::string($config->get($feature['reason'] ?? '')) !== '',
                     $feature['reason'] ?? '',
                 ],
