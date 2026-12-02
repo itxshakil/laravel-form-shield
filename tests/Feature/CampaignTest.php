@@ -83,6 +83,49 @@ final class CampaignTest extends TestCase
         self::assertSame(3, $finding->evidence['members']);
     }
 
+    /** Store unrelated fingerprints, newer than anything sent so far. */
+    private function unrelated(int $count): void
+    {
+        for ($i = 0; $i < $count; $i++) {
+            $this->travel(1)->seconds();
+            DB::table(ReputationTable::NAME)->insert([
+                'kind' => 'fingerprint',
+                'key' => str_repeat(dechex($i % 2 === 0 ? 0 : 15), 16),
+                'bucket' => 0,
+                'policy' => 'default',
+                'seen_at' => Carbon::now(),
+                'updated_at' => Carbon::now(),
+            ]);
+        }
+
+        $this->travel(1)->seconds();
+    }
+
+    #[Test]
+    public function the_window_scan_reads_at_most_max_scan_of_the_newest_fingerprints(): void
+    {
+        [$first, $second, $third] = $this->campaign('explainer_video');
+        config()->set('form-shield.signals.campaign.options.max_scan', 3);
+
+        $this->send($first);
+        $this->send($second);
+        $this->unrelated(2);
+
+        // The two earlier members are past the newest three: one is still read.
+        self::assertNull($this->campaignFinding($this->send($third)));
+
+        config()->set('form-shield.signals.campaign.options.max_scan', 1000);
+        $this->unrelated(0);
+
+        self::assertSame(4, $this->campaignFinding($this->send($third))?->evidence['members']);
+    }
+
+    #[Test]
+    public function max_scan_defaults_to_1000(): void
+    {
+        self::assertSame(1000, config('form-shield.signals.campaign.options.max_scan'));
+    }
+
     #[Test]
     public function the_campaign_id_is_on_the_verdict(): void
     {

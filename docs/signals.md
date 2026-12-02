@@ -67,6 +67,8 @@ Each fingerprint is stored in the `form_shield_reputation` table, XORed with a m
 The message itself is never stored.
 A sender (the email, or else the address) counts once per fingerprint: sending the same message again is what `duplicate` is for.
 Fingerprints older than `window_seconds` are pruned on about one write in a hundred, so the table needs no scheduled job.
+A lookup reads at most `max_scan` (1000) of the window's newest fingerprints for the policy, so its cost stays bounded under a flood.
+On a form busier than that within `window_seconds`, a campaign spread thinner than the newest `max_scan` messages is missed; raise it, or shorten the window.
 
 When it fires, the finding's evidence holds the campaign id and the number of members, and the verdict's `campaign` holds the id: the stored fingerprint of the earliest message it matched.
 Store the verdict and it lands in `spam_campaign`, so a reviewer can find the rest of the campaign.

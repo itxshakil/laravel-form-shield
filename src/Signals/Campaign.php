@@ -35,9 +35,11 @@ use Itxshakil\FormShield\Support\Value;
  * again is `duplicate`'s business, not a campaign. The sender is the email
  * when there is one, else the address, both as keyed hashes in the cache.
  *
- * The lookup reads every fingerprint of the window for the policy and
- * measures the distance in PHP. The stored bucket (the top 16 bits) can't
- * narrow it: two fingerprints a few bits apart often differ in those bits.
+ * The lookup reads the window's fingerprints for the policy, at most
+ * `max_scan` (1000) of the newest, and measures the distance in PHP. The
+ * stored bucket (the top 16 bits) can't narrow it: two fingerprints a few
+ * bits apart often differ in those bits. The cap bounds the work under a
+ * flood; a campaign spread thinner than that over the window is missed.
  *
  * Fingerprints older than the window are pruned on the way, on about one
  * write in a hundred. Until the table exists the signal doesn't run.
@@ -53,6 +55,9 @@ final class Campaign implements Evaluates
 
     /** Fewer shingles (about ten words) and short messages from strangers would group by chance. */
     public const MIN_SHINGLES = 8;
+
+    /** The most fingerprints one lookup reads: the newest of the window. */
+    public const MAX_SCAN = 1000;
 
     private const KIND = 'fingerprint';
 
@@ -79,7 +84,14 @@ final class Campaign implements Evaluates
         $connection = $this->db->connection();
         $now = Carbon::now();
 
-        $matches = $this->matches($connection, $fingerprint, $profile, $now->copy()->subSeconds($window), Value::int($profile->option($this->name(), 'max_distance'), self::MAX_DISTANCE));
+        $matches = $this->matches(
+            $connection,
+            $fingerprint,
+            $profile,
+            $now->copy()->subSeconds($window),
+            Value::int($profile->option($this->name(), 'max_distance'), self::MAX_DISTANCE),
+            max(1, Value::int($profile->option($this->name(), 'max_scan'), self::MAX_SCAN)),
+        );
         $recorded = $this->record($connection, $submission, $profile, $fingerprint, $window, $now);
 
         if ($recorded) {
@@ -99,16 +111,18 @@ final class Campaign implements Evaluates
         ]);
     }
 
-    /** @return list<string> The stored fingerprints within reach, earliest first. */
-    private function matches(ConnectionInterface $connection, string $fingerprint, Policy $profile, Carbon $since, int $maxDistance): array
+    /** @return list<string> The stored fingerprints within reach, earliest first, of the newest `$maxScan`. */
+    private function matches(ConnectionInterface $connection, string $fingerprint, Policy $profile, Carbon $since, int $maxDistance, int $maxScan): array
     {
         $keys = $connection->table(ReputationTable::NAME)
             ->where('kind', self::KIND)
             ->where('policy', $profile->name)
             ->where('seen_at', '>=', $since)
-            ->orderBy('seen_at')
-            ->orderBy('id')
-            ->pluck('key');
+            ->orderByDesc('seen_at')
+            ->orderByDesc('id')
+            ->limit($maxScan)
+            ->pluck('key')
+            ->reverse();
 
         $matches = [];
 

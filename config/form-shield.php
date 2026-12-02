@@ -228,13 +228,14 @@ return [
         // `campaign` fires once `min_members` messages to the profile within
         // `window_seconds`, this one included, are no more than `max_distance`
         // bits apart by their 64-bit fingerprints: one template rewritten for
-        // each target. Messages under about ten words are left out. Needs the
-        // form_shield_reputation table, and stays quiet until it exists.
+        // each target. Messages under about ten words are left out. A lookup
+        // reads at most `max_scan` of the window's newest fingerprints. Needs
+        // the form_shield_reputation table, and stays quiet until it exists.
         'campaign' => [
             'enabled' => true,
             'weight' => 2,
             'mode' => 'enforce',
-            'options' => ['min_members' => 3, 'window_seconds' => 86400, 'max_distance' => 14],
+            'options' => ['min_members' => 3, 'window_seconds' => 86400, 'max_distance' => 14, 'max_scan' => 1000],
         ],
 
         // `injection_like` labels a message that reads like an attempt to
