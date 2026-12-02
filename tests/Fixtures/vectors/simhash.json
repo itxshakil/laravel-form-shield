@@ -449,6 +449,31 @@
             ],
             "fingerprint": "a644f0f882a8a17a",
             "stored": "fc9d8e894558622c"
+        },
+        {
+            "name": "only the first 20,000 code points count, cut before NFC and lowercasing",
+            "text_parts": [
+                "İ one two é ",
+                {
+                    "repeat": "·",
+                    "times": 19983
+                },
+                "abcdefgh"
+            ],
+            "words": [
+                "i",
+                "one",
+                "two",
+                "é",
+                "abcd"
+            ],
+            "shingles": [
+                "i one two",
+                "one two é",
+                "two é abcd"
+            ],
+            "fingerprint": "2a03fcdfc21be884",
+            "stored": "70da82ae05eb2bd2"
         }
     ],
     "distances": [

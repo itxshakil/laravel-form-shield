@@ -19,12 +19,20 @@ final class SimHash
 {
     public const BITS = 64;
 
-    /** Ordered by how specific the match is: an email address holds a domain, and a domain may hold digits. */
+    /** The most characters (code points) of a message that are fingerprinted. */
+    public const MAX_LENGTH = 20_000;
+
+    /**
+     * Ordered by how specific the match is: an email address holds a domain,
+     * and a domain may hold digits. The email and domain patterns start only
+     * where a run begins, and their quantifiers are possessive where giving
+     * back can't help, so a long run that never matches costs linear time.
+     */
     private const PLACEHOLDERS = [
-        '~[^\s@]+@[^\s@]+\.[^\s@]+~u' => ' xemail ',
-        '~(?:https?://|www\.)\S+~u' => ' xlink ',
-        '~\b[\pL\pN-]+(?:\.[\pL\pN-]+)*\.\pL{2,}(?:/\S*)?~u' => ' xlink ',
-        '~\pN+(?:[.,:/-]\pN+)*~u' => ' xnum ',
+        '~(?<![^\s@])[^\s@]++@[^\s@]+\.[^\s@]+~u' => ' xemail ',
+        '~(?:https?://|www\.)\S++~u' => ' xlink ',
+        '~(?<![\pL\pN\p{Mn}\p{Pc}-])(?<![\pL\pN-]\.)-*+[\pL\pN][\pL\pN-]*+(?:\.[\pL\pN-]++)*\.\pL{2,}+(?:/\S*+)?~u' => ' xlink ',
+        '~\pN++(?:[.,:/-]\pN++)*+~u' => ' xnum ',
     ];
 
     /** The 64-bit fingerprint as 16 hex digits. */
@@ -90,18 +98,26 @@ final class SimHash
         return is_array($value) && is_int($value[1] ?? null) ? $value[1] : 0;
     }
 
-    /** @return list<string> */
+    /**
+     * The words of the first MAX_LENGTH characters. A normalisation or PCRE
+     * error gives no words, and so no shingles: the message isn't grouped.
+     *
+     * @return list<string>
+     */
     private static function words(string $text): array
     {
-        $text = Normalizer::normalize(mb_scrub($text, 'UTF-8'), Normalizer::FORM_C);
+        $text = Normalizer::normalize(mb_substr(mb_scrub($text, 'UTF-8'), 0, self::MAX_LENGTH, 'UTF-8'), Normalizer::FORM_C);
 
         if (! is_string($text)) {
             return [];
         }
 
-        $text = mb_strtolower($text);
-        $text = (string) preg_replace(array_keys(self::PLACEHOLDERS), array_values(self::PLACEHOLDERS), $text);
-        $text = (string) preg_replace('~[^\pL\pN]+~u', ' ', $text);
+        $text = preg_replace(array_keys(self::PLACEHOLDERS), array_values(self::PLACEHOLDERS), mb_strtolower($text));
+        $text = $text === null ? null : preg_replace('~[^\pL\pN]+~u', ' ', $text);
+
+        if ($text === null) {
+            return [];
+        }
 
         return array_values(array_filter(explode(' ', $text), static fn (string $word): bool => $word !== ''));
     }

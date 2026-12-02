@@ -7,6 +7,7 @@ namespace Itxshakil\FormShield\Tests\Unit;
 use Itxshakil\FormShield\Content\SimHash;
 use Itxshakil\FormShield\Signals\Campaign;
 use Itxshakil\FormShield\Tests\Fixtures\ParaphrasedSpam;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -74,5 +75,33 @@ final class SimHashTest extends TestCase
         self::assertSame(0, SimHash::distance('ffffffffffffffff', 'ffffffffffffffff'));
         self::assertSame(64, SimHash::distance('ffffffffffffffff', '0000000000000000'));
         self::assertSame(3, SimHash::distance('8000000000000003', '0000000000000000'));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function runsThatNeverMatch(): iterable
+    {
+        yield 'dotted single letters' => [str_repeat('a.', 30_000)];
+        yield 'dotted digits' => [str_repeat('1.', 30_000)];
+        yield 'dashed letters' => [str_repeat('a-.', 20_000)];
+        yield 'at signs' => [str_repeat('x@', 30_000)];
+    }
+
+    #[Test]
+    #[DataProvider('runsThatNeverMatch')]
+    public function a_long_run_that_never_matches_costs_linear_time(string $text): void
+    {
+        $started = microtime(true);
+        SimHash::of($text);
+        SimHash::shingles($text);
+
+        self::assertLessThan(0.5, microtime(true) - $started);
+    }
+
+    #[Test]
+    public function only_the_first_max_length_characters_count(): void
+    {
+        $head = str_repeat('word ', SimHash::MAX_LENGTH / 5 - 3).'alpha beta gamma';
+
+        self::assertSame(SimHash::of($head), SimHash::of($head.' delta epsilon zeta'));
     }
 }

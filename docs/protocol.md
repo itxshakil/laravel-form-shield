@@ -329,33 +329,44 @@ The message is the policy's message text, as UTF-8.
 The steps run in this order:
 
 1. Replace each invalid UTF-8 sequence with `?` (PHP `mb_scrub`).
-2. Compose to Unicode Normalization Form C (NFC), PHP `Normalizer::normalize($text, Normalizer::FORM_C)`.
+2. Keep the first 20,000 code points and drop the rest (PHP `mb_substr($text, 0, 20000)`).
+   The cut is counted in code points, not bytes, and comes before composing and lowercasing, which can change the count.
+3. Compose to Unicode Normalization Form C (NFC), PHP `Normalizer::normalize($text, Normalizer::FORM_C)`.
    This always runs: without ext-intl, the polyfill that Laravel requires does the same.
-3. Lowercase with full Unicode case mapping (PHP `mb_strtolower`).
+4. Lowercase with full Unicode case mapping (PHP `mb_strtolower`).
    This includes the one-to-many mappings, such as `İ` (U+0130) to `i` followed by U+0307.
    A capital sigma at the end of a word becomes `ς` (U+03C2), as PHP 8.3 and later do.
-4. Replace placeholders, applying each pattern in this order to the whole result of the one before:
+5. Replace placeholders, applying each pattern in this order to the whole result of the one before:
 
    | Order | Pattern (PCRE, `u` flag) | Replacement |
    |---|---|---|
-   | 1 | `[^\s@]+@[^\s@]+\.[^\s@]+` | ` xemail ` |
-   | 2 | `(?:https?://\|www\.)\S+` | ` xlink ` |
-   | 3 | `\b[\pL\pN-]+(?:\.[\pL\pN-]+)*\.\pL{2,}(?:/\S*)?` | ` xlink ` |
-   | 4 | `\pN+(?:[.,:/-]\pN+)*` | ` xnum ` |
+   | 1 | `(?<![^\s@])[^\s@]++@[^\s@]+\.[^\s@]+` | ` xemail ` |
+   | 2 | `(?:https?://\|www\.)\S++` | ` xlink ` |
+   | 3 | `(?<![\pL\pN\p{Mn}\p{Pc}-])(?<![\pL\pN-]\.)-*+[\pL\pN][\pL\pN-]*+(?:\.[\pL\pN-]++)*\.\pL{2,}+(?:/\S*+)?` | ` xlink ` |
+   | 4 | `\pN++(?:[.,:/-]\pN++)*+` | ` xnum ` |
 
    Each replacement has one space on each side.
-   Matching is leftmost-first with greedy quantifiers and backtracking, and replaces every non-overlapping match.
-5. Replace every run of characters that are neither letters (`\pL`) nor numbers (`\pN`) with one space.
-6. Split on spaces and drop empty strings.
+   Matching is leftmost-first and replaces every non-overlapping match.
+   `++`, `*+` and `{2,}+` are possessive: they never give back what they matched.
+   The other quantifiers are greedy and backtrack.
+6. Replace every run of characters that are neither letters (`\pL`) nor numbers (`\pN`) with one space.
+7. Split on spaces and drop empty strings.
    The result is the word list.
+
+If any step fails, PHP's `Normalizer` or a PCRE error such as its backtrack limit, the word list is empty, so the message has no shingles.
 
 The `u` flag makes PHP compile the patterns with PCRE2's UTF and UCP options, so character classes are Unicode-aware:
 
 - `\pL` is any letter (Lu, Ll, Lt, Lm, Lo) and `\pN` any number (Nd, Nl, No), so `½` and `Ⅻ` are numbers.
+- `\p{Mn}` is a non-spacing mark and `\p{Pc}` a connector punctuation, such as `_`.
 - `\s` is any character in `\p{Z}`, plus TAB, LF, VT, FF, CR, U+0085 and U+180E.
   `\S` is everything else.
-- `\b` is a boundary between a word character and a non-word character, or the start or end of the text.
-  A word character is a letter, a number or `_`, plus, from PCRE2 10.43 on, a non-spacing mark (Mn) or a connector punctuation (Pc).
+
+Patterns 1 and 3 start only where a run begins, so a long run that never matches costs linear time:
+
+- Pattern 1 starts only at the start of the text, or after whitespace or `@`.
+- Pattern 3 starts only where the character before is not a letter, a number, a non-spacing mark, a connector punctuation or `-`, and the two characters before are not a letter, number or `-` followed by `.`.
+  Leading `-` are part of the match, and a letter or number must follow them.
 
 Some consequences a port must reproduce:
 
@@ -421,7 +432,7 @@ They cannot be compared across installs, and a port cannot match them without th
 ### Portability
 
 The normalisation depends on the Unicode tables of PHP's mbstring and PCRE2.
-Those change between versions, so text with recently added characters, or with combining marks right before a dotted word, can normalise differently on different PHP versions.
+Those change between versions, so text with recently added characters can normalise differently on different PHP versions.
 The vectors avoid such text.
 
 ### Vectors
@@ -429,7 +440,9 @@ The vectors avoid such text.
 `tests/Fixtures/vectors/simhash.json` uses the hash key `test-hash-key`, and gives the mask in hex.
 
 - `xxh64` gives raw hash values.
-- `fingerprints` gives the text (or `text_hex`, for invalid UTF-8), the word list, the shingles, the fingerprint and the stored form.
+- `fingerprints` gives the text, the word list, the shingles, the fingerprint and the stored form.
+  The text is `text`, or `text_hex` for invalid UTF-8, or `text_parts` for a long text: the parts joined in order, where a part is a string or `{"repeat": s, "times": n}` for `s` repeated `n` times.
+  The `text_parts` case at the 20,000 code point cut starts with `İ`, a decomposed `é` (`e` then U+0301) and a run of U+00B7, so a port that cuts bytes, or cuts after composing or lowercasing, ends on another word.
 - `distances` gives pairs of fingerprints and their distance.
 
 ## 4. Agent form description

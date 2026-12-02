@@ -226,7 +226,7 @@ final class ProtocolVectorsTest extends TestCase
     public function a_fingerprint_is_computed_as_the_vector_says(array $case): void
     {
         config()->set('form-shield.hash_key', self::vectors('simhash')['hash_key']);
-        $text = isset($case['text_hex']) ? (string) hex2bin($case['text_hex']) : $case['text'];
+        $text = self::text($case);
 
         self::assertSame($case['shingles'], SimHash::shingles($text));
         self::assertSame($case['fingerprint'], SimHash::of($text));
@@ -240,6 +240,28 @@ final class ProtocolVectorsTest extends TestCase
         }
 
         self::assertSame($case['shingles'], array_map(strval(...), array_keys($shingles)));
+    }
+
+    /**
+     * A fingerprint vector's text: `text`, `text_hex` (for invalid UTF-8), or
+     * `text_parts`, joined, where a part is a string or `{repeat, times}`.
+     *
+     * @param  array<string, mixed>  $case
+     */
+    private static function text(array $case): string
+    {
+        if (isset($case['text_hex'])) {
+            return (string) hex2bin($case['text_hex']);
+        }
+
+        if (! isset($case['text_parts'])) {
+            return $case['text'];
+        }
+
+        return implode('', array_map(
+            static fn (string|array $part): string => is_string($part) ? $part : str_repeat($part['repeat'], $part['times']),
+            $case['text_parts'],
+        ));
     }
 
     #[Test]

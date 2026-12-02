@@ -191,6 +191,15 @@ final class CampaignTest extends TestCase
     }
 
     #[Test]
+    public function a_long_message_that_never_matches_a_pattern_is_inspected_quickly(): void
+    {
+        $started = microtime(true);
+        $this->send(str_repeat('a.', 30_000));
+
+        self::assertLessThan(1.0, microtime(true) - $started);
+    }
+
+    #[Test]
     public function only_the_keyed_fingerprint_is_stored(): void
     {
         $message = $this->campaign('domain_expiry')[0];
