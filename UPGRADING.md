@@ -1,6 +1,6 @@
 # Upgrading from 1.x to 2.0
 
-Form Shield 2.0 needs PHP 8.3, `ext-sodium` and `ext-mbstring`, on Laravel 12 or Laravel 13.45 or later.
+Form Shield 2.0 needs PHP 8.3, `ext-sodium` and `ext-mbstring`, on Laravel 12.71 or later, or Laravel 13.45 or later.
 Most 1.x apps upgrade in three commands:
 
 ```bash
