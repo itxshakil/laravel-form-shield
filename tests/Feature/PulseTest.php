@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Itxshakil\FormShield\Events\SubmissionInspected;
 use Itxshakil\FormShield\Pulse\FormShieldCard;
@@ -14,6 +15,7 @@ use Laravel\Pulse\Facades\Pulse;
 use Laravel\Pulse\PulseServiceProvider;
 use Livewire\Livewire;
 use Livewire\LivewireServiceProvider;
+use PDO;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionClass;
 
@@ -31,6 +33,13 @@ final class PulseTest extends TestCase
 
     protected function defineDatabaseMigrations(): void
     {
+        $connection = DB::connection();
+
+        // Pulse's own migration hashes a generated column with md5(), which MySQL 9 refuses.
+        if ($connection->getDriverName() === 'mysql' && version_compare((string) $connection->getPdo()->getAttribute(PDO::ATTR_SERVER_VERSION), '9.0', '>=')) {
+            self::markTestSkipped('laravel/pulse\'s migration does not run on MySQL 9.');
+        }
+
         $this->loadMigrationsFrom(dirname((string) (new ReflectionClass(PulseServiceProvider::class))->getFileName(), 2).'/database/migrations');
     }
 
