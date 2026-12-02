@@ -9,6 +9,7 @@ use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Contracts\Config\Repository as Config;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Itxshakil\FormShield\Contracts\HostResolver;
 use Itxshakil\FormShield\Jobs\WarmKeyDirectory;
@@ -21,15 +22,16 @@ use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
 
 /**
- * The Ed25519 keys a Web Bot Auth agent publishes at
- * `<origin>/.well-known/http-message-signatures-directory`.
+ * The Ed25519 keys a Web Bot Auth agent publishes at its Signature-Agent
+ * URL: that URL itself when it has a path, else
+ * `<origin>/.well-known/http-message-signatures-directory`. The query and
+ * fragment are dropped, so one key set has one URL.
  *
- * The request names the origin, so the fetch is treated as hostile:
+ * The request names the URL, so the fetch is treated as hostile:
  *
- *   - Off unless `agents.enabled`; with `agents.origins` set, only those.
- *   - HTTPS on port 443 only, no user info. The path, query and fragment
- *     of the agent URL are dropped: only the origin's well-known URL is
- *     fetched.
+ *   - Off unless `agents.enabled`; with `agents.origins` set, only URLs on
+ *     those origins.
+ *   - HTTPS on port 443 only, no user info.
  *   - The host is resolved first, and every address must be public. The
  *     fetch is pinned to the checked address (CURLOPT_RESOLVE), so a DNS
  *     answer can't change between the check and the connection, and no
@@ -42,10 +44,13 @@ use RuntimeException;
  *     one that is not the thumbprint drops the key.
  *
  * keys() never fetches. It reads the cache; on a miss it queues one warm-up
- * job per origin (deduplicated by a lock that lasts as long as a failure is
- * cached) and returns no keys, so the request is treated as unsigned. A
- * fetched directory is cached for an hour; a failure for five minutes,
- * without evicting keys already cached.
+ * job per URL (deduplicated by a lock that lasts as long as a failure is
+ * cached) and returns no keys, so the request is treated as unsigned.
+ * Fetched keys are fresh for an hour, then served stale for up to a day
+ * while a warm-up refreshes them. A failure is cached for five minutes,
+ * without evicting keys already cached. At most `agents.max_warmups_per_hour`
+ * warm-ups are queued per hour, across all URLs: past that, the request is
+ * unsigned.
  *
  * The directory's own response signature (tag
  * `http-message-signatures-directory`) is not checked.
@@ -56,7 +61,9 @@ final class KeyDirectory
 
     public const string MEDIA_TYPE = 'application/http-message-signatures-directory+json';
 
-    private const int TTL_SECONDS = 3600;
+    private const int FRESH_SECONDS = 3600;
+
+    private const int STALE_SECONDS = 86400;
 
     private const int FAILURE_TTL_SECONDS = 300;
 
@@ -67,6 +74,9 @@ final class KeyDirectory
     private const int MAX_KEYS = 32;
 
     private const int MAX_URI_LENGTH = 2048;
+
+    /** An RFC 3986 path-abempty: unreserved, sub-delims, ':', '@' and percent-encodings. */
+    private const string PATH_PATTERN = '~^(?:/(?:[A-Za-z0-9\-._\~!$&\'()*+,;=:@]|%[0-9A-Fa-f]{2})*)+$~';
 
     public function __construct(
         private readonly CacheFactory $cache,
@@ -114,57 +124,86 @@ final class KeyDirectory
     }
 
     /**
-     * The cached keys of an agent's origin, by thumbprint. On a cold cache,
-     * queues the fetch and returns none.
+     * The directory URL of an agent URL: the URL itself, without query and
+     * fragment, when it has a path; else the origin's well-known URL. Null
+     * when the origin is refused or the path is not a valid URI path.
+     */
+    public static function url(string $uri): ?string
+    {
+        $origin = self::origin($uri);
+
+        if ($origin === null) {
+            return null;
+        }
+
+        $path = parse_url($uri, PHP_URL_PATH) ?? '';
+
+        if ($path === '' || $path === '/') {
+            return $origin.self::PATH;
+        }
+
+        return is_string($path) && preg_match(self::PATH_PATTERN, $path) === 1 ? $origin.$path : null;
+    }
+
+    /**
+     * The cached keys at an agent's directory URL, by thumbprint. On a cold
+     * cache, queues the fetch and returns none; on a stale one, queues a
+     * refresh and returns the stale keys.
      *
      * @return array<string, non-empty-string> Raw 32-byte Ed25519 public keys.
      */
     public function keys(string $agent): array
     {
-        $origin = $this->allowedOrigin($agent);
+        $url = $this->allowedUrl($agent);
 
-        if ($origin === null) {
+        if ($url === null) {
             return [];
         }
 
-        $cached = $this->store()->get($this->cacheKey($origin));
-
-        if (is_array($cached)) {
-            $keys = [];
-
-            foreach (Value::map($cached) as $id => $x) {
-                $key = is_string($x) ? base64_decode(strtr($x, '-_', '+/'), true) : false;
-
-                if ($key !== false && strlen($key) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
-                    $keys[$id] = $key;
-                }
-            }
-
-            return $keys;
-        }
+        $cached = $this->store()->get($this->cacheKey($url));
 
         if ($cached === null) {
-            $this->warm($origin);
+            $this->warm($url);
+
+            return [];
         }
 
-        return [];
+        if (! is_array($cached)) {
+            return [];
+        }
+
+        if (Carbon::now()->getTimestamp() - Value::int($cached['fetched_at'] ?? null) >= self::FRESH_SECONDS) {
+            $this->warm($url);
+        }
+
+        $keys = [];
+
+        foreach (Value::map($cached['keys'] ?? null) as $id => $x) {
+            $key = is_string($x) ? base64_decode(strtr($x, '-_', '+/'), true) : false;
+
+            if ($key !== false && strlen($key) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
+                $keys[$id] = $key;
+            }
+        }
+
+        return $keys;
     }
 
     /** Fetches an agent's directory and caches the outcome. Runs in the warm-up job. */
     public function refresh(string $agent): void
     {
-        $origin = $this->allowedOrigin($agent);
+        $url = $this->allowedUrl($agent);
 
-        if ($origin === null) {
+        if ($url === null) {
             return;
         }
 
-        $keys = $this->fetch($origin);
+        $keys = $this->fetch($url);
         $store = $this->store();
-        $cacheKey = $this->cacheKey($origin);
+        $cacheKey = $this->cacheKey($url);
 
         if ($keys !== null) {
-            $store->put($cacheKey, $keys, self::TTL_SECONDS);
+            $store->put($cacheKey, ['fetched_at' => Carbon::now()->getTimestamp(), 'keys' => $keys], self::FRESH_SECONDS + self::STALE_SECONDS);
 
             return;
         }
@@ -175,26 +214,40 @@ final class KeyDirectory
         }
     }
 
-    private function allowedOrigin(string $agent): ?string
+    private function allowedUrl(string $agent): ?string
     {
         if (! Value::bool($this->config->get('form-shield.agents.enabled'))) {
             return null;
         }
 
-        $origin = self::origin($agent);
+        $url = self::url($agent);
 
-        if ($origin === null) {
+        if ($url === null) {
             return null;
         }
 
         $allowed = array_filter(array_map(self::origin(...), Value::strings($this->config->get('form-shield.agents.origins'))));
 
-        return $allowed === [] || in_array($origin, $allowed, true) ? $origin : null;
+        return $allowed === [] || in_array(self::origin($url), $allowed, true) ? $url : null;
     }
 
-    private function warm(string $origin): void
+    private function warm(string $url): void
     {
-        if (! $this->store()->add($this->cacheKey($origin).':warming', true, self::FAILURE_TTL_SECONDS)) {
+        $store = $this->store();
+        $lock = $this->cacheKey($url).':warming';
+
+        if (! $store->add($lock, true, self::FAILURE_TTL_SECONDS)) {
+            return;
+        }
+
+        // A fresh, well-formed signature can name any URL: cap the warm-ups across all of them.
+        $counter = CacheKey::make('agent-keys-warmups', (string) intdiv(Carbon::now()->getTimestamp(), 3600));
+        $store->add($counter, 0, 3600);
+
+        if (Value::int($store->increment($counter)) > max(0, Value::int($this->config->get('form-shield.agents.max_warmups_per_hour'), 60))) {
+            $store->forget($lock);
+            Log::debug(sprintf('Form Shield skipped fetching the agent key directory %s: agents.max_warmups_per_hour is reached.', $url));
+
             return;
         }
 
@@ -202,36 +255,36 @@ final class KeyDirectory
         $connection = Value::string($this->config->get('queue.default'));
 
         if (Value::string($this->config->get('queue.connections.'.$connection.'.driver')) === 'sync') {
-            WarmKeyDirectory::dispatchAfterResponse($origin);
+            WarmKeyDirectory::dispatchAfterResponse($url);
 
             return;
         }
 
-        WarmKeyDirectory::dispatch($origin);
+        WarmKeyDirectory::dispatch($url);
     }
 
     /** @return array<string, string>|null Each key's base64url `x` by thumbprint, or null on any failure. */
-    private function fetch(string $origin): ?array
+    private function fetch(string $url): ?array
     {
-        $host = substr($origin, strlen('https://'));
+        $host = substr((string) self::origin($url), strlen('https://'));
         $literal = str_starts_with($host, '[') ? substr($host, 1, -1) : $host;
         $isLiteral = filter_var($literal, FILTER_VALIDATE_IP) !== false;
         $addresses = $isLiteral ? [$literal] : $this->resolver->addresses($host);
 
         if ($addresses === []) {
-            return $this->failed($origin, 'the host did not resolve');
+            return $this->failed($url, 'the host did not resolve');
         }
 
         foreach ($addresses as $address) {
             if (! PublicAddress::check($address)) {
-                return $this->failed($origin, 'the host resolves to a non-public address');
+                return $this->failed($url, 'the host resolves to a non-public address');
             }
         }
 
         $sink = new LimitedSink(self::MAX_BYTES);
 
         try {
-            $response = $this->http->request('GET', $origin.self::PATH, [
+            $response = $this->http->request('GET', $url, [
                 'allow_redirects' => false,
                 'http_errors' => false,
                 'timeout' => self::TIMEOUT_SECONDS,
@@ -249,24 +302,24 @@ final class KeyDirectory
                 'curl' => $this->curl($isLiteral ? null : $host, $addresses[0]),
             ]);
         } catch (GuzzleException $e) {
-            return $this->failed($origin, $e->getMessage());
+            return $this->failed($url, $e->getMessage());
         }
 
         if ($sink->exceeded()) {
-            return $this->failed($origin, 'the directory is larger than 64 KB');
+            return $this->failed($url, 'the directory is larger than 64 KB');
         }
 
         if ($response->getStatusCode() !== 200) {
-            return $this->failed($origin, 'status '.$response->getStatusCode());
+            return $this->failed($url, 'status '.$response->getStatusCode());
         }
 
         $type = strtolower(trim(explode(';', $response->getHeaderLine('Content-Type'))[0]));
 
         if ($type !== self::MEDIA_TYPE && $type !== 'application/json') {
-            return $this->failed($origin, 'media type '.$type);
+            return $this->failed($url, 'media type '.$type);
         }
 
-        return $this->parse((string) $sink) ?? $this->failed($origin, 'not a JWKS');
+        return $this->parse((string) $sink) ?? $this->failed($url, 'not a JWKS');
     }
 
     /**
@@ -355,9 +408,9 @@ final class KeyDirectory
         return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
     }
 
-    private function failed(string $origin, string $why): null
+    private function failed(string $url, string $why): null
     {
-        Log::debug(sprintf('Form Shield could not read the agent key directory of %s: %s.', $origin, $why));
+        Log::debug(sprintf('Form Shield could not read the agent key directory %s: %s.', $url, $why));
 
         return null;
     }
@@ -367,8 +420,8 @@ final class KeyDirectory
         return CacheStore::resolve($this->cache, $this->config);
     }
 
-    private function cacheKey(string $origin): string
+    private function cacheKey(string $url): string
     {
-        return CacheKey::make('agent-keys', Hasher::domain($origin));
+        return CacheKey::make('agent-keys', Hasher::mac($url, 'agent-keys'));
     }
 }

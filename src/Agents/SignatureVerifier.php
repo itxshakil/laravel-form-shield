@@ -29,8 +29,9 @@ use Itxshakil\FormShield\Support\Value;
  *     member it is attributed to: `"signature-agent";key="<member>"` for
  *     the dictionary form, or `"signature-agent"` for the legacy bare
  *     string. A member that carries parameters is ignored.
- *   - The member is an https URL, and the agent's key directory, already
+ *   - The member is an https URL, and the key directory it names, already
  *     cached, publishes a key whose RFC 7638 thumbprint is the `keyid`.
+ *     The agent's identity is the URL's host.
  *   - The Ed25519 signature verifies over the rebuilt signature base.
  *
  * Anything else, including malformed headers, is an unsigned request:
@@ -114,12 +115,13 @@ final class SignatureVerifier
 
         $member = $agents === null ? $this->legacyMember($covered, $legacyAgent) : $this->dictionaryMember($covered, $label, $agents);
         $origin = $member === null ? null : KeyDirectory::origin($member);
+        $directory = $member === null ? null : KeyDirectory::url($member);
 
-        if ($origin === null) {
+        if ($origin === null || $directory === null) {
             return null;
         }
 
-        $key = $this->directory->keys($origin)[$params['keyid']] ?? null;
+        $key = $this->directory->keys($directory)[$params['keyid']] ?? null;
         $base = $key === null ? null : SignatureBase::build($request, $covered);
 
         if ($key === null || $base === null || ! sodium_crypto_sign_verify_detached($signature, $base, $key)) {

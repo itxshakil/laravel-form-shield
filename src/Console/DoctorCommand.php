@@ -49,6 +49,7 @@ final class DoctorCommand extends Command
         $this->checkHashKey($config);
         $this->checkRawIdentifiers($config);
         $this->checkOutbound($config, $challenges);
+        $this->checkAgentOrigins($config);
         $this->checkHoneypotName($config);
         $this->checkCacheStores($config);
         $this->checkProfiles($config);
@@ -228,6 +229,22 @@ final class DoctorCommand extends Command
         }
 
         return [$enabled, $reasoned, sprintf('signals.%s.options.reason', $signal)];
+    }
+
+    /** Verifying any agent lets a request name the server the key directory is fetched from. */
+    private function checkAgentOrigins(Config $config): void
+    {
+        if (! Value::bool($config->get('form-shield.agents.enabled'))) {
+            return;
+        }
+
+        if (Value::strings($config->get('form-shield.agents.origins')) === []) {
+            $this->reportWarning('Agent origins', sprintf('agents.origins is empty, so a signed request can make this server fetch keys from any public HTTPS origin, up to %d times an hour (agents.max_warmups_per_hour). List the agent origins you expect, unless you mean to verify any agent.', max(0, Value::int($config->get('form-shield.agents.max_warmups_per_hour'), 60))));
+
+            return;
+        }
+
+        $this->reportPass('Agent origins');
     }
 
     private function checkHoneypotName(Config $config): void

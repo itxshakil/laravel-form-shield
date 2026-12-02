@@ -16,7 +16,7 @@ Signature-Input: sig1=("@authority" "signature-agent";key="sig1");created=176722
 Signature: sig1=:...:
 ```
 
-`Signature-Agent` names the HTTPS origin that publishes the agent's public keys.
+`Signature-Agent` names the HTTPS URL where the agent publishes its public keys.
 `Signature-Input` lists what the signature covers and when it was made.
 `Signature` is the Ed25519 signature itself.
 
@@ -26,7 +26,8 @@ Signature: sig1=:...:
 // config/form-shield.php
 'agents' => [
     'enabled' => true,
-    'origins' => [],
+    'origins' => ['https://agent.example'],
+    'max_warmups_per_hour' => 60,
     'reason' => 'Recognise AI assistants that fill the contact form for their users.',
 ],
 ```
@@ -34,9 +35,13 @@ Signature: sig1=:...:
 Or set `FORM_SHIELD_AGENTS=true` in `.env`.
 `form-shield:doctor` warns until `reason` says why the site makes this outbound call, so your privacy notice can say so too.
 
-Leave `origins` empty to verify any agent on a public HTTPS origin.
 List origins, such as `['https://agent.example']`, to fetch keys only from those agents.
 A signature from any other origin is treated as unsigned.
+Leave `origins` empty to verify any agent on a public HTTPS origin.
+Then any signed request can make your server fetch from an origin it chooses, so `form-shield:doctor` warns.
+
+`max_warmups_per_hour` caps how many key fetches are queued in an hour, across all agents.
+Past the cap, no fetch is queued and the request is treated as unsigned.
 
 The key directory is fetched in a queued job, never inside a request.
 On a real queue, a worker must be running.
@@ -58,6 +63,7 @@ Anything else, including a malformed header, is treated as an unsigned request, 
 - The signature verifies over the request as your app received it.
 
 The agent's identity is the host of its `Signature-Agent` URL, such as `agent.example`, and the key that signed is its `keyid`.
+Keys published at one URL only verify signatures that name that URL, even on the same host.
 
 The older form of `Signature-Agent`, a bare quoted URL such as `"https://agent.example"`, is accepted too, covered as `"signature-agent"`.
 A `Signature-Agent` member with parameters is ignored, as the draft requires.
@@ -75,15 +81,20 @@ It can still be replayed until it expires, and it says nothing about whether the
 
 ## The key directory
 
-An agent publishes its keys as a JSON Web Key Set at `https://<origin>/.well-known/http-message-signatures-directory`.
-Form Shield fetches only that URL: the path, query and fragment of the `Signature-Agent` URL are dropped.
+An agent publishes its keys as a JSON Web Key Set.
+When the `Signature-Agent` URL has a path, such as `https://agent.example/keys.json`, Form Shield fetches that URL.
+When it is a bare origin, such as `https://agent.example` or `https://agent.example/`, Form Shield fetches `https://agent.example/.well-known/http-message-signatures-directory`.
+The query and fragment are always dropped, so one key set has one URL.
 
 The first signed request from an agent is treated as unsigned.
 It queues one fetch of the agent's directory, and later requests verify from the cache.
-Only one fetch per origin is queued at a time.
+Only one fetch per URL is queued at a time.
 
-The fetched keys are cached for an hour, in the cache store Form Shield uses.
+Fetched keys are fresh for an hour, in the cache store Form Shield uses.
+After that they are served stale for up to a day, while one queued fetch refreshes them, so a known agent keeps verifying.
+Keys more than a day stale are dropped, and the agent reads as unsigned until a fetch succeeds.
 A failed fetch is cached for five minutes, and does not evict keys that are already cached.
+A removed key can therefore keep verifying for up to 25 hours.
 
 Only OKP keys on the Ed25519 curve are kept.
 A key is indexed by its thumbprint, computed from the key itself.

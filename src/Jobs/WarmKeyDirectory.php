@@ -25,10 +25,11 @@ final class WarmKeyDirectory implements ShouldQueue
 
     public int $tries = 1;
 
-    public function __construct(public readonly string $origin) {}
+    /** @param  string  $agent  The agent's directory URL. */
+    public function __construct(public readonly string $agent) {}
 
     public function handle(KeyDirectory $directory): void
     {
-        $directory->refresh($this->origin);
+        $directory->refresh($this->agent);
     }
 }

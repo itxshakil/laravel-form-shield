@@ -308,13 +308,16 @@ return [
     | publishes its keys. Verifying one fetches that origin's key directory,
     | in a queued job and never inside a request, so it is off by default.
     | `origins` limits the fetch to the listed agent origins; empty means any
-    | public HTTPS origin. Turning it on calls out to the agent's server: say
-    | why in `reason`, or `form-shield:doctor` warns. See docs/agents.md.
+    | public HTTPS origin, and `form-shield:doctor` warns. At most
+    | `max_warmups_per_hour` fetches are queued an hour, across all agents.
+    | Turning it on calls out to the agent's server: say why in `reason`, or
+    | `form-shield:doctor` warns. See docs/agents.md.
     */
 
     'agents' => [
         'enabled' => (bool) env('FORM_SHIELD_AGENTS', false),
         'origins' => [],
+        'max_warmups_per_hour' => 60,
         'reason' => null,
     ],
 

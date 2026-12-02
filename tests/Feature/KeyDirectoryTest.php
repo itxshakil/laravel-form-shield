@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Bus;
 use Itxshakil\FormShield\Agents\KeyDirectory;
 use Itxshakil\FormShield\Agents\LimitedSink;
 use Itxshakil\FormShield\Agents\SignatureVerifier;
+use Itxshakil\FormShield\Agents\VerifiedAgent;
 use Itxshakil\FormShield\Jobs\WarmKeyDirectory;
 use Itxshakil\FormShield\Tests\Concerns\FakesAgentDirectory;
 use Itxshakil\FormShield\Tests\TestCase;
@@ -23,6 +24,8 @@ final class KeyDirectoryTest extends TestCase
     use FakesAgentDirectory;
 
     private const string ORIGIN = 'https://signature-agent.test';
+
+    private const string DIRECTORY = 'https://signature-agent.test/.well-known/http-message-signatures-directory';
 
     protected function setUp(): void
     {
@@ -37,16 +40,16 @@ final class KeyDirectoryTest extends TestCase
     }
 
     /** A draft E.2.2-shaped request, signed now with the RFC test key. */
-    private function signedRequest(): Request
+    private function signedRequest(string $agent = self::ORIGIN): Request
     {
         $created = Carbon::now()->getTimestamp();
         $inner = sprintf('("@authority" "signature-agent";key="sig1");created=%d;expires=%d;keyid="%s";tag="web-bot-auth"', $created, $created + 300, self::TEST_KEY_ID);
-        $base = implode("\n", ['"@authority": example.com', '"signature-agent";key="sig1": "https://signature-agent.test"', '"@signature-params": '.$inner]);
+        $base = implode("\n", ['"@authority": example.com', '"signature-agent";key="sig1": "'.$agent.'"', '"@signature-params": '.$inner]);
         $seed = (string) base64_decode(strtr(self::TEST_KEY_D, '-_', '+/'), true);
         $signature = sodium_crypto_sign_detached($base, sodium_crypto_sign_secretkey(sodium_crypto_sign_seed_keypair($seed)));
 
         $request = Request::create('https://example.com/contact', 'POST');
-        $request->headers->set('Signature-Agent', 'sig1="https://signature-agent.test"');
+        $request->headers->set('Signature-Agent', 'sig1="'.$agent.'"');
         $request->headers->set('Signature-Input', 'sig1='.$inner);
         $request->headers->set('Signature', 'sig1=:'.base64_encode($signature).':');
 
@@ -63,7 +66,7 @@ final class KeyDirectoryTest extends TestCase
         // Nothing was resolved or fetched in the request: a job does it later.
         self::assertSame([], $this->dns->lookups);
         self::assertSame([], $this->sent);
-        Bus::assertDispatched(WarmKeyDirectory::class, static fn (WarmKeyDirectory $job): bool => $job->origin === self::ORIGIN);
+        Bus::assertDispatched(WarmKeyDirectory::class, static fn (WarmKeyDirectory $job): bool => $job->agent === self::DIRECTORY);
     }
 
     #[Test]
@@ -102,7 +105,8 @@ final class KeyDirectoryTest extends TestCase
 
         self::assertSame([], $this->directory()->keys(self::ORIGIN));
         self::assertSame([], $this->directory()->keys(self::ORIGIN));
-        self::assertSame([], $this->directory()->keys('https://SIGNATURE-agent.test/jwks.json?x=1'));
+        self::assertSame([], $this->directory()->keys('https://SIGNATURE-agent.test/?x=1#y'));
+        self::assertSame([], $this->directory()->keys(self::DIRECTORY));
 
         Bus::assertDispatchedTimes(WarmKeyDirectory::class, 1);
 
@@ -116,17 +120,121 @@ final class KeyDirectoryTest extends TestCase
     }
 
     #[Test]
-    public function a_fetched_directory_is_cached_for_an_hour(): void
+    public function a_bare_origin_uses_the_well_known_path(): void
+    {
+        $this->publishTestKey('https://signature-agent.test/');
+
+        self::assertSame(self::DIRECTORY, (string) $this->sent[0]['request']->getUri());
+        self::assertArrayHasKey(self::TEST_KEY_ID, $this->directory()->keys(self::ORIGIN));
+        self::assertArrayHasKey(self::TEST_KEY_ID, $this->directory()->keys(self::DIRECTORY));
+    }
+
+    #[Test]
+    public function a_path_signature_agent_fetches_that_url(): void
+    {
+        $agent = 'https://signature-agent.test/keys/jwks.json';
+        Bus::fake();
+
+        self::assertNull($this->app->make(SignatureVerifier::class)->verify($this->signedRequest($agent.'?v=2#k')));
+        Bus::assertDispatched(WarmKeyDirectory::class, static fn (WarmKeyDirectory $job): bool => $job->agent === $agent);
+
+        $this->transport->append($this->directoryResponse([$this->testKeyJwk()]));
+        $this->directory()->refresh($agent.'?v=2#k');
+
+        // The query and fragment are dropped; the path is fetched as sent.
+        self::assertSame($agent, (string) $this->sent[0]['request']->getUri());
+        self::assertEquals(new VerifiedAgent('signature-agent.test', self::TEST_KEY_ID), $this->app->make(SignatureVerifier::class)->verify($this->signedRequest($agent)));
+
+        // Keys published at one path do not vouch for another on the same host.
+        self::assertSame([], $this->directory()->keys(self::ORIGIN));
+        self::assertNull($this->app->make(SignatureVerifier::class)->verify($this->signedRequest()));
+    }
+
+    #[Test]
+    public function the_same_guards_apply_to_a_path(): void
+    {
+        $this->dns->records['signature-agent.test'] = ['10.0.0.1'];
+        $this->transport->append($this->directoryResponse([$this->testKeyJwk()]));
+
+        $this->directory()->refresh('https://signature-agent.test/keys/jwks.json');
+
+        self::assertSame([], $this->sent);
+        self::assertNull(KeyDirectory::url('http://signature-agent.test/keys/jwks.json'));
+        self::assertNull(KeyDirectory::url('https://signature-agent.test:8443/keys/jwks.json'));
+        self::assertNull(KeyDirectory::url('https://signature-agent.test/keys/a b.json'));
+    }
+
+    #[Test]
+    public function keys_are_fresh_for_an_hour(): void
     {
         $this->publishTestKey();
-
-        self::assertArrayHasKey(self::TEST_KEY_ID, $this->directory()->keys(self::ORIGIN));
-
         Bus::fake();
-        $this->travel(3601)->seconds();
 
-        self::assertSame([], $this->directory()->keys(self::ORIGIN));
+        $this->travel(3599)->seconds();
+        self::assertArrayHasKey(self::TEST_KEY_ID, $this->directory()->keys(self::ORIGIN));
+        Bus::assertNotDispatched(WarmKeyDirectory::class);
+    }
+
+    #[Test]
+    public function stale_keys_verify_while_refreshing(): void
+    {
+        $this->publishTestKey();
+        Bus::fake();
+
+        // Two hours on, the keys are stale: still served, and one refresh is queued.
+        $this->travel(7200)->seconds();
+        self::assertNotNull($this->app->make(SignatureVerifier::class)->verify($this->signedRequest()));
+        self::assertNotNull($this->app->make(SignatureVerifier::class)->verify($this->signedRequest()));
         Bus::assertDispatchedTimes(WarmKeyDirectory::class, 1);
+
+        // A failed refresh keeps serving the stale keys.
+        $this->transport->append(new Response(503));
+        $this->directory()->refresh(self::ORIGIN);
+        self::assertNotNull($this->app->make(SignatureVerifier::class)->verify($this->signedRequest()));
+
+        // A successful one makes them fresh again.
+        $this->transport->append($this->directoryResponse([$this->testKeyJwk()]));
+        $this->directory()->refresh(self::ORIGIN);
+        $this->travel(3599)->seconds();
+        $this->directory()->keys(self::ORIGIN);
+        Bus::assertDispatchedTimes(WarmKeyDirectory::class, 1);
+    }
+
+    #[Test]
+    public function keys_stale_for_more_than_a_day_are_unsigned(): void
+    {
+        $this->publishTestKey();
+        Bus::fake();
+
+        $this->travel(3600 + 86400 - 1)->seconds();
+        self::assertNotNull($this->app->make(SignatureVerifier::class)->verify($this->signedRequest()));
+
+        // The refresh failed past that point: nothing is left to verify with.
+        $this->transport->append(new Response(503));
+        $this->travel(2)->seconds();
+        $this->directory()->refresh(self::ORIGIN);
+        self::assertNull($this->app->make(SignatureVerifier::class)->verify($this->signedRequest()));
+    }
+
+    #[Test]
+    public function warmups_are_capped_globally(): void
+    {
+        Bus::fake();
+        config()->set('form-shield.agents.max_warmups_per_hour', 2);
+
+        $this->directory()->keys('https://agent-1.test');
+        $this->directory()->keys('https://agent-2.test');
+        $this->directory()->keys('https://agent-3.test');
+        Bus::assertDispatchedTimes(WarmKeyDirectory::class, 2);
+        Bus::assertNotDispatched(WarmKeyDirectory::class, static fn (WarmKeyDirectory $job): bool => $job->agent === 'https://agent-3.test'.KeyDirectory::PATH);
+
+        // Past the cap the request is unsigned, and its origin is not locked out.
+        self::assertNull($this->app->make(SignatureVerifier::class)->verify($this->signedRequest()));
+        Bus::assertDispatchedTimes(WarmKeyDirectory::class, 2);
+
+        $this->travel(3601)->seconds();
+        $this->directory()->keys('https://agent-3.test');
+        Bus::assertDispatchedTimes(WarmKeyDirectory::class, 3);
     }
 
     #[Test]
@@ -308,6 +416,11 @@ final class KeyDirectoryTest extends TestCase
     public function the_origin_is_https_only_and_drops_the_rest(): void
     {
         self::assertSame(self::ORIGIN, KeyDirectory::origin('https://Signature-Agent.test/jwks.json?x=1#y'));
+        self::assertSame(self::ORIGIN.'/jwks.json', KeyDirectory::url('https://Signature-Agent.test/jwks.json?x=1#y'));
+        self::assertSame(self::DIRECTORY, KeyDirectory::url('https://signature-agent.test'));
+        self::assertSame(self::DIRECTORY, KeyDirectory::url('https://signature-agent.test/?x=1'));
+        self::assertSame(self::DIRECTORY, KeyDirectory::url(self::DIRECTORY));
+        self::assertNull(KeyDirectory::url('https://user@signature-agent.test/jwks.json'));
         self::assertSame(self::ORIGIN, KeyDirectory::origin('https://signature-agent.test:443'));
         self::assertSame('https://[2606:4700::1]', KeyDirectory::origin('https://[2606:4700::1]/'));
         self::assertNull(KeyDirectory::origin('http://signature-agent.test'));
@@ -349,6 +462,23 @@ final class KeyDirectoryTest extends TestCase
 
         Bus::assertNothingDispatched();
         self::assertSame([], $this->sent);
+    }
+
+    #[Test]
+    public function the_doctor_warns_when_any_agent_origin_is_fetched(): void
+    {
+        Artisan::call('form-shield:doctor');
+        $output = Artisan::output();
+        self::assertMatchesRegularExpression('/Agent origins \.+ WARN/', $output);
+        self::assertStringContainsString('agents.origins is empty', $output);
+
+        config()->set('form-shield.agents.origins', ['https://signature-agent.test']);
+        Artisan::call('form-shield:doctor');
+        self::assertMatchesRegularExpression('/Agent origins \.+ OK/', Artisan::output());
+
+        config()->set('form-shield.agents.enabled', false);
+        Artisan::call('form-shield:doctor');
+        self::assertStringNotContainsString('Agent origins', Artisan::output());
     }
 
     #[Test]

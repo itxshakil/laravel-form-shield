@@ -202,8 +202,12 @@ final class SignatureVerifierTest extends TestCase
         $base = SignatureBase::build($request, $this->covered($input));
 
         self::assertTrue(sodium_crypto_sign_verify_detached((string) base64_decode($signature, true), (string) $base, $this->publicKey()));
+    }
 
-        // The same shape, inside a day, verifies end to end.
+    #[Test]
+    public function a_relabelled_request_verifies(): void
+    {
+        // An intermediary renamed the signature sig1 to sig2; the covered member keeps its key.
         $relabelled = $this->sign(
             Request::create('https://example.com/contact', 'POST'),
             'sig2',
