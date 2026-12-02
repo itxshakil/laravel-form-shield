@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Agents;
 
+use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Handler\CurlHandler;
+use GuzzleHttp\HandlerStack;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Contracts\Config\Repository as Config;
@@ -35,7 +38,8 @@ use RuntimeException;
  *   - The host is resolved first, and every address must be public. The
  *     fetch is pinned to the checked address (CURLOPT_RESOLVE), so a DNS
  *     answer can't change between the check and the connection, and no
- *     proxy is used, so nothing else resolves the host.
+ *     proxy is used, so nothing else resolves the host. The pin needs
+ *     Guzzle's cURL handler: without ext-curl nothing is fetched.
  *   - No redirects, a 3 second timeout, and a 64 KB cap enforced as the
  *     body streams in.
  *   - Only a 200 with the directory media type and a JWKS of at most 32
@@ -78,12 +82,35 @@ final class KeyDirectory
     /** An RFC 3986 path-abempty: unreserved, sub-delims, ':', '@' and percent-encodings. */
     private const string PATH_PATTERN = '~^(?:/(?:[A-Za-z0-9\-._\~!$&\'()*+,;=:@]|%[0-9A-Fa-f]{2})*)+$~';
 
+    private readonly bool $curl;
+
+    /** @param  bool|null  $curl  Whether ext-curl is loaded; null asks PHP. */
     public function __construct(
         private readonly CacheFactory $cache,
         private readonly Config $config,
         private readonly HostResolver $resolver,
         private readonly ClientInterface $http,
-    ) {}
+        ?bool $curl = null,
+    ) {
+        $this->curl = $curl ?? extension_loaded('curl');
+    }
+
+    /**
+     * The HTTP client for directory fetches: Guzzle on its cURL handler,
+     * chosen explicitly, since the stream handler would ignore the cURL
+     * options and so the DNS pin. Without ext-curl the client is never used:
+     * fetch() refuses first.
+     */
+    public static function client(): ClientInterface
+    {
+        return extension_loaded('curl') ? new Client(['handler' => HandlerStack::create(new CurlHandler)]) : new Client;
+    }
+
+    /** Whether directories can be fetched safely: ext-curl is loaded, so the DNS pin holds. form-shield:doctor reports it. */
+    public function canFetch(): bool
+    {
+        return $this->curl;
+    }
 
     /**
      * The `https://host` origin of an agent URL, or null when it is not an
@@ -287,6 +314,11 @@ final class KeyDirectory
     /** @return array<string, string>|null Each key's base64url `x` by thumbprint, or null on any failure. */
     private function fetch(string $url): ?array
     {
+        // Checked first: without ext-curl the CURLOPT_* constants don't exist, and no handler pins the address.
+        if (! $this->curl) {
+            return $this->failed($url, 'ext-curl is not loaded, so the checked address cannot be pinned');
+        }
+
         $host = substr((string) self::origin($url), strlen('https://'));
         $literal = str_starts_with($host, '[') ? substr($host, 1, -1) : $host;
         $isLiteral = filter_var($literal, FILTER_VALIDATE_IP) !== false;

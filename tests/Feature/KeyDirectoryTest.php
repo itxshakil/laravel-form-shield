@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use GuzzleHttp\Handler\CurlHandler;
+use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -18,6 +20,7 @@ use Itxshakil\FormShield\Tests\Concerns\FakesAgentDirectory;
 use Itxshakil\FormShield\Tests\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use ReflectionProperty;
 
 final class KeyDirectoryTest extends TestCase
 {
@@ -262,6 +265,29 @@ final class KeyDirectoryTest extends TestCase
         self::assertNull($this->app->make(SignatureVerifier::class)->verify($request));
         Bus::assertDispatchedTimes(WarmKeyDirectory::class, 1);
         Bus::assertDispatched(WarmKeyDirectory::class, static fn (WarmKeyDirectory $job): bool => $job->agent === 'https://agent-1.test'.KeyDirectory::PATH);
+    }
+
+    #[Test]
+    public function the_client_uses_the_curl_handler_so_the_pin_holds(): void
+    {
+        // Guzzle's stream handler ignores the cURL options, DNS pin included.
+        $stack = KeyDirectory::client()->getConfig('handler');
+        self::assertInstanceOf(HandlerStack::class, $stack);
+
+        $handler = (new ReflectionProperty(HandlerStack::class, 'handler'))->getValue($stack);
+        self::assertInstanceOf(CurlHandler::class, $handler);
+    }
+
+    #[Test]
+    public function without_ext_curl_nothing_is_fetched(): void
+    {
+        $this->app->when(KeyDirectory::class)->needs('$curl')->give(false);
+        $this->transport->append($this->directoryResponse([$this->testKeyJwk()]));
+
+        $this->directory()->refresh(self::ORIGIN);
+
+        self::assertSame([], $this->sent);
+        self::assertSame([], $this->directory()->keys(self::ORIGIN));
     }
 
     #[Test]

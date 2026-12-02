@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield;
 
 use Composer\InstalledVersions;
-use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Foundation\Application;
@@ -72,7 +71,7 @@ final class FormShieldServiceProvider extends ServiceProvider
         $this->app->bindIf(MxResolver::class, NativeMxResolver::class);
         $this->app->bindIf(HostResolver::class, NativeHostResolver::class);
         // The agent key directory uses Guzzle directly: it streams into a capped sink, which Laravel's Http fake does not honour.
-        $this->app->when(KeyDirectory::class)->needs(ClientInterface::class)->give(static fn (): Client => new Client);
+        $this->app->when(KeyDirectory::class)->needs(ClientInterface::class)->give(static fn (): ClientInterface => KeyDirectory::client());
         $this->app->bindIf(SenderExemption::class, KnownSenderExemption::class);
         $this->app->bindIf(InspectorContract::class, Inspector::class);
         $this->app->bindIf(Recorder::class, SubmissionRecorder::class);

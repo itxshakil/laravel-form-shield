@@ -373,6 +373,7 @@ The request chooses the origin, so the fetch is locked down:
 - The host is resolved first, and every address it resolves to must be public.
   Private, loopback, link-local, CGNAT, multicast, documentation and reserved ranges are refused, for IPv4 and IPv6, including IPv4-mapped addresses.
 - The connection is pinned to the address that was checked, so a second DNS answer can't point it somewhere else.
+  The pin needs the PHP curl extension: without it nothing is fetched, every agent request is unsigned, and `form-shield:doctor` reports an error.
 - No proxy is used, so nothing else resolves the host.
 - Redirects are not followed.
 - The fetch times out after 3 seconds.

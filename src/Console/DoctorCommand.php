@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
 use Itxshakil\FormShield\Agents\AppHosts;
+use Itxshakil\FormShield\Agents\KeyDirectory;
 use Itxshakil\FormShield\Challenges\ChallengeManager;
 use Itxshakil\FormShield\Classifiers\LaravelAiClassifier;
 use Itxshakil\FormShield\Classifiers\MonthlyBudget;
@@ -60,6 +61,7 @@ final class DoctorCommand extends Command
         $this->checkClassifier($config, $budget);
         $this->checkAgentOrigins($config);
         $this->checkAgentHosts($config);
+        $this->checkAgentFetch($config);
         $this->checkAllowedAgents($config, $policies);
         $this->checkEdgeSecret($config);
         $this->checkHoneypotName($config);
@@ -323,6 +325,22 @@ final class DoctorCommand extends Command
         }
 
         $this->reportPass(sprintf('Agent hosts [%s]', $hosts->source === AppHosts::TRUSTED_HOSTS ? AppHosts::TRUSTED_HOSTS : implode(', ', $hosts->hosts)));
+    }
+
+    /** The key directory is fetched only on Guzzle's cURL handler, which pins the checked address. */
+    private function checkAgentFetch(Config $config): void
+    {
+        if (! Value::bool($config->get('form-shield.agents.enabled'))) {
+            return;
+        }
+
+        if (! $this->laravel->make(KeyDirectory::class)->canFetch()) {
+            $this->reportFailure('Agent key fetch [ext-curl]', 'ext-curl is not loaded, so no agent key directory is fetched and every agent request is unsigned. Install the PHP curl extension.');
+
+            return;
+        }
+
+        $this->reportPass('Agent key fetch [ext-curl]');
     }
 
     /** `allow` with no list acts as `score`: name the agents, or say `score`. */

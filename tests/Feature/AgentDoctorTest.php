@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Support\Facades\Artisan;
+use Itxshakil\FormShield\Agents\KeyDirectory;
 use Itxshakil\FormShield\Facades\FormShield;
 use Itxshakil\FormShield\Tests\TestCase;
 use PHPUnit\Framework\Attributes\Test;
@@ -117,5 +118,17 @@ final class AgentDoctorTest extends TestCase
 
         config()->set('form-shield.edge.secret_header', null);
         self::assertMatchesRegularExpression('/Edge secret \.+ WARN/', $this->doctor()[1]);
+    }
+
+    #[Test]
+    public function a_missing_curl_extension_is_an_error(): void
+    {
+        self::assertMatchesRegularExpression('/Agent key fetch \[ext-curl\] \.+ OK/', $this->doctor()[1]);
+
+        $this->app->when(KeyDirectory::class)->needs('$curl')->give(false);
+        [$code, $output] = $this->doctor();
+
+        self::assertSame(1, $code, $output);
+        self::assertMatchesRegularExpression('/Agent key fetch \[ext-curl\] \.+ FAIL/', $output);
     }
 }
