@@ -337,44 +337,32 @@
             "stored": "5ac3e237bda0f912"
         },
         {
-            "name": "accented Latin, decomposed (NFD): combining marks split words",
+            "name": "accented Latin, decomposed (NFD): composed to NFC first",
             "text": "Café crème brûlée à la carte, déjà vu naïve façade",
             "words": [
-                "cafe",
-                "cre",
-                "me",
-                "bru",
-                "le",
-                "e",
-                "a",
+                "café",
+                "crème",
+                "brûlée",
+                "à",
                 "la",
                 "carte",
-                "de",
-                "ja",
+                "déjà",
                 "vu",
-                "nai",
-                "ve",
-                "fac",
-                "ade"
+                "naïve",
+                "façade"
             ],
             "shingles": [
-                "cafe cre me",
-                "cre me bru",
-                "me bru le",
-                "bru le e",
-                "le e a",
-                "e a la",
-                "a la carte",
-                "la carte de",
-                "carte de ja",
-                "de ja vu",
-                "ja vu nai",
-                "vu nai ve",
-                "nai ve fac",
-                "ve fac ade"
+                "café crème brûlée",
+                "crème brûlée à",
+                "brûlée à la",
+                "à la carte",
+                "la carte déjà",
+                "carte déjà vu",
+                "déjà vu naïve",
+                "vu naïve façade"
             ],
-            "fingerprint": "961b06389054c0c8",
-            "stored": "ccc2784957a4039e"
+            "fingerprint": "001a9c467a503a44",
+            "stored": "5ac3e237bda0f912"
         },
         {
             "name": "Greek: final sigma",

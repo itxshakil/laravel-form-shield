@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Content;
 
+use Normalizer;
+
 /**
  * A 64-bit locality-sensitive fingerprint of a message: messages that share
  * most of their wording land a few bits apart, so a campaign that rewrites
  * its template a little for each target still groups together.
  *
- * The message is normalised first: lowercased, with every address, link and
- * number replaced by a placeholder, since those are what a campaign changes
+ * The message is normalised first: composed (NFC) and lowercased, with every
+ * address, link and number replaced by a placeholder, since those are what a campaign changes
  * from one target to the next. Each word 3-shingle then votes on the 64 bits.
  */
 final class SimHash
@@ -91,7 +93,13 @@ final class SimHash
     /** @return list<string> */
     private static function words(string $text): array
     {
-        $text = mb_strtolower(mb_scrub($text, 'UTF-8'));
+        $text = Normalizer::normalize(mb_scrub($text, 'UTF-8'), Normalizer::FORM_C);
+
+        if (! is_string($text)) {
+            return [];
+        }
+
+        $text = mb_strtolower($text);
         $text = (string) preg_replace(array_keys(self::PLACEHOLDERS), array_values(self::PLACEHOLDERS), $text);
         $text = (string) preg_replace('~[^\pL\pN]+~u', ' ', $text);
 

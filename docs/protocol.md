@@ -329,10 +329,12 @@ The message is the policy's message text, as UTF-8.
 The steps run in this order:
 
 1. Replace each invalid UTF-8 sequence with `?` (PHP `mb_scrub`).
-2. Lowercase with full Unicode case mapping (PHP `mb_strtolower`).
+2. Compose to Unicode Normalization Form C (NFC), PHP `Normalizer::normalize($text, Normalizer::FORM_C)`.
+   This always runs: without ext-intl, the polyfill that Laravel requires does the same.
+3. Lowercase with full Unicode case mapping (PHP `mb_strtolower`).
    This includes the one-to-many mappings, such as `İ` (U+0130) to `i` followed by U+0307.
    A capital sigma at the end of a word becomes `ς` (U+03C2), as PHP 8.3 and later do.
-3. Replace placeholders, applying each pattern in this order to the whole result of the one before:
+4. Replace placeholders, applying each pattern in this order to the whole result of the one before:
 
    | Order | Pattern (PCRE, `u` flag) | Replacement |
    |---|---|---|
@@ -343,8 +345,8 @@ The steps run in this order:
 
    Each replacement has one space on each side.
    Matching is leftmost-first with greedy quantifiers and backtracking, and replaces every non-overlapping match.
-4. Replace every run of characters that are neither letters (`\pL`) nor numbers (`\pN`) with one space.
-5. Split on spaces and drop empty strings.
+5. Replace every run of characters that are neither letters (`\pL`) nor numbers (`\pN`) with one space.
+6. Split on spaces and drop empty strings.
    The result is the word list.
 
 The `u` flag makes PHP compile the patterns with PCRE2's UTF and UCP options, so character classes are Unicode-aware:
@@ -361,7 +363,8 @@ Some consequences a port must reproduce:
 - A dotted word such as `file.txt` is a link.
 - Digits inside a word split it: `abc123def` becomes `abc`, `xnum`, `def`.
 - `_`, punctuation, symbols, marks and invisible characters all separate words.
-  Combining marks (`\pM`) are not letters, so decomposed (NFD) text splits where precomposed (NFC) text does not.
+  Decomposed (NFD) text is composed first, so `cafe` followed by U+0301 is the word `café`.
+  A combining mark with no precomposed form is still not a letter (`\pM`), so it separates words.
 - An invalid byte acts as a separator, and also as a non-space character inside patterns 1 to 3.
   A port that substitutes U+FFFD instead of `?` gets the same words, since both are non-space, non-`@` characters that are neither letters nor numbers.
 
