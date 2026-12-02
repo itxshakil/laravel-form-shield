@@ -112,17 +112,22 @@ final class Tally
 
     /**
      * Soft signals that carried weight, plus the hard signal that decided the
-     * verdict, if any. Zero-weight entries (the known-sender marker) are
-     * bookkeeping, not signals.
+     * verdict, if any. A soft signal in report mode, stored as
+     * `would_<signal>`, counts under its own name: its mode comes from the
+     * policy, so the report shows it as `report`. Zero-weight entries (the
+     * known-sender marker) are bookkeeping, not signals.
      *
      * @return list<string>
      */
     private static function firedSignals(Model $row): array
     {
-        $signals = $row->getAttribute('spam_signals');
-        $names = is_array($signals)
-            ? array_keys(array_filter($signals, static fn (mixed $weight): bool => Value::int($weight) > 0))
-            : [];
+        $names = [];
+
+        foreach (Value::map($row->getAttribute('spam_signals')) as $name => $weight) {
+            if (Value::int($weight) > 0) {
+                $names[] = Finding::reportedSignal((string) $name) ?? (string) $name;
+            }
+        }
 
         $reason = $row->getAttribute('spam_reason');
 
@@ -130,6 +135,6 @@ final class Tally
             $names[] = $reason;
         }
 
-        return array_map(strval(...), $names);
+        return array_values(array_unique($names));
     }
 }

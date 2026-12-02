@@ -147,6 +147,32 @@ final class StorageV2Test extends TestCase
     }
 
     #[Test]
+    public function reasons_list_the_enforced_findings_in_stored_order_and_round_trip(): void
+    {
+        $verdict = Verdict::make(
+            Action::Quarantine,
+            Actor::human(),
+            [
+                new Finding('honeypot', 0, true),
+                new Finding('no_js', 2),
+                new Finding('busy_network', 2, mode: Finding::REPORT),
+                new Finding('duplicate', 3),
+                new Finding(Finding::WOULD_BAN, 0, mode: Finding::REPORT),
+            ],
+            'contact',
+        );
+
+        self::assertSame(['honeypot', 'no_js', 'duplicate'], $verdict->reasons());
+
+        $row = Inquiry::createWithVerdict([], $verdict)->fresh();
+        self::assertNotNull($row);
+
+        self::assertSame($verdict->reasons(), Verdict::fromRecord($row)->reasons());
+        self::assertSame(['no_js'], Verdict::make(Action::Allow, Actor::human(), [new Finding('no_js', 2)], 'contact')->reasons());
+        self::assertSame([], Verdict::make(Action::Allow, Actor::human(), [], 'contact')->reasons());
+    }
+
+    #[Test]
     public function from_record_derives_the_action_for_rows_without_one(): void
     {
         $row = new Inquiry;

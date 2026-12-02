@@ -20,6 +20,7 @@ Other findings you may see on a verdict, which are not signals you tune:
 | `would_challenge`, `would_ban`, `would_rate_limit` | What a [report-only](report-only.md) rule would have done. Weight 0. |
 
 A signal in `report` mode records its finding without letting it count, so you can watch a new one on real traffic before you enforce it.
+A soft signal in `report` mode is stored in `spam_signals` as `would_<signal>` with the weight it would have added, so the report and `form-shield:tune` can measure it, and the score never includes it.
 
 `expired` (older than `max_age_seconds`) is a verdict state, not a hard signal.
 See [how it works](how-it-works.md#why-expired-isnt-spam).

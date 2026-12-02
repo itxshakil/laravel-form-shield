@@ -6,6 +6,9 @@ namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Artisan;
+use Itxshakil\FormShield\Actor;
+use Itxshakil\FormShield\Enums\Action;
+use Itxshakil\FormShield\Enums\SignalMode;
 use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\Reporting\Precision;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
@@ -270,6 +273,53 @@ final class TuneCommandTest extends TestCase
 
         self::assertSame('signals.no_js.mode', $proposal['key']);
         self::assertSame(['report', 'enforce'], [$proposal['from'], $proposal['to']]);
+    }
+
+    /** Rows where $signal ran in report mode: stored as would_<signal>, never scored. */
+    private function fireInReport(string $signal, int $weight, int $spam, int $ham = 0): void
+    {
+        $verdict = static fn (): Verdict => Verdict::make(Action::Allow, Actor::unknown(), [new Finding($signal, $weight, mode: Finding::REPORT)], 'default');
+
+        for ($i = 0; $i < $spam; $i++) {
+            Inquiry::createWithVerdict([], $verdict())->markAsSpam('admin');
+        }
+
+        for ($i = 0; $i < $ham; $i++) {
+            Inquiry::createWithVerdict([], $verdict())->markAsHam('admin');
+        }
+    }
+
+    #[Test]
+    public function report_mode_signal_precision_is_measured(): void
+    {
+        config()->set('form-shield.signals.no_js.mode', 'report');
+        $this->fireInReport('no_js', 2, 3, 1);
+
+        $rows = Precision::measure(Inquiry::class)->signals();
+
+        self::assertCount(1, $rows);
+        self::assertSame('no_js', $rows[0]->signal);
+        self::assertSame(SignalMode::Report, $rows[0]->mode);
+        self::assertSame(4, $rows[0]->fired);
+        self::assertSame(4, $rows[0]->reviewed);
+        self::assertSame(3, $rows[0]->confirmedSpam);
+        self::assertSame(0.75, $rows[0]->precision());
+        self::assertSame([], Precision::measure(Inquiry::class)->wouldHave());
+    }
+
+    #[Test]
+    public function tune_proposes_enforce_for_precise_report_signal(): void
+    {
+        config()->set('form-shield.signals.no_js.mode', 'report');
+        $this->fireInReport('no_js', 2, 40);
+
+        $json = $this->tune();
+
+        self::assertCount(1, $json['proposals']);
+        self::assertEquals(
+            ['policy' => 'default', 'key' => 'signals.no_js.mode', 'from' => 'report', 'to' => 'enforce', 'precision' => 1.0, 'reviewed' => 40, 'reason' => 'enforce'],
+            $json['proposals'][0],
+        );
     }
 
     #[Test]

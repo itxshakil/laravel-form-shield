@@ -60,6 +60,15 @@ final class DigestCommandTest extends TestCase
     }
 
     #[Test]
+    public function a_signal_in_report_mode_is_not_counted_as_a_quarantine_signal(): void
+    {
+        $this->store(Verdict::flagged('score', ['no_js' => 4, 'would_busy_network' => 2], 4));
+
+        self::assertSame(0, $this->digest());
+        self::assertSame(['no_js' => 1], $this->sent()->signals);
+    }
+
+    #[Test]
     public function it_summarises_the_last_day_of_unreviewed_quarantine(): void
     {
         $this->store(Verdict::flagged('score', ['no_js' => 2, 'busy_network' => 2], 4));

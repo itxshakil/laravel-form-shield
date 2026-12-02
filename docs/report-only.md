@@ -28,6 +28,7 @@ An unknown name throws, and `reportsOnly('ban')` reads it back.
 Each submission keeps the action it would have had without that rule: `Allow` for a would-be challenge or rate limit, and the scored action under a would-be ban.
 
 The `would_*` findings sit in `spam_signals` at weight zero, so they never add to the score and the report's signal table ignores them.
+A soft signal in `report` mode is stored beside them as `would_<signal>` with its weight, never added to the score; the report's signal table lists it under its own name, in mode `report`.
 A queued re-score re-judges `would_challenge` against the new score.
 
 ## Reading the result

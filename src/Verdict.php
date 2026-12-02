@@ -200,12 +200,22 @@ final class Verdict implements JsonSerializable
         return self::make(Action::RateLimited, Actor::unknown(), [], $profile, $retryAfter);
     }
 
-    /** A `would_*` name is a report-only finding; any other is an enforced soft signal. */
+    /**
+     * A report-only rule's `would_*` name is its finding, another
+     * `would_<signal>` is that signal in report mode, and any other name is
+     * an enforced soft signal.
+     */
     private static function findingFor(string $name, int $weight): Finding
     {
-        return in_array($name, Finding::WOULD_HAVE, true)
-            ? new Finding($name, 0, mode: Finding::REPORT)
-            : new Finding($name, $weight);
+        if (in_array($name, Finding::WOULD_HAVE, true)) {
+            return new Finding($name, 0, mode: Finding::REPORT);
+        }
+
+        $reported = Finding::reportedSignal($name);
+
+        return $reported === null
+            ? new Finding($name, $weight)
+            : new Finding($reported, $weight, mode: Finding::REPORT);
     }
 
     /**
@@ -327,8 +337,10 @@ final class Verdict implements JsonSerializable
      * `$model->applyVerdict($verdict)`, which bypass mass-assignment.
      *
      * `spam_signals` holds the enforced soft signals with their weights, then
-     * the `would_*` findings of report-only rules, each at 0: they are kept so
-     * the report can measure them, and never counted as signals.
+     * the report-mode findings: each soft signal in report mode as
+     * `would_<signal>` with the weight it would have added, and the `would_*`
+     * findings of report-only rules at 0. They are kept so the report can
+     * measure them, and never count toward the score.
      *
      * @return array{is_spam: bool, spam_reason: ?string, spam_score: int, spam_signals: array<string, int>, spam_source: string}
      */
@@ -359,7 +371,12 @@ final class Verdict implements JsonSerializable
         ];
     }
 
-    /** @return array<string, int> */
+    /**
+     * The report-mode findings as they are stored: `would_<signal>` at its
+     * weight for a soft signal in report mode, a rule's `would_*` at 0.
+     *
+     * @return array<string, int>
+     */
     private function wouldHave(): array
     {
         $would = [];
@@ -367,6 +384,8 @@ final class Verdict implements JsonSerializable
         foreach ($this->findings as $finding) {
             if ($finding->isWouldHave()) {
                 $would[$finding->signal] = 0;
+            } elseif ($finding->isReportedSignal()) {
+                $would[Finding::WOULD_PREFIX.$finding->signal] = $finding->weight;
             }
         }
 
@@ -374,12 +393,36 @@ final class Verdict implements JsonSerializable
     }
 
     /**
+     * The enforced findings as they are stored, in that order: the hard
+     * reason that flagged the submission, then the enforced soft signals.
+     * Report-mode findings and the `would_*` findings are left out, so a
+     * verdict rebuilt with `fromRecord()` gives the same list.
+     *
+     * @return list<string>
+     */
+    public function reasons(): array
+    {
+        $reasons = [];
+
+        if ($this->reason !== null && $this->reason !== Reason::Score->value && Reason::flagsSpam($this->reason)) {
+            $reasons[] = $this->reason;
+        }
+
+        foreach (array_keys($this->signals) as $signal) {
+            $reasons[] = (string) $signal;
+        }
+
+        return $reasons;
+    }
+
+    /**
      * Rebuild a verdict from the columns of a stored row.
      *
-     * The stored columns hold the enforced findings only: the soft signals
-     * and the hard reason that decided, plus the names of the `would_*`
-     * findings. Other report-mode findings and all evidence aren't kept, so
-     * they don't come back.
+     * The stored columns hold the soft signals and the hard reason that
+     * decided, the soft signals in report mode (as `would_<signal>`, which
+     * come back as report-mode findings), and the names of the report-only
+     * rules' `would_*` findings. A hard signal in report mode, a failed
+     * signal, and all evidence aren't kept, so they don't come back.
      */
     public static function fromRecord(Model $record): self
     {

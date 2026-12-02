@@ -25,6 +25,16 @@ final class Finding
 
     public const WOULD_HAVE = [self::WOULD_CHALLENGE, self::WOULD_BAN, self::WOULD_RATE_LIMIT];
 
+    /**
+     * The prefix a report-mode soft signal is stored under in `spam_signals`:
+     * `would_no_js` is `no_js` in report mode, kept with the weight it would
+     * have added.
+     */
+    public const WOULD_PREFIX = 'would_';
+
+    /** The report-mode finding recorded when a signal throws. */
+    public const SIGNAL_FAILED = 'signal_failed';
+
     /** The evidence key a signal puts a campaign id under, for the inspector to lift onto the verdict. */
     public const CAMPAIGN = 'campaign';
 
@@ -46,6 +56,37 @@ final class Finding
     public function enforced(): bool
     {
         return $this->mode === self::ENFORCE;
+    }
+
+    /**
+     * Whether this is a soft signal in report mode: kept on the record as
+     * `would_<signal>` so its precision can be measured before it is
+     * enforced. A report-only rule's finding and a failed signal are not.
+     */
+    public function isReportedSignal(): bool
+    {
+        return ! $this->enforced()
+            && ! $this->hard
+            && ! $this->isWouldHave()
+            && $this->signal !== self::SIGNAL_FAILED
+            && ! in_array(self::WOULD_PREFIX.$this->signal, self::WOULD_HAVE, true);
+    }
+
+    /**
+     * The signal a stored `would_<signal>` key names, or null when the key is
+     * not one: an enforced signal, or a report-only rule's finding.
+     *
+     * @internal
+     */
+    public static function reportedSignal(string $stored): ?string
+    {
+        if (! str_starts_with($stored, self::WOULD_PREFIX) || in_array($stored, self::WOULD_HAVE, true)) {
+            return null;
+        }
+
+        $signal = substr($stored, strlen(self::WOULD_PREFIX));
+
+        return $signal === '' ? null : $signal;
     }
 
     /** @return array{signal: string, weight: int, hard: bool, evidence: array<string, mixed>, mode: string} */

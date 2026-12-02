@@ -80,7 +80,7 @@ final class DigestCommand extends Command
                     }
 
                     foreach (Value::map($row->getAttribute('spam_signals')) as $signal => $weight) {
-                        if (Value::int($weight) > 0) {
+                        if (Value::int($weight) > 0 && Finding::reportedSignal((string) $signal) === null) {
                             $signals[(string) $signal] = ($signals[(string) $signal] ?? 0) + 1;
                         }
                     }

@@ -428,7 +428,7 @@ final class Inspector implements InspectorContract
     {
         report($error);
 
-        $findings[] = new Finding('signal_failed', 0, false, ['signal' => $name, 'error' => $error::class], Finding::REPORT);
+        $findings[] = new Finding(Finding::SIGNAL_FAILED, 0, false, ['signal' => $name, 'error' => $error::class], Finding::REPORT);
 
         if ($this->config->get('form-shield.events', true)) {
             $this->events->dispatch(new SignalFailed($name, $error, $profile->name));

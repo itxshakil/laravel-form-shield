@@ -257,6 +257,29 @@ final class ReportOnlyTest extends TestCase
     }
 
     #[Test]
+    public function a_signal_in_report_mode_is_stored_with_its_weight_and_round_trips(): void
+    {
+        config()->set('form-shield.signals.no_js.mode', 'report');
+
+        $verdict = $this->submit(noJs: true);
+        $inquiry = Inquiry::createWithVerdict([], $verdict);
+
+        self::assertSame(0, $verdict->score);
+        self::assertSame(['would_no_js' => 2], $inquiry->spam_signals);
+        self::assertSame(0, $inquiry->spam_score);
+
+        $rebuilt = Verdict::fromRecord($inquiry);
+        $finding = $this->finding($rebuilt, 'no_js');
+
+        self::assertInstanceOf(Finding::class, $finding);
+        self::assertSame(Finding::REPORT, $finding->mode);
+        self::assertSame(2, $finding->weight);
+        self::assertSame(0, $rebuilt->score);
+        self::assertSame([], $rebuilt->signals);
+        self::assertSame(['would_no_js' => 2], $rebuilt->toAttributes()['spam_signals']);
+    }
+
+    #[Test]
     public function would_have_findings_appear_in_the_report(): void
     {
         $this->store(Verdict::clean(['no_js' => 2, 'would_challenge' => 0], 2), false);
