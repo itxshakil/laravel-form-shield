@@ -75,6 +75,8 @@ On a form busier than that within `window_seconds`, a campaign spread thinner th
 When it fires, the finding's evidence holds the campaign id and the number of members, and the verdict's `campaign` holds the id: the stored fingerprint of the earliest message it matched.
 Store the verdict and it lands in `spam_campaign`, so a reviewer can find the rest of the campaign.
 Messages that match the same earliest message share its id; a campaign that drifts far from its first message can carry more than one.
+The id is the earliest match within the window at the time of each message, so it is not stable: once that message leaves the window, later members take the next earliest as their id.
+Distance is not transitive either, so two members of one campaign can carry different ids.
 A `campaign` finding in report mode leaves the verdict's `campaign` null.
 
 The table comes with `form-shield:install`, and with the 2.0 upgrade migration.
