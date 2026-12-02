@@ -12,9 +12,11 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use InvalidArgumentException;
 use Itxshakil\FormShield\Actor;
 use Itxshakil\FormShield\Concerns\HasSpamVerdict;
 use Itxshakil\FormShield\Contracts\Recorder;
+use Itxshakil\FormShield\Contracts\ReviewsSpam;
 use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Facades\FormShield;
@@ -24,6 +26,7 @@ use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
 use Itxshakil\FormShield\Tests\Fixtures\Inquiry;
+use Itxshakil\FormShield\Tests\Fixtures\OldLead;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
@@ -429,6 +432,62 @@ final class StorageV2Test extends TestCase
     {
         ColumnProbe::flush();
         parent::tearDown();
+    }
+
+    #[Test]
+    public function actor_type_scopes_rows_by_the_stored_actor(): void
+    {
+        foreach ([Inquiry::class, ShieldSubmission::class] as $class) {
+            $ids = [];
+
+            foreach (['human' => Actor::human(), 'agent' => Actor::agent('gptbot'), 'unknown' => Actor::unknown()] as $kind => $actor) {
+                $row = $class === Inquiry::class ? new Inquiry : new ShieldSubmission(['profile' => 'contact']);
+                $row->applyVerdict(Verdict::make(Action::Allow, $actor, [], 'contact'))->save();
+                $ids[$kind] = $row->getKey();
+            }
+
+            $odd = $class === Inquiry::class ? new Inquiry : new ShieldSubmission(['profile' => 'contact']);
+            $odd->applyVerdict(Verdict::make(Action::Allow, Actor::human(), [], 'contact'));
+            $odd->forceFill(['spam_actor' => 'agent:'])->save();
+            $null = $class === Inquiry::class ? new Inquiry : new ShieldSubmission(['profile' => 'contact']);
+            $null->applyVerdict(Verdict::make(Action::Allow, Actor::human(), [], 'contact'));
+            $null->forceFill(['spam_actor' => null])->save();
+
+            self::assertSame([$ids['human']], $class::query()->actorType('human')->pluck('id')->all(), $class);
+            self::assertSame([$ids['agent']], $class::query()->actorType('agent')->pluck('id')->all(), $class);
+            self::assertSame([$ids['unknown'], $odd->getKey(), $null->getKey()], $class::query()->actorType('unknown')->orderBy('id')->pluck('id')->all(), $class);
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        Inquiry::query()->actorType('robot');
+    }
+
+    #[Test]
+    public function the_review_models_implement_reviews_spam(): void
+    {
+        self::assertInstanceOf(ReviewsSpam::class, new ShieldSubmission);
+        self::assertInstanceOf(ReviewsSpam::class, new Inquiry);
+    }
+
+    #[Test]
+    public function actor_type_reads_every_row_as_unknown_without_the_actor_column(): void
+    {
+        Schema::create('old_leads', static function (Blueprint $table): void {
+            $table->id();
+            $table->boolean('is_spam')->default(false);
+            $table->string('spam_reason', 64)->nullable();
+            $table->unsignedSmallInteger('spam_score')->default(0);
+            $table->json('spam_signals')->nullable();
+            $table->string('spam_source', 16)->default('detector');
+            $table->timestamp('reviewed_at')->nullable();
+            $table->string('reviewed_by')->nullable();
+            $table->timestamps();
+        });
+
+        OldLead::createWithVerdict([], Verdict::make(Action::Allow, Actor::human(), [], 'default'));
+
+        self::assertSame(0, OldLead::query()->actorType('human')->count());
+        self::assertSame(1, OldLead::query()->actorType('unknown')->count());
     }
 
     #[Test]

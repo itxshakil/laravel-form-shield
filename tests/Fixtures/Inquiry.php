@@ -6,8 +6,9 @@ namespace Itxshakil\FormShield\Tests\Fixtures;
 
 use Illuminate\Database\Eloquent\Model;
 use Itxshakil\FormShield\Concerns\HasSpamVerdict;
+use Itxshakil\FormShield\Contracts\ReviewsSpam;
 
-final class Inquiry extends Model
+final class Inquiry extends Model implements ReviewsSpam
 {
     use HasSpamVerdict;
 

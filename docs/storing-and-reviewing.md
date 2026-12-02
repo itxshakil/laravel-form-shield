@@ -73,12 +73,17 @@ A row you read back can be turned into the verdict it came from with `Verdict::f
 
 ```php
 use Itxshakil\FormShield\Concerns\HasSpamVerdict;
+use Itxshakil\FormShield\Contracts\ReviewsSpam;
 
-class Inquiry extends Model
+class Inquiry extends Model implements ReviewsSpam
 {
     use HasSpamVerdict;
 }
 ```
+
+Implement `ReviewsSpam` beside the trait.
+The trait already provides every method of the interface, and code that only knows the model, such as an admin panel or a review package, can type against it.
+`ShieldSubmission` implements it too.
 
 The trait adds casts, and:
 
@@ -90,6 +95,7 @@ Inquiry::make($data)->applyVerdict($verdict)->save();
 Inquiry::spam()->get();
 Inquiry::notSpam()->get();
 Inquiry::unreviewed()->spam()->latest()->paginate();   // the review queue
+Inquiry::actorType('agent')->get();                    // 'human', 'agent' or 'unknown'
 
 $inquiry->markAsHam($admin);      // Authenticatable, an id, a string, or null
 $inquiry->markAsSpam($admin);
@@ -103,6 +109,13 @@ Don't spread `$verdict->toAttributes()` into `create()`.
 If the model has a `$fillable` list (most do), Laravel silently drops the spam columns, and the row is saved as "not spam".
 Under `Model::shouldBeStrict()` you get an exception instead.
 `createWithVerdict()` and `applyVerdict()` force-fill only the verdict columns; your own `$data` still goes through `$fillable`.
+
+`actorType()` reads the `spam_actor` column.
+`unknown` includes rows with no actor recorded, and every row of a table that has no `spam_actor` column yet.
+Any other type throws an `InvalidArgumentException`.
+
+`$verdict->reasons()` lists the enforced findings in the order they are stored: the hard reason that flagged the row, then the enforced soft signals.
+Report-mode findings and the `would_*` findings are left out, and `Verdict::fromRecord($row)->reasons()` gives the same list.
 
 `markAsSpam()` and `markAsHam()` never touch `spam_reason`, `spam_score` or `spam_signals`, and they dispatch `SubmissionReviewed`.
 `markAsHam()` also runs the [held actions](held-actions.md) of the row, and `markAsSpam()` discards them.

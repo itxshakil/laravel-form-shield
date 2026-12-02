@@ -8,6 +8,8 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use InvalidArgumentException;
+use Itxshakil\FormShield\Actor;
 use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SpamSource;
@@ -148,6 +150,27 @@ trait HasSpamVerdict
     public function scopeUnreviewed(Builder $query): void
     {
         $query->whereNull($query->qualifyColumn('reviewed_at'));
+    }
+
+    /**
+     * Rows whose submitter was of this kind: `human`, `agent` or `unknown`.
+     * `unknown` includes rows with no actor recorded, and every row of a
+     * table without the `spam_actor` column.
+     *
+     * @param  Builder<static>  $query
+     * @param  'human'|'agent'|'unknown'  $type
+     *
+     * @throws InvalidArgumentException For any other type.
+     */
+    public function scopeActorType(Builder $query, string $type): void
+    {
+        Actor::assertKind($type);
+
+        if (ColumnProbe::has($this, 'spam_actor')) {
+            Actor::whereKind($query->getQuery(), $query->qualifyColumn('spam_actor'), $type);
+        } elseif ($type !== Actor::UNKNOWN) {
+            $query->whereRaw('1 = 0');
+        }
     }
 
     public function markAsSpam(Authenticatable|int|string|null $by = null): static

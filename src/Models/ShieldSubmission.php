@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Concerns\HasSpamVerdict;
+use Itxshakil\FormShield\Contracts\ReviewsSpam;
 use Itxshakil\FormShield\PolicyRegistry;
 use Itxshakil\FormShield\Support\Value;
 
@@ -31,7 +32,7 @@ use Itxshakil\FormShield\Support\Value;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-class ShieldSubmission extends Model
+class ShieldSubmission extends Model implements ReviewsSpam
 {
     use HasSpamVerdict;
     use MassPrunable;
