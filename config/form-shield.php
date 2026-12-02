@@ -182,8 +182,9 @@ return [
         // in a queued re-score once the verdict is saved on a record, and only
         // while the verdict is still open. Without a record it doesn't run,
         // unless 'options' => ['inline' => true] runs it during inspection,
-        // as in 1.x. Turn it off in CI.
-        'no_mx' => ['enabled' => (bool) env('FORM_SHIELD_DNS_CHECK', true), 'weight' => 2, 'mode' => 'enforce', 'options' => []],
+        // as in 1.x. Turn it off in CI. With `inline` on, say why in
+        // `options.reason`: form-shield:doctor warns until you do.
+        'no_mx' => ['enabled' => (bool) env('FORM_SHIELD_DNS_CHECK', true), 'weight' => 2, 'mode' => 'enforce', 'options' => ['reason' => null]],
 
         // Off until you name the scripts your visitors write in: a message
         // whose letters are mostly in other scripts then fires. Use PCRE script
@@ -517,7 +518,9 @@ return [
         ],
 
         // Unreviewed rows older than this are pruned by `model:prune`.
-        // Reviewed rows are kept: they're the report's ground truth.
+        // Reviewed rows are kept: they're the report's ground truth. A policy
+        // can keep its rows for another number of days with `retain_days`
+        // in its profile, or `retainDays()` in code. See docs/privacy.md.
         'retention_days' => 90,
     ],
 
@@ -557,7 +560,9 @@ return [
     | `'challenge' => ['driver' => 'turnstile']`. A provider needs its
     | `site_key` and `secret` below (for Friendly Captcha, the API key is the
     | secret). Without them `form-shield:doctor` fails, and at runtime the
-    | app falls back to `pow` with one logged warning.
+    | app falls back to `pow` with one logged warning. A hosted driver sends
+    | the visitor's IP to its provider: say why in its `reason`, or
+    | `form-shield:doctor` warns.
     |
     | The proof-of-work challenge is ALTCHA compatible.
     | The visitor's browser searches for a number between 0 and `max_number`.
@@ -592,16 +597,19 @@ return [
         'turnstile' => [
             'site_key' => env('FORM_SHIELD_TURNSTILE_SITE_KEY'),
             'secret' => env('FORM_SHIELD_TURNSTILE_SECRET'),
+            'reason' => null,
         ],
 
         'hcaptcha' => [
             'site_key' => env('FORM_SHIELD_HCAPTCHA_SITE_KEY'),
             'secret' => env('FORM_SHIELD_HCAPTCHA_SECRET'),
+            'reason' => null,
         ],
 
         'friendly_captcha' => [
             'site_key' => env('FORM_SHIELD_FRIENDLY_CAPTCHA_SITE_KEY'),
             'secret' => env('FORM_SHIELD_FRIENDLY_CAPTCHA_API_KEY'),
+            'reason' => null,
         ],
 
         'expires_seconds' => 600,
@@ -617,6 +625,11 @@ return [
     | requires_token, allowed_fields, exemption (merged), rate_limits (merged)
     | and `signals`, a map of signal blocks that overrides only the fields you
     | list, e.g. ['no_js' => ['weight' => 1], 'no_mx' => ['enabled' => false]].
+    |
+    | Two keys exist only per profile: `retain_days`, how long the log keeps
+    | this form's unreviewed rows, and `threat`, the OWASP automated threat
+    | the form faces (e.g. 'OAT-017'), which the report and digest group by.
+    | See docs/privacy.md and docs/owasp.md.
     |
     */
 

@@ -25,6 +25,7 @@ class QuarantineDigest extends Notification
      * @param  array<string, int>  $reasons  Quarantined rows per reason, most first.
      * @param  array<string, int>  $signals  How often each soft signal fired on rows quarantined on score, most first.
      * @param  array<string, int>  $wouldHave  How often each report-only rule (`would_*`) fired in the window, most first.
+     * @param  array<string, int>  $threats  Quarantined rows per OWASP threat their policy names ('OAT-017 Spamming', or 'none'), most first. Empty when no policy names one.
      */
     public function __construct(
         public readonly int $quarantined,
@@ -34,6 +35,7 @@ class QuarantineDigest extends Notification
         public readonly int $hours,
         public readonly ?string $reviewUrl = null,
         public readonly array $wouldHave = [],
+        public readonly array $threats = [],
     ) {}
 
     /** @return list<string> */
@@ -77,6 +79,14 @@ class QuarantineDigest extends Notification
                 static fn (string $finding, int $count): string => sprintf('%s (%d)', $finding, $count),
                 array_keys($this->wouldHave),
                 $this->wouldHave,
+            )).'.');
+        }
+
+        if ($this->threats !== []) {
+            $message->line('By threat: '.implode(', ', array_map(
+                static fn (string $threat, int $count): string => sprintf('%s (%d)', $threat, $count),
+                array_keys($this->threats),
+                $this->threats,
             )).'.');
         }
 

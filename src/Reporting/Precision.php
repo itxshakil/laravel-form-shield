@@ -9,6 +9,7 @@ use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\SignalMode;
 use Itxshakil\FormShield\FormShield;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Support\Value;
 
 /**
@@ -38,6 +39,9 @@ final class Precision
 {
     /** The policy a row without a recorded policy counts under. */
     public const DEFAULT_POLICY = 'default';
+
+    /** The group of rows whose policy names no threat, in `threats()`. */
+    public const NO_THREAT = 'none';
 
     /**
      * @param  array<string, Tally>  $byPolicy
@@ -205,6 +209,41 @@ final class Precision
         }
 
         return $rows;
+    }
+
+    /**
+     * The window's rows grouped by the OWASP threat their policy names
+     * (`Policy::threat()`), most rows first. Rows whose policy names none
+     * count under `none`. The threat is the policy's current one, read now,
+     * not stored per row.
+     *
+     * @return array<string, array{name: string|null, submissions: int, quarantined: int, reviewed: int, false_positives: int, missed: int}>
+     */
+    public function threats(): array
+    {
+        $threats = [];
+
+        foreach ($this->policies() as $policy) {
+            $id = $this->shield->profile($policy)->threat() ?? self::NO_THREAT;
+            $totals = $this->totals($policy);
+            $row = $threats[$id] ?? ['name' => Policy::THREATS[$id] ?? null, 'submissions' => 0, 'quarantined' => 0, 'reviewed' => 0, 'false_positives' => 0, 'missed' => 0];
+
+            foreach ($totals as $key => $count) {
+                $row[$key] += $count;
+            }
+
+            $threats[$id] = $row;
+        }
+
+        uksort($threats, static fn (string $a, string $b): int => [$a === self::NO_THREAT, -$threats[$a]['submissions'], $a] <=> [$b === self::NO_THREAT, -$threats[$b]['submissions'], $b]);
+
+        return $threats;
+    }
+
+    /** Whether any policy with rows in the window names a threat. */
+    public function hasThreats(): bool
+    {
+        return array_diff(array_keys($this->threats()), [self::NO_THREAT]) !== [];
     }
 
     private function tallyFor(?string $policy): Tally

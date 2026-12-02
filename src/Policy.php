@@ -37,6 +37,25 @@ class Policy
     /** The rules `reportOnly()` can take. */
     public const REPORTABLE = ['challenge', 'ban', 'rate_limit'];
 
+    /**
+     * The OWASP Automated Threats (OAT) a form can face, id => name, for
+     * `threat()`. See docs/owasp.md for which form fits which.
+     */
+    public const THREATS = [
+        'OAT-001' => 'Carding',
+        'OAT-002' => 'Token Cracking',
+        'OAT-005' => 'Scalping',
+        'OAT-007' => 'Credential Cracking',
+        'OAT-008' => 'Credential Stuffing',
+        'OAT-009' => 'CAPTCHA Defeat',
+        'OAT-010' => 'Card Cracking',
+        'OAT-015' => 'Denial of Service',
+        'OAT-016' => 'Skewing',
+        'OAT-017' => 'Spamming',
+        'OAT-019' => 'Account Creation',
+        'OAT-021' => 'Denial of Inventory',
+    ];
+
     /** @var array<string, bool> Warnings already logged, so each logs once per process. */
     private static array $warned = [];
 
@@ -101,6 +120,68 @@ class Policy
     public function threshold(?int $score = null): int|static
     {
         return $score === null ? $this->int('threshold', 4) : $this->put(['threshold' => $score]);
+    }
+
+    /**
+     * Set how many days unreviewed log rows of this policy are kept, or read
+     * it when called with no argument: the policy's `retain_days`, else
+     * `store.retention_days`. `model:prune` deletes the older ones.
+     *
+     * @return ($days is null ? int : static)
+     */
+    public function retainDays(?int $days = null): int|static
+    {
+        if ($days === null) {
+            return max(1, Value::nullableInt($this->get('retain_days')) ?? $this->int('store.retention_days', 90));
+        }
+
+        if ($days < 1) {
+            throw new InvalidArgumentException(sprintf('retainDays() takes at least 1 day, got %d.', $days));
+        }
+
+        return $this->put(['retain_days' => $days]);
+    }
+
+    /**
+     * Name the OWASP automated threat this form faces, e.g. 'OAT-017'
+     * (Spamming), or read it when called with no argument. The verdict carries
+     * it as `$threat`, and the report and digest group by it. One of THREATS.
+     *
+     * @return ($oat is null ? string|null : static)
+     */
+    public function threat(?string $oat = null): string|static|null
+    {
+        if ($oat === null) {
+            return self::threatId($this->get('threat'));
+        }
+
+        $id = self::threatId($oat);
+
+        if ($id === null) {
+            throw new InvalidArgumentException(sprintf(
+                'Unknown threat [%s]. Use one of: %s.',
+                $oat,
+                implode(', ', array_keys(self::THREATS)),
+            ));
+        }
+
+        return $this->put(['threat' => $id]);
+    }
+
+    /** The threat set in config, when it is not one of THREATS: form-shield:doctor reports it. */
+    public function unknownThreat(): ?string
+    {
+        $set = Value::string($this->get('threat'));
+
+        return $set !== '' && self::threatId($set) === null ? $set : null;
+    }
+
+    /** An OAT id in its canonical form ('OAT-017'), or null when it is not one of THREATS. */
+    public static function threatId(mixed $oat): ?string
+    {
+        $id = mb_strtoupper(trim(Value::string($oat)));
+
+        return isset(self::THREATS[$id]) ? $id : null;
     }
 
     /**

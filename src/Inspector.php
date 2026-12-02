@@ -162,7 +162,7 @@ final class Inspector implements InspectorContract
             $this->events->dispatch(new SubmissionThrottled($profile->name, $retryAfter, Hasher::ipOrNull($submission->ip())));
         }
 
-        return Verdict::rateLimited($retryAfter, $profile->name);
+        return Verdict::make(Action::RateLimited, Actor::unknown(), [], $profile->name, $retryAfter, threat: $profile->threat());
     }
 
     private function decide(Submission $submission, Policy $profile): Verdict
@@ -206,7 +206,7 @@ final class Inspector implements InspectorContract
                 $elapsed = Carbon::now()->getTimestamp() - $token->issuedAt;
 
                 if ($elapsed > $profile->int('max_age_seconds', 43200) && $findings === []) {
-                    return Verdict::expired($profile->name);
+                    return Verdict::make(Action::Expired, Actor::unknown(), [], $profile->name, threat: $profile->threat());
                 }
 
                 if ($elapsed < $profile->int('min_seconds', 3)) {
@@ -228,7 +228,7 @@ final class Inspector implements InspectorContract
         if (! $hard && $this->exemption->exempts($submission, $profile) && $this->limiter->spendExemption($submission, $profile)) {
             // Weight zero: a bypass marker, kept out of the report's precision
             // table. The findings so far (report-mode hard signals, failures) stay.
-            return Verdict::make(Action::Allow, $actor, [...$findings, new Finding($this->exemption->name(), 0), ...$would], $profile->name, threshold: $profile->quarantineThreshold());
+            return Verdict::make(Action::Allow, $actor, [...$findings, new Finding($this->exemption->name(), 0), ...$would], $profile->name, threat: $profile->threat(), threshold: $profile->quarantineThreshold());
         }
 
         $threshold = $profile->quarantineThreshold();
@@ -264,7 +264,7 @@ final class Inspector implements InspectorContract
 
         $would = [...$would, ...$this->wouldChallenge($profile, $this->score($findings), $hard)];
 
-        return Verdict::make($action, $actor, [...$findings, ...$would], $profile->name, campaign: Finding::campaignOf($findings), threshold: $threshold, pending: $pending);
+        return Verdict::make($action, $actor, [...$findings, ...$would], $profile->name, campaign: Finding::campaignOf($findings), threat: $profile->threat(), threshold: $threshold, pending: $pending);
     }
 
     /**
@@ -293,7 +293,7 @@ final class Inspector implements InspectorContract
             [...$findings, ...$this->wouldChallenge($profile, $this->score($findings), $hard)],
             $profile->name,
             campaign: $before->campaign,
-            threat: $before->threat,
+            threat: $profile->threat(),
             threshold: $profile->quarantineThreshold(),
         );
     }
@@ -314,6 +314,7 @@ final class Inspector implements InspectorContract
             Actor::unknown(),
             [new Finding('banned', 0, true, ['seconds_left' => $left]), ...$would],
             $profile->name,
+            threat: $profile->threat(),
             threshold: $profile->quarantineThreshold(),
         );
     }

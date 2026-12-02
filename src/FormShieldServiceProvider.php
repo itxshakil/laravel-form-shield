@@ -20,6 +20,8 @@ use Itxshakil\FormShield\Console\ColumnsCommand;
 use Itxshakil\FormShield\Console\DigestCommand;
 use Itxshakil\FormShield\Console\DoctorCommand;
 use Itxshakil\FormShield\Console\InstallCommand;
+use Itxshakil\FormShield\Console\PrivacyEraseCommand;
+use Itxshakil\FormShield\Console\PrivacyExportCommand;
 use Itxshakil\FormShield\Console\ReportCommand;
 use Itxshakil\FormShield\Console\TuneCommand;
 use Itxshakil\FormShield\Console\UpgradeCommand;
@@ -99,7 +101,7 @@ final class FormShieldServiceProvider extends ServiceProvider
         }
 
         if ($this->app->runningInConsole()) {
-            $this->commands([ReportCommand::class, InstallCommand::class, ColumnsCommand::class, DoctorCommand::class, DigestCommand::class, UpgradeCommand::class, TuneCommand::class]);
+            $this->commands([ReportCommand::class, InstallCommand::class, ColumnsCommand::class, DoctorCommand::class, DigestCommand::class, UpgradeCommand::class, TuneCommand::class, PrivacyExportCommand::class, PrivacyEraseCommand::class]);
 
             $this->registerAboutSection();
 

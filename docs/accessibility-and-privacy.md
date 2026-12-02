@@ -28,6 +28,8 @@ No CAPTCHA means no puzzle, no audio challenge, and no time pressure for anyone.
 
 ## Privacy
 
+What is stored and for how long, retention per policy, and the export and erase commands are in [Privacy](privacy.md).
+
 - **No third parties by default.** Nothing is sent outside your app.
   There's no external script, cookie or fingerprinting.
   The exception is a challenge driver you choose: with Turnstile, hCaptcha or Friendly Captcha, a visitor in the grey zone loads that provider's script, and your server sends the provider the solution and the visitor's IP to verify it.

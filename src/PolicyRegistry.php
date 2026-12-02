@@ -49,6 +49,16 @@ final class PolicyRegistry
     }
 
     /**
+     * The names declared in code with `FormShield::policy()`.
+     *
+     * @return list<string>
+     */
+    public function names(): array
+    {
+        return array_map(strval(...), array_keys($this->overrides));
+    }
+
+    /**
      * @internal
      *
      * @param  array<string, mixed>  $patch

@@ -45,6 +45,8 @@ final class DoctorCommand extends Command
         $this->checkPreviousKeys($config);
         $this->checkLegacyWindow($config);
         $this->checkHashKey($config);
+        $this->checkRawIdentifiers($config);
+        $this->checkOutbound($config, $challenges);
         $this->checkHoneypotName($config);
         $this->checkCacheStores($config);
         $this->checkProfiles($config);
@@ -131,6 +133,100 @@ final class DoctorCommand extends Command
         $this->reportPass('FORM_SHIELD_HASH_KEY');
     }
 
+    private function checkRawIdentifiers(Config $config): void
+    {
+        if (Value::bool($config->get('form-shield.store.raw_identifiers'))) {
+            $this->reportWarning('Raw identifiers', 'store.raw_identifiers is on, so the log keeps raw IP and email addresses beside their hashes. Turn it off unless a person reviewing needs them; the hashes are enough to group by sender. See docs/privacy.md.');
+        }
+    }
+
+    /**
+     * Every feature that sends something off the server, and where its
+     * `reason` lives. Each enabled one should say why in config, so the
+     * privacy notice can. Kinds:
+     *
+     *   - `signal`: a signal option that turns the call on; the reason is the
+     *     signal's `options.reason`, read per profile.
+     *   - `driver`: a hosted challenge driver, on when a profile selects it;
+     *     the reason is `challenge.<driver>.reason`.
+     *   - `config`: a config key that turns the call on (`enabled`); the
+     *     reason is the config key named by `reason`.
+     *
+     * @return list<array{label: string, kind: 'signal'|'driver'|'config', signal?: string, option?: string, driver?: string, enabled?: string, reason?: string}>
+     */
+    private function outboundFeatures(): array
+    {
+        return [
+            ['label' => 'no_mx inline', 'kind' => 'signal', 'signal' => 'no_mx', 'option' => 'inline'],
+            ['label' => 'turnstile challenge', 'kind' => 'driver', 'driver' => 'turnstile'],
+            ['label' => 'hcaptcha challenge', 'kind' => 'driver', 'driver' => 'hcaptcha'],
+            ['label' => 'friendly_captcha challenge', 'kind' => 'driver', 'driver' => 'friendly_captcha'],
+        ];
+    }
+
+    /** Each outbound call that is on should carry a `reason` in config. */
+    private function checkOutbound(Config $config, ChallengeManager $challenges): void
+    {
+        $names = $this->profileNames($config);
+        $shield = Value::map($config->get('form-shield'));
+        $challenge = Value::bool($config->get('form-shield.challenge.enabled'), true);
+
+        foreach ($this->outboundFeatures() as $feature) {
+            [$enabled, $reasoned, $where] = match ($feature['kind']) {
+                'signal' => $this->outboundSignal($names, $shield, $feature['signal'] ?? '', $feature['option'] ?? ''),
+                'driver' => [
+                    $challenge && in_array($feature['driver'] ?? '', array_map($challenges->selected(...), $names), true),
+                    Value::string($config->get('form-shield.challenge.'.($feature['driver'] ?? '').'.reason')) !== '',
+                    'challenge.'.($feature['driver'] ?? '').'.reason',
+                ],
+                'config' => [
+                    Value::bool($config->get($feature['enabled'] ?? '')),
+                    Value::string($config->get($feature['reason'] ?? '')) !== '',
+                    $feature['reason'] ?? '',
+                ],
+            };
+
+            if (! $enabled) {
+                continue;
+            }
+
+            $check = sprintf('Outbound [%s]', $feature['label']);
+
+            if (! $reasoned) {
+                $this->reportWarning($check, sprintf('On, with no reason in config. Set %s to why this form needs it, so your privacy notice can say so.', $where));
+
+                continue;
+            }
+
+            $this->reportPass($check);
+        }
+    }
+
+    /**
+     * Whether a signal option that calls out is on for any profile, and
+     * whether each profile that turns it on gives a reason.
+     *
+     * @param  list<string>  $names
+     * @param  array<string, mixed>  $shield
+     * @return array{bool, bool, string}
+     */
+    private function outboundSignal(array $names, array $shield, string $signal, string $option): array
+    {
+        $enabled = false;
+        $reasoned = true;
+
+        foreach ($names as $name) {
+            $profile = Profile::resolve($name, $shield);
+
+            if ($profile->runsSignal($signal) && Value::bool($profile->option($signal, $option))) {
+                $enabled = true;
+                $reasoned = $reasoned && Value::string($profile->option($signal, 'reason')) !== '';
+            }
+        }
+
+        return [$enabled, $reasoned, sprintf('signals.%s.options.reason', $signal)];
+    }
+
     private function checkHoneypotName(Config $config): void
     {
         $name = Value::string($config->get('form-shield.fields.honeypot'), 'form_reference');
@@ -186,6 +282,13 @@ final class DoctorCommand extends Command
 
         foreach ($names as $name) {
             $profile = Profile::resolve($name, Value::map($config->get('form-shield')));
+
+            if ($profile->unknownThreat() !== null) {
+                $this->reportWarning(
+                    sprintf('Profile [%s] threat', $profile->name),
+                    sprintf('[%s] is not one of %s, so verdicts carry no threat.', $profile->unknownThreat(), implode(', ', array_keys(Profile::THREATS))),
+                );
+            }
 
             if ($profile->hasInvalidBands()) {
                 $this->reportWarning(

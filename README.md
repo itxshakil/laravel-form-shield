@@ -340,6 +340,8 @@ class ContactTest extends TestCase
 - [Events](docs/events.md)
 - [Testing your app](docs/testing.md)
 - [Accessibility and privacy](docs/accessibility-and-privacy.md)
+- [Privacy](docs/privacy.md): what is stored, retention, and export and erase per email
+- [OWASP mapping](docs/owasp.md): automated threats per form type, and ASVS 5.0 anti-automation
 - [FAQ](docs/faq.md)
 - [Upgrading from 1.x](UPGRADING.md)
 

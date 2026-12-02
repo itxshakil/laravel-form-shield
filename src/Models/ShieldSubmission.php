@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Concerns\HasSpamVerdict;
+use Itxshakil\FormShield\PolicyRegistry;
 use Itxshakil\FormShield\Support\Value;
 
 /**
@@ -62,8 +63,10 @@ class ShieldSubmission extends Model
     }
 
     /**
-     * Unreviewed rows past `store.retention_days`. Reviewed rows are kept:
-     * they're the ground truth the report measures against.
+     * Unreviewed rows older than their policy keeps them: the policy's
+     * `retainDays()`, else `store.retention_days`. A row whose policy is no
+     * longer declared is kept as long as the `default` policy says. Reviewed
+     * rows are kept: they're the ground truth the report measures against.
      *
      * Schedule: Schedule::command('model:prune', ['--model' => [ShieldSubmission::class]])->daily();
      *
@@ -71,10 +74,39 @@ class ShieldSubmission extends Model
      */
     public function prunable(): Builder
     {
-        $days = Value::int(config('form-shield.store.retention_days'), 90);
+        $registry = app(PolicyRegistry::class);
+        $config = Value::map(config('form-shield'));
+        $default = $registry->resolve('default', $config)->retainDays();
+        $names = array_values(array_unique([
+            ...array_map(strval(...), array_keys(Value::map($config['profiles'] ?? null))),
+            ...$registry->names(),
+        ]));
+
+        /** @var array<string, int> $custom Each declared policy that keeps rows for other than the default. */
+        $custom = [];
+
+        foreach ($names as $name) {
+            $days = $registry->resolve($name, $config)->retainDays();
+
+            if ($name !== 'default' && $days !== $default) {
+                $custom[$name] = $days;
+            }
+        }
+
+        $now = Carbon::now();
 
         return static::query()
             ->whereNull('reviewed_at')
-            ->where('created_at', '<', Carbon::now()->subDays(max(1, $days)));
+            ->where(function (Builder $query) use ($custom, $default, $now): void {
+                $query->where(fn (Builder $query): Builder => $query
+                    ->whereNotIn('profile', array_keys($custom))
+                    ->where('created_at', '<', $now->copy()->subDays($default)));
+
+                foreach ($custom as $name => $days) {
+                    $query->orWhere(fn (Builder $query): Builder => $query
+                        ->where('profile', $name)
+                        ->where('created_at', '<', $now->copy()->subDays($days)));
+                }
+            });
     }
 }

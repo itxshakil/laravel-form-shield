@@ -81,6 +81,7 @@ final class ReportCommand extends Command
 
         $this->renderSignalTable($precision->signals());
         $this->renderWouldHave($precision->wouldHave());
+        $this->renderThreats($precision);
         $this->renderTotals($totals);
 
         if ($totals['reviewed'] === 0) {
@@ -121,6 +122,7 @@ final class ReportCommand extends Command
                 'reviewed_as_ham' => $row->reviewedAsHam(),
                 'precision' => self::rounded($row),
             ], $precision->wouldHave()),
+            'threats' => $precision->threats(),
         ];
     }
 
@@ -173,6 +175,28 @@ final class ReportCommand extends Command
                 (string) $row->reviewedAsHam(),
                 $this->rate($row->confirmedSpam, $row->reviewed),
             ], $rows),
+        );
+    }
+
+    /** Rows per OWASP threat (`Policy::threat()`), shown once some policy names one. */
+    private function renderThreats(Precision $precision): void
+    {
+        if (! $precision->hasThreats()) {
+            return;
+        }
+
+        $this->newLine();
+        $this->line('<comment>By threat</comment> (the OWASP automated threat each policy names)');
+        $this->table(
+            ['Threat', 'Submissions', 'Quarantined', 'Reviewed', 'False positives', 'Missed spam'],
+            array_map(static fn (string $id, array $row): array => [
+                $row['name'] === null ? $id : $id.' '.$row['name'],
+                (string) $row['submissions'],
+                (string) $row['quarantined'],
+                (string) $row['reviewed'],
+                (string) $row['false_positives'],
+                (string) $row['missed'],
+            ], array_keys($precision->threats()), $precision->threats()),
         );
     }
 
