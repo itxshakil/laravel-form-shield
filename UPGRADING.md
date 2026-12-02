@@ -19,6 +19,7 @@ Then run `php artisan config:clear` and `php artisan form-shield:doctor`.
 - It keeps your `env()` calls, each on the key it was on.
 - It generates `FORM_SHIELD_HASH_KEY` in `.env` when there is none.
 - It writes one migration per table that holds the spam columns: the built-in `form_shield_submissions` table, and every model in `app/` that uses `HasSpamVerdict`.
+- It makes sure the new `form_shield_reputation` table gets created: the built-in log's upgrade migration creates it, and without that log it writes a migration of its own.
 - It lists the code that still uses a 1.x name, with a hint for each line.
 
 An app that never published the config skips the config step and gets the rest.
@@ -360,6 +361,10 @@ php artisan migrate
 
 New tables use `$table->spamColumns()`, which now includes them.
 The upgrade migration cannot be rolled back, and it leaves the raw `ip` and `email` of existing log rows in place.
+
+A new table, `form_shield_reputation`, holds what the package learns locally, such as the fingerprints the [`campaign`](docs/signals.md#campaigns) signal groups messages by.
+It holds keyed hashes and fingerprints only.
+`form-shield:upgrade` sets it up; by hand, run `php artisan vendor:publish --tag=form-shield-reputation-migration` and migrate.
 
 ### Hashed identifiers
 

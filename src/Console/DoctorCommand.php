@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
 use Itxshakil\FormShield\Challenges\ChallengeManager;
+use Itxshakil\FormShield\Database\ReputationTable;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
@@ -51,6 +52,7 @@ final class DoctorCommand extends Command
         $this->checkExemptionModel($config);
         $this->checkLogTable($config, $recorder);
         $this->checkDeferredSignals($config);
+        $this->checkReputationTable($config);
         $this->checkPcreJit();
 
         $this->newLine();
@@ -321,6 +323,40 @@ final class DoctorCommand extends Command
             'Deferred signal [no_mx]',
             'store.auto is off, so it runs only for verdicts saved with createWithVerdict(), applyVerdict() or FormShield::record(). Turn store.auto on, or set signals.no_mx.options.inline to true to run it before the response as in 1.x.',
         );
+    }
+
+    /** The `campaign` signal stays quiet, without a failure, until its table exists. */
+    private function checkReputationTable(Config $config): void
+    {
+        $uses = array_filter(
+            $this->profileNames($config),
+            static fn (string $name): bool => Profile::resolve($name, Value::map($config->get('form-shield')))->runsSignal('campaign'),
+        );
+
+        if ($uses === []) {
+            return;
+        }
+
+        $check = sprintf('Reputation table [%s]', ReputationTable::NAME);
+
+        try {
+            $exists = Schema::hasTable(ReputationTable::NAME);
+        } catch (Throwable $e) {
+            $this->reportWarning($check, 'The campaign signal is on, but the database could not be reached: '.$e->getMessage());
+
+            return;
+        }
+
+        if (! $exists) {
+            $this->reportWarning(
+                $check,
+                'Missing, so the campaign never fires. Run: php artisan vendor:publish --tag=form-shield-reputation-migration && php artisan migrate',
+            );
+
+            return;
+        }
+
+        $this->reportPass($check);
     }
 
     private function checkPcreJit(): void

@@ -1,0 +1,33 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Laravel Form Shield's local reputation table: what the package has seen
+ * before, such as the fingerprints the `campaign` signal groups messages by.
+ * It holds keyed hashes and fingerprints only, never an address or a message.
+ *
+ * The 2.0 upgrade migration creates it too, so this one checks first.
+ */
+return new class extends Migration
+{
+    private const TABLE = 'form_shield_reputation';
+
+    public function up(): void
+    {
+        if (Schema::hasTable(self::TABLE)) {
+            return;
+        }
+
+        Schema::create(self::TABLE, static function (Blueprint $table): void {
+            $table->reputationColumns();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists(self::TABLE);
+    }
+};

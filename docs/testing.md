@@ -31,6 +31,10 @@ Tokens are bound to the profile they were minted for, so pass the profile of the
 
 Set `FORM_SHIELD_DNS_CHECK=false` in `phpunit.xml` so tests never make DNS queries.
 
+A test that posts the same realistic message (ten words or more) from three different emails in one database fires [`campaign`](signals.md#campaigns) (+2).
+Tests post from one address, so `busy_network` (+2) may fire beside it, and together they quarantine.
+Vary the message, or leave `campaign` out of that profile's `signals`.
+
 The `_fs_js` marker is `Token::marker($token)`, the sha256 of the token with a fixed prefix, not the token itself.
 `formShieldFields()` fills it for you, and `withJs: false` leaves it empty, which is the shape a bot sends.
 

@@ -46,8 +46,35 @@ The names are also cases of `Itxshakil\FormShield\Enums\BuiltInSignal`.
 | `link_markup` | 3 | The message holds `<a href`, `[url` or `[link`. Off unless the signal is enabled. | Someone pasting HTML from their own site. |
 | `busy_network` | 2 | The sender's network (`rate_limits.network_prefix`, /24 or /64 by default) made more than `signals.busy_network.options.after` (default 5) attempts on this profile today, hard-flagged ones included. See [rate limits](rate-limits.md#per-network). | An office, campus or mobile carrier behind one network; trusted proxies not configured, so every visitor shares one IP. |
 | `blocked_phrase` | 3 | The message holds a phrase from `signals.blocked_phrase.options.phrases`, case-insensitive. Off unless the signal is enabled. | A phrase that is too general; keep the list to multi-word phrases. |
+| `campaign` | 2 | At least `min_members` (3) messages to this profile within `window_seconds` (a day), this one included, are at most `max_distance` (14) bits apart by fingerprint: one template rewritten for each target. Needs the reputation table. See [campaigns](#campaigns). | A form that pre-fills its message, so different people send the same text. |
 
 `no_js` never fires on a profile with `requires_token` off, because such a form has no script to run.
+
+## Campaigns
+
+`campaign` groups messages by a 64-bit fingerprint (SimHash) of their wording.
+The message is lowercased, and every email address, link and number in it is replaced by a placeholder, since those are what a campaign changes from one target to the next.
+Each run of three words then votes on the 64 bits, so two messages that share most of their wording land within `max_distance` of each other, while two unrelated messages land about 32 bits apart.
+Messages under about ten words are left out, because short messages from strangers are alike by chance.
+
+Each fingerprint is stored in the `form_shield_reputation` table, XORed with a mask derived from `FORM_SHIELD_HASH_KEY`.
+The message itself is never stored.
+A sender (the email, or else the address) counts once per fingerprint: sending the same message again is what `duplicate` is for.
+Fingerprints older than `window_seconds` are pruned on about one write in a hundred, so the table needs no scheduled job.
+
+When it fires, the finding's evidence holds the campaign id and the number of members, and the verdict's `campaign` holds the id: the stored fingerprint of the earliest message it matched.
+Store the verdict and it lands in `spam_campaign`, so a reviewer can find the rest of the campaign.
+Messages that match the same earliest message share its id; a campaign that drifts far from its first message can carry more than one.
+A `campaign` finding in report mode leaves the verdict's `campaign` null.
+
+The table comes with `form-shield:install`, and with the 2.0 upgrade migration.
+Until it exists the signal stays quiet, and `form-shield:doctor` warns.
+An app installed before it can add it:
+
+```bash
+php artisan vendor:publish --tag=form-shield-reputation-migration
+php artisan migrate
+```
 
 ## Deferred signals
 
@@ -82,7 +109,7 @@ The `inputs` lists let one profile serve forms with different field names.
 Every listed key that a submission carries is checked, not just the first.
 A bot can post a clean `message` beside the `comments` your app stores, or a scraped customer's `email` beside the `email_address` it saves, so checking only one key would let the decoy decide.
 
-- The text checks (`excessive_links`, `link_markup`, `blocked_phrase`, `gibberish`, `url_in_name`, `duplicate`) read all the message or name keys together, so links split across keys still add up.
+- The text checks (`excessive_links`, `link_markup`, `blocked_phrase`, `gibberish`, `url_in_name`, `duplicate`, `campaign`) read all the message or name keys together, so links split across keys still add up.
 - `foreign_script` checks each message key on its own, so a long clean decoy can't dilute the ratio.
 - `disposable_email` and `no_mx` fire if any of the email addresses would.
 - The known-sender exemption applies only when every email key holds the same address.

@@ -61,6 +61,8 @@ The installer publishes the config, then asks where verdicts should be stored:
 - **on a table you already have** (`inquiries`, `leads`...): it writes a migration that adds the spam columns, or
 - **in Form Shield's own `form_shield_submissions` table**, for forms that don't store their posts anywhere (say, a contact form that only sends an email).
 
+Either way, it also writes the migration for `form_shield_reputation`, where the [`campaign`](docs/signals.md#campaigns) signal keeps its message fingerprints.
+
 For scripts and CI: `php artisan form-shield:install --table=inquiries --migrate` or `--log --migrate`.
 
 Upgrading from 1.x?

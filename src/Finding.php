@@ -25,6 +25,9 @@ final class Finding
 
     public const WOULD_HAVE = [self::WOULD_CHALLENGE, self::WOULD_BAN, self::WOULD_RATE_LIMIT];
 
+    /** The evidence key a signal puts a campaign id under, for the inspector to lift onto the verdict. */
+    public const CAMPAIGN = 'campaign';
+
     /** @param array<string, mixed> $evidence */
     public function __construct(
         public readonly string $signal,
@@ -75,6 +78,27 @@ final class Finding
         }
 
         return $score;
+    }
+
+    /**
+     * The campaign id of the first enforced finding that carries one. A
+     * finding in report mode never names the verdict's campaign.
+     *
+     * @internal
+     *
+     * @param  list<self>  $findings
+     */
+    public static function campaignOf(array $findings): ?string
+    {
+        foreach ($findings as $finding) {
+            $campaign = $finding->evidence[self::CAMPAIGN] ?? null;
+
+            if ($finding->enforced() && is_string($campaign) && $campaign !== '') {
+                return $campaign;
+            }
+        }
+
+        return null;
     }
 
     /**

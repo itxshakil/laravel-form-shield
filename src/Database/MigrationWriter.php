@@ -18,6 +18,8 @@ final class MigrationWriter
 {
     public const SUBMISSIONS_TABLE = 'form_shield_submissions';
 
+    private const REPUTATION_STUB = __DIR__.'/../../database/migrations/create_form_shield_reputation_table.php.stub';
+
     public function __construct(private readonly Filesystem $files) {}
 
     /**
@@ -107,9 +109,24 @@ final class MigrationWriter
     }
 
     /**
+     * The local reputation table, which the `campaign` signal needs whatever
+     * storage the app picked. Returns null when the table already exists or
+     * its migration has already been written.
+     */
+    public function reputationTable(?string $directory = null): ?string
+    {
+        if (Schema::hasTable(ReputationTable::NAME)) {
+            return null;
+        }
+
+        return $this->write('create_'.ReputationTable::NAME.'_table', self::REPUTATION_STUB, [], $directory);
+    }
+
+    /**
      * The migration that upgrades the 1.x built-in log to 2.0. Returns null
      * when it's already been written. Every step in it checks first, so it is
-     * safe on a table that is partly upgraded.
+     * safe on a table that is partly upgraded. It creates the reputation
+     * table too.
      */
     public function upgradeSubmissionsTable(?string $directory = null): ?string
     {

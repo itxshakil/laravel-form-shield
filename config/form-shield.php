@@ -222,6 +222,18 @@ return [
         // rate_limits.network_prefix) has made more than `after` attempts on
         // the profile today, hard-flagged ones included.
         'busy_network' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => ['after' => 5]],
+
+        // `campaign` fires once `min_members` messages to the profile within
+        // `window_seconds`, this one included, are no more than `max_distance`
+        // bits apart by their 64-bit fingerprints: one template rewritten for
+        // each target. Messages under about ten words are left out. Needs the
+        // form_shield_reputation table, and stays quiet until it exists.
+        'campaign' => [
+            'enabled' => true,
+            'weight' => 2,
+            'mode' => 'enforce',
+            'options' => ['min_members' => 3, 'window_seconds' => 86400, 'max_distance' => 14],
+        ],
     ],
 
     /*

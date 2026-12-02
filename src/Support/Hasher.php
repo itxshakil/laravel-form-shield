@@ -51,6 +51,20 @@ final class Hasher
     }
 
     /**
+     * A message fingerprint (16 hex digits) as it is stored: XORed with a
+     * mask derived from the hash key. XOR keeps the distance between any two
+     * fingerprints, so near ones still group, but a stored value can't be
+     * matched against a fingerprint computed from a guessed message without
+     * the key.
+     */
+    public static function fingerprint(string $fingerprint): string
+    {
+        $mask = hash_hkdf('sha256', self::key(), 8, 'form-shield-fingerprint');
+
+        return bin2hex((string) hex2bin($fingerprint) ^ $mask);
+    }
+
+    /**
      * A MAC over a value the package stores and must trust when it reads it
      * back, such as a held action. The key is derived from the hash key for
      * that purpose alone, so a MAC is never also a valid identifier hash.

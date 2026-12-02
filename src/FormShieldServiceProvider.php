@@ -27,6 +27,7 @@ use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\MxResolver;
 use Itxshakil\FormShield\Contracts\Recorder;
 use Itxshakil\FormShield\Contracts\SenderExemption;
+use Itxshakil\FormShield\Database\ReputationTable;
 use Itxshakil\FormShield\Database\SpamColumns;
 use Itxshakil\FormShield\Dns\NativeMxResolver;
 use Itxshakil\FormShield\Enums\BuiltInSignal;
@@ -77,6 +78,7 @@ final class FormShieldServiceProvider extends ServiceProvider
         Blade::directive('formShieldScripts', static fn (): string => '<?php echo \\'.self::class.'::scriptTag(); ?>');
 
         SpamColumns::register();
+        ReputationTable::register();
 
         Request::macro('spamVerdict', function (): ?Verdict {
             /** @var Request $this */
@@ -117,6 +119,10 @@ final class FormShieldServiceProvider extends ServiceProvider
             $this->publishesMigrations([
                 __DIR__.'/../database/migrations/upgrade_form_shield_to_v2.php.stub' => database_path('migrations/2026_01_01_000000_upgrade_form_shield_to_v2.php'),
             ], 'form-shield-v2-migration');
+            // The local reputation table, for apps that set up storage before it existed.
+            $this->publishesMigrations([
+                __DIR__.'/../database/migrations/create_form_shield_reputation_table.php.stub' => database_path('migrations/2026_01_01_000000_create_form_shield_reputation_table.php'),
+            ], 'form-shield-reputation-migration');
         }
     }
 

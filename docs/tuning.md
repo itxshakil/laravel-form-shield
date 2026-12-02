@@ -46,6 +46,8 @@ If a challenge band, a ban or a rate limit is in [report-only mode](report-only.
   If they share a pattern, that's your next custom signal.
 - **`busy_network` firing on real people:** a shared office or carrier network sends you a lot of genuine posts.
   Raise `signals.busy_network.options.after` on that profile, or narrow `rate_limits.network_prefix`.
+- **`campaign` firing on real people:** the form pre-fills its message, so different people send the same text.
+  Turn `campaign` off on that profile, or raise its `min_members`.
 - **False positives clustering on one signal:** that signal has an innocent explanation you hadn't considered.
   Find it before changing numbers.
 

@@ -8,6 +8,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Schema;
 use Itxshakil\FormShield\Console\Concerns\InteractsWithSetup;
 use Itxshakil\FormShield\Database\MigrationWriter;
+use Itxshakil\FormShield\Database\ReputationTable;
 use Itxshakil\FormShield\Database\SpamColumns;
 use Itxshakil\FormShield\Enums\ColumnsOutcome;
 use Itxshakil\FormShield\Upgrade\CodeScanner;
@@ -162,6 +163,16 @@ final class UpgradeCommand extends Command
             } elseif (($path = $writer->upgradeSubmissionsTable()) === null) {
                 $this->components->warn('The form_shield_submissions upgrade migration is already in database/migrations.');
             } else {
+                $wrote = true;
+                $this->components->info(sprintf('Created migration [%s].', $this->relativePath($path)));
+            }
+        }
+
+        // The log's upgrade migration creates the reputation table too.
+        if (! Schema::hasTable(MigrationWriter::SUBMISSIONS_TABLE) && ! Schema::hasTable(ReputationTable::NAME)) {
+            if ($dry) {
+                $this->components->info(sprintf('Would write the migration for [%s].', ReputationTable::NAME));
+            } elseif (($path = $writer->reputationTable()) !== null) {
                 $wrote = true;
                 $this->components->info(sprintf('Created migration [%s].', $this->relativePath($path)));
             }

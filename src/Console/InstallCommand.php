@@ -16,6 +16,8 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
  *
  * Publishes the config, then sets up storage for verdicts in one of two ways:
  * columns on the app's own submissions table, or the package's built-in log.
+ * Whichever it is, it also writes the migration for the local reputation
+ * table, which the `campaign` signal needs.
  */
 final class InstallCommand extends Command
 {
@@ -61,7 +63,14 @@ final class InstallCommand extends Command
             }
         }
 
-        if ($this->maybeMigrate($this->canMigrate($columns, $wroteLog)) !== self::SUCCESS) {
+        $wroteReputation = false;
+
+        if (($path = $writer->reputationTable()) !== null) {
+            $wroteReputation = true;
+            $this->components->info(sprintf('Created migration [%s].', $this->relativePath($path)));
+        }
+
+        if ($this->maybeMigrate($this->canMigrate($columns, $wroteLog || $wroteReputation)) !== self::SUCCESS) {
             return self::FAILURE;
         }
 
@@ -137,12 +146,12 @@ final class InstallCommand extends Command
      * columns migration targets a table that doesn't exist yet: it would fail,
      * and keep failing every later migrate until that table exists.
      */
-    private function canMigrate(?ColumnsResult $columns, bool $wroteLog): bool
+    private function canMigrate(?ColumnsResult $columns, bool $wroteTables): bool
     {
         if ($columns instanceof ColumnsResult && ! $columns->tableExists) {
             return false;
         }
 
-        return $columns instanceof ColumnsResult || $wroteLog;
+        return $columns instanceof ColumnsResult || $wroteTables;
     }
 }

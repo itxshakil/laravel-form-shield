@@ -66,6 +66,10 @@ use Throwable;
  * SubmissionInspected and SubmissionQuarantined events come from
  * FormShield::inspect(), after the row is stored.
  *
+ * A signal that groups the submission with others puts the campaign id in its
+ * finding's evidence, under `Finding::CAMPAIGN`; the verdict carries the first
+ * enforced one as `$campaign`.
+ *
  * The verdict always carries every finding and the actor. Store it whether the
  * submission is spam or not, so the report can measure each signal against
  * real traffic.
@@ -243,7 +247,7 @@ final class Inspector implements InspectorContract
 
         $would = [...$would, ...$this->wouldChallenge($profile, $this->score($findings), $hard)];
 
-        return Verdict::make($action, $actor, [...$findings, ...$would], $profile->name, threshold: $threshold, pending: $pending);
+        return Verdict::make($action, $actor, [...$findings, ...$would], $profile->name, campaign: Finding::campaignOf($findings), threshold: $threshold, pending: $pending);
     }
 
     /**

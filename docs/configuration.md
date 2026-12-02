@@ -53,6 +53,7 @@ The important ones:
 | Exemption model | Fails when the exemption is on and `exemption.model` isn't an Eloquent model. |
 | Log table | Fails when `store.auto` is on and the table doesn't exist, and warns when it lacks the 2.0 hash or `spam_held` columns. |
 | Deferred signal `no_mx` | Warns when it is on, `store.auto` is off and its `options.inline` is off: it then runs only for the verdicts your app saves. |
+| Reputation table | Warns when a profile runs the `campaign` signal and the `form_shield_reputation` table doesn't exist: the signal then never fires. |
 | `pcre.jit` | Warns when it is off for the CLI. Check the web server's PHP too. |
 
 Trusted proxies can't be checked from the command line.
@@ -91,7 +92,7 @@ FORM_SHIELD_REVIEW_URL=https://example.com/admin/quarantine
 
 | Command | What it does |
 |---|---|
-| `form-shield:install [--table=] [--log] [--migrate] [--force]` | Publishes the config and sets up verdict storage. |
+| `form-shield:install [--table=] [--log] [--migrate] [--force]` | Publishes the config, sets up verdict storage, and writes the migration for the reputation table. |
 | `form-shield:columns {table} [--migrate] [--no-index] [--upgrade]` | Writes a migration adding the spam columns to an existing table. `--no-index` leaves out the `is_spam` index, and `--upgrade` adds the 2.0 columns to a table that has the 1.x ones. |
 | `form-shield:upgrade [--dry-run] [--migrate] [--force]` | Moves a 1.x app to 2.0: the config, the hash key, the migrations, and a list of code to change. See [UPGRADING](../UPGRADING.md). |
 | `form-shield:report [model] [--days=30] [--profile=] [--without-global-scopes] [--json]` | Precision per signal against reviewed rows, and the report-only rules. With no model, it reports on the built-in log. `--profile` filters on the stored policy name. `--json` prints it for scripts. |
@@ -106,4 +107,5 @@ php artisan vendor:publish --tag=form-shield-lang     # messages
 php artisan vendor:publish --tag=form-shield-assets   # JS files to public/vendor/form-shield
 php artisan vendor:publish --tag=form-shield-migrations  # the built-in log table
 php artisan vendor:publish --tag=form-shield-v2-migration  # the 2.0 upgrade of that table
+php artisan vendor:publish --tag=form-shield-reputation-migration  # the reputation table
 ```

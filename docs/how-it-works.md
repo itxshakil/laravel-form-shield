@@ -135,7 +135,8 @@ The marker is cheap to forge for anyone who reads the script: it only proves tha
 | `confidence` | `float` | from 0 to 1, how sure the verdict is |
 | `profile` | `string` | which policy judged it |
 | `retryAfter` | `?int` | seconds, when rate limited |
-| `campaign`, `threat` | `?string` | reserved, null for now |
+| `campaign` | `?string` | the id of the [campaign](signals.md#campaigns) the message belongs to, when the `campaign` signal fired |
+| `threat` | `?string` | reserved, null for now |
 
 ```php
 use Itxshakil\FormShield\Enums\Action;

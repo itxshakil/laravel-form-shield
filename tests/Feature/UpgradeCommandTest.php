@@ -186,6 +186,10 @@ PHP);
     #[Test]
     public function it_does_not_ask_you_to_migrate_when_there_is_nothing_to_migrate(): void
     {
+        Schema::create('form_shield_reputation', static function (Blueprint $table): void {
+            $table->id();
+        });
+
         self::assertStringNotContainsString('php artisan migrate`', $this->upgrade());
     }
 
@@ -230,6 +234,7 @@ PHP);
         self::assertStringContainsString('routes/web.php:2', $output);
         self::assertStringContainsString('form_shield_submissions', $output);
         self::assertStringContainsString('inquiries', $output);
+        self::assertStringNotContainsString('form_shield_reputation', $output);
         self::assertStringContainsString('dry run', strtolower($output));
     }
 
@@ -258,6 +263,34 @@ PHP);
     #[Test]
     public function no_log_migration_without_the_log_table(): void
     {
+        $this->upgrade();
+
+        $names = $this->migrations();
+
+        self::assertCount(1, $names);
+        self::assertStringEndsWith('_create_form_shield_reputation_table.php', $names[0]);
+    }
+
+    #[Test]
+    public function the_log_upgrade_brings_the_reputation_table_with_it(): void
+    {
+        Schema::create('form_shield_submissions', static function (Blueprint $table): void {
+            $table->id();
+        });
+
+        $this->upgrade();
+        $this->upgrade();
+
+        self::assertSame([], array_filter($this->migrations(), static fn (string $n): bool => str_ends_with($n, '_create_form_shield_reputation_table.php')));
+    }
+
+    #[Test]
+    public function no_reputation_migration_once_the_table_exists(): void
+    {
+        Schema::create('form_shield_reputation', static function (Blueprint $table): void {
+            $table->id();
+        });
+
         $this->upgrade();
 
         self::assertSame([], $this->migrations());
