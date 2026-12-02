@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
 use Itxshakil\FormShield\Challenges\ChallengeManager;
+use Itxshakil\FormShield\Config\LegacyConfig;
 use Itxshakil\FormShield\Database\ReputationTable;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
@@ -308,7 +309,31 @@ final class DoctorCommand extends Command
             }
         }
 
+        $this->checkDoubleSet('Config', Value::map($config->get('form-shield')), top: true);
+
+        foreach (Value::map($config->get('form-shield.profiles')) as $name => $overrides) {
+            $this->checkDoubleSet(sprintf('Profile [%s]', $name), Value::map($overrides));
+        }
+
         $this->reportPass(sprintf('Profiles [%s]', implode(', ', $names)));
+    }
+
+    /**
+     * A 1.x key beside the `signals` block that sets the same thing: the block
+     * wins, so the 1.x key is ignored, which is easy to miss.
+     *
+     * @param  array<array-key, mixed>  $level
+     */
+    private function checkDoubleSet(string $where, array $level, bool $top = false): void
+    {
+        $paths = LegacyConfig::doubleSet($level, $top);
+
+        if ($paths !== []) {
+            $this->reportWarning(
+                sprintf('%s 1.x and signals keys', $where),
+                sprintf('Set both by a 1.x key and in the signals block: %s. The signals value wins, so the 1.x key is ignored. Remove one of them.', implode(', ', $paths)),
+            );
+        }
     }
 
     private function checkChallengeDrivers(Config $config, ChallengeManager $challenges): void

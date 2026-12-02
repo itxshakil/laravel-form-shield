@@ -42,6 +42,37 @@ final class DoctorCommandTest extends TestCase
     }
 
     #[Test]
+    public function a_field_set_by_a_1x_key_and_the_signals_block_warns(): void
+    {
+        config()->set('form-shield.weights', ['no_js' => 3]);
+        config()->set('form-shield.signals.no_js.weight', 4);
+        config()->set('form-shield.profiles.contact', [
+            'busy_network_after' => 9,
+            'signals' => ['busy_network' => ['options' => ['after' => 7]]],
+        ]);
+
+        [$code, $output] = $this->doctor();
+
+        self::assertSame(0, $code, $output);
+        self::assertMatchesRegularExpression('/Config 1\.x and signals keys \.+ WARN/', $output);
+        self::assertStringContainsString('signals.no_js.weight', $output);
+        self::assertMatchesRegularExpression('/Profile \[contact\] 1\.x and signals keys \.+ WARN/', $output);
+        self::assertStringContainsString('signals.busy_network.options.after', $output);
+    }
+
+    #[Test]
+    public function a_1x_key_beside_the_default_signals_block_does_not_warn(): void
+    {
+        // The package's own signals block is always merged in: only a changed value counts as set.
+        config()->set('form-shield.weights', ['no_js' => 3]);
+        config()->set('form-shield.profiles.contact', ['weights' => ['no_js' => 1], 'signals' => ['duplicate' => ['weight' => 2]]]);
+
+        [, $output] = $this->doctor();
+
+        self::assertStringNotContainsString('1.x and signals keys', $output);
+    }
+
+    #[Test]
     public function previous_keys_pass(): void
     {
         config()->set('app.previous_keys', ['base64:'.base64_encode(str_repeat('o', 32))]);

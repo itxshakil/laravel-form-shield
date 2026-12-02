@@ -51,6 +51,7 @@ The important ones:
 | Cache stores | Fails outside `local` and `testing` when the rate limiter's store or `cache_store` uses the `array` or `null` driver. |
 | `FORM_SHIELD_HASH_KEY` | Warns when it is unset, because hashes then use a key derived from `APP_KEY`. |
 | Profiles | Warns when a weight is at or over its threshold, or a challenge band is not under the quarantine band. |
+| 1.x and `signals` keys | Warns, for the top level and each profile, when a 1.x key (`weights`, `busy_network_after`, `content.max_links`...) and the `signals` block set the same thing: the block wins and the 1.x key is ignored. At the top level a block value counts only when it differs from the package default. |
 | Challenge driver | Fails, per profile, when the driver is unknown or a provider is missing its `site_key` or `secret`. |
 | Exemption model | Fails when the exemption is on and `exemption.model` isn't an Eloquent model. |
 | Log table | Fails when `store.auto` is on and the table doesn't exist, and warns when it lacks the 2.0 hash or `spam_held` columns. |

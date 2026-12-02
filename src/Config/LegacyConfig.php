@@ -139,6 +139,52 @@ final class LegacyConfig
         return $block;
     }
 
+    /**
+     * The settings one config level gives twice: through a 1.x key and through
+     * its `signals` block. The block wins, so the 1.x key does nothing. At the
+     * top level a block value counts as set only when it differs from the
+     * package default, which is always merged in.
+     *
+     * @param  array<array-key, mixed>  $level  The top-level config, or one profile's overrides.
+     * @return list<string> Paths such as `signals.no_js.weight`.
+     */
+    public static function doubleSet(array $level, bool $top = false): array
+    {
+        $block = $level['signals'] ?? null;
+
+        if (! is_array($block) || array_is_list($block)) {
+            return [];
+        }
+
+        $block = self::block($block);
+        $defaults = $top ? self::defaults() : [];
+        $paths = [];
+
+        $set = static fn (mixed $value, mixed $default): bool => $value !== null && (! $top || $value !== $default);
+
+        foreach (self::fromLegacy($level) as $name => $entry) {
+            $current = $block[$name] ?? [];
+            $default = $defaults[$name] ?? [];
+
+            foreach (self::FIELDS as $field) {
+                if (array_key_exists($field, $entry) && $set($current[$field] ?? null, $default[$field] ?? null)) {
+                    $paths[] = sprintf('signals.%s.%s', $name, $field);
+                }
+            }
+
+            $options = Value::map($current['options'] ?? null);
+            $defaultOptions = Value::map($default['options'] ?? null);
+
+            foreach (array_keys(Value::map($entry['options'] ?? null)) as $key) {
+                if ($set($options[$key] ?? null, $defaultOptions[$key] ?? null)) {
+                    $paths[] = sprintf('signals.%s.options.%s', $name, $key);
+                }
+            }
+        }
+
+        return $paths;
+    }
+
     /** @param array<string, array<string, mixed>> $block */
     private static function put(array &$block, string $name, string $field, mixed $value): void
     {
