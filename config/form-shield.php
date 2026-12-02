@@ -268,6 +268,34 @@ return [
         // link hosts are shared, so check its precision in the report before
         // enforcing it. Needs the form_shield_reputation table.
         'reputation' => ['enabled' => true, 'weight' => 2, 'mode' => 'report', 'options' => ['min_score' => 3]],
+
+        // `edge_bot_score` fires when the edge in front of the app says the
+        // sender is a bot: a Cloudflare bot score below `max_score`, or
+        // Vercel BotID's verdict `bot`. It reads the headers named in `edge`
+        // below, and only from a request that came through a trusted proxy.
+        // It never fires for a verified bot. See docs/edge.md.
+        'edge_bot_score' => ['enabled' => true, 'weight' => 2, 'mode' => 'report', 'options' => ['max_score' => 30]],
+    ],
+
+    /*
+    | Edge adapters. The names of the request headers your CDN or app sets
+    | from its own bot detection. Every name is null, which leaves its adapter
+    | off. The headers are read only from a request that came through a
+    | trusted proxy: if your trusted proxies are wrong, anyone can forge them.
+    | See docs/edge.md.
+    */
+
+    'edge' => [
+        'cloudflare' => [
+            'score_header' => null,
+            'verified_bot_header' => null,
+            'verified_bot_category_header' => null,
+            'ja4_header' => null,
+        ],
+        'vercel' => [
+            'bot_header' => null,
+            'verified_bot_name_header' => null,
+        ],
     ],
 
     /*

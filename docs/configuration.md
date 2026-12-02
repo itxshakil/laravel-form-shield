@@ -33,6 +33,7 @@ The important ones:
 | `route` | disabled | The JSON fields endpoint. |
 | `hash_key` | `FORM_SHIELD_HASH_KEY` | Secret for the hashed identifiers in the log and the reputation table. Keep it apart from `APP_KEY`. |
 | `reputation` | `half_life_days` 30 | How fast review labels fade from the local reputation. See [reputation](reputation.md). |
+| `edge` | all header names `null` | The headers your Cloudflare or Vercel edge sets from its own bot detection, for the `edge_bot_score` signal. See [edge signals](edge.md). |
 | `store` | manual, encrypted, hashed, 90 days | The built-in submissions log, and `raw_identifiers` to keep the raw IP and email too. See [storing and reviewing](storing-and-reviewing.md#option-2-the-built-in-log). |
 | `digest` | no recipients | Who gets `form-shield:digest`, and its review link. See [the quarantine digest](storing-and-reviewing.md#the-quarantine-digest). |
 | `profiles` | `default` | Per-form overrides. See [policies](policies.md). |

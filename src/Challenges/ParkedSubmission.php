@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
+use Itxshakil\FormShield\Edge\EdgeHeaders;
 use Itxshakil\FormShield\FormShield;
 use Itxshakil\FormShield\Support\CacheKey;
 use Itxshakil\FormShield\Support\CacheStore;
@@ -155,7 +156,13 @@ final readonly class ParkedSubmission
 
         $proxied = $live->isFromTrustedProxy();
 
-        foreach ($proxied ? [...self::LIVE_HEADERS, ...self::FORWARDED_HEADERS] : self::LIVE_HEADERS as $name) {
+        // The edge headers (bot score and the like) travel like the forwarding
+        // headers: only from a trusted proxy, as they came.
+        $passed = $proxied
+            ? [...self::LIVE_HEADERS, ...self::FORWARDED_HEADERS, ...EdgeHeaders::configured(app(Config::class))]
+            : self::LIVE_HEADERS;
+
+        foreach ($passed as $name) {
             $value = $live->headers->get($name);
 
             if (is_string($value) && $value !== '') {

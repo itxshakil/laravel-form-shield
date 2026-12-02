@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Http;
 
+use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\Request;
+use Itxshakil\FormShield\Edge\EdgeHeaders;
 
 /**
  * The few request facts the header-consistency signal reads, captured when a
@@ -12,7 +14,9 @@ use Illuminate\Http\Request;
  * re-score, one built from an array) has none, so nothing is judged on
  * headers it never saw.
  *
- * Only these headers are kept, and never stored.
+ * Only these headers are kept, and never stored. The edge headers named in
+ * `edge.*` are kept only when the request came through a trusted proxy: from
+ * anyone else they are the client's own words.
  */
 final class RequestContext
 {
@@ -38,7 +42,13 @@ final class RequestContext
     {
         $headers = [];
 
-        foreach (self::HEADERS as $name) {
+        $names = self::HEADERS;
+
+        if ($request->isFromTrustedProxy()) {
+            $names = [...$names, ...EdgeHeaders::configured(app(Config::class))];
+        }
+
+        foreach ($names as $name) {
             $value = $request->headers->get($name);
 
             if (is_string($value)) {

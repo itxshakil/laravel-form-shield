@@ -11,6 +11,7 @@ use Itxshakil\FormShield\Signals\BusyNetwork;
 use Itxshakil\FormShield\Signals\Campaign;
 use Itxshakil\FormShield\Signals\DisposableEmail;
 use Itxshakil\FormShield\Signals\DuplicatePayload;
+use Itxshakil\FormShield\Signals\EdgeBotScore;
 use Itxshakil\FormShield\Signals\ExcessiveLinks;
 use Itxshakil\FormShield\Signals\ForeignScript;
 use Itxshakil\FormShield\Signals\Gibberish;
@@ -50,6 +51,7 @@ enum BuiltInSignal: string
     case HeaderMismatch = 'header_mismatch';
     case Behaviour = 'behaviour';
     case Reputation = 'reputation';
+    case EdgeBotScore = 'edge_bot_score';
 
     public function kind(): SignalKind
     {
@@ -78,6 +80,7 @@ enum BuiltInSignal: string
             self::HeaderMismatch => HeaderMismatch::class,
             self::Behaviour => Behaviour::class,
             self::Reputation => Reputation::class,
+            self::EdgeBotScore => EdgeBotScore::class,
         };
     }
 }

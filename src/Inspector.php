@@ -10,6 +10,8 @@ use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Contracts\Inspector as InspectorContract;
 use Itxshakil\FormShield\Contracts\SenderExemption;
+use Itxshakil\FormShield\Edge\CloudflareSignals;
+use Itxshakil\FormShield\Edge\VercelBotId;
 use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\SignalMode;
@@ -120,6 +122,21 @@ final class Inspector implements InspectorContract
         return $would === [] ? $verdict : $verdict->withFindings(...$would);
     }
 
+    /** A bot the edge verified (Cloudflare or Vercel) is a named agent. */
+    private function edgeActor(Submission $submission): ?Actor
+    {
+        $context = $submission->context();
+
+        if ($context === null) {
+            return null;
+        }
+
+        $identity = CloudflareSignals::from($context, $this->config)->verifiedIdentity()
+            ?? VercelBotId::from($context, $this->config)->verifiedIdentity();
+
+        return $identity === null ? null : Actor::agent($identity);
+    }
+
     /**
      * Count the submission against the caps, unless the middleware already
      * did. Returns the rate-limited verdict when it is over an enforced cap;
@@ -198,7 +215,7 @@ final class Inspector implements InspectorContract
             }
         }
 
-        $actor = $solved || ($tokenValid && $scriptRan) ? Actor::human() : Actor::unknown();
+        $actor = $this->edgeActor($submission) ?? ($solved || ($tokenValid && $scriptRan) ? Actor::human() : Actor::unknown());
 
         foreach ($this->signals->hard() as $name => $signal) {
             if ($profile->enabled($name)) {
