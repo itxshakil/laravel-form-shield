@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -26,6 +27,7 @@ use Itxshakil\FormShield\Tests\Fixtures\ParaphrasedSpam;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 
 final class ReputationTest extends TestCase
 {
@@ -359,6 +361,85 @@ final class ReputationTest extends TestCase
         self::assertNotNull($record->fresh()?->reviewed_at);
         self::assertSame(1, DB::table(ReputationTable::NAME)->where('kind', 'email')->count());
         Exceptions::assertReportedCount(1);
+    }
+
+    #[Test]
+    public function a_label_is_learned_once_its_review_commits(): void
+    {
+        $kept = $this->logged('198.51.100.7');
+        $rolledBack = $this->logged('203.0.113.9');
+
+        DB::transaction(function () use ($kept): void {
+            $kept->markAsSpam();
+            self::assertSame(0, DB::table(ReputationTable::NAME)->count());
+        });
+        self::assertEqualsWithDelta(['spam' => 1.0, 'ham' => 0.0], $this->counters('ip', Hasher::ip('198.51.100.7')), 0.0001);
+
+        try {
+            DB::transaction(static function () use ($rolledBack): void {
+                $rolledBack->markAsSpam();
+
+                throw new RuntimeException('rolled back');
+            });
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(0, DB::table(ReputationTable::NAME)->where('key', Hasher::ip('203.0.113.9'))->count());
+    }
+
+    #[Test]
+    public function learning_runs_outside_the_review_transaction(): void
+    {
+        $record = $this->logged('198.51.100.7');
+        $levels = [];
+        DB::listen(static function (QueryExecuted $query) use (&$levels): void {
+            if (str_contains($query->sql, ReputationTable::NAME)) {
+                $levels[] = DB::transactionLevel();
+            }
+        });
+
+        $record->markAsSpam();
+
+        // Its own transaction, never nested in the review's.
+        self::assertNotSame([], $levels);
+        self::assertSame([1], array_values(array_unique($levels)));
+    }
+
+    #[Test]
+    public function a_failed_learning_keeps_the_review_and_is_reported(): void
+    {
+        Exceptions::fake();
+        $record = $this->logged('198.51.100.7');
+        DB::listen(static function (QueryExecuted $query): void {
+            if (str_contains($query->sql, 'insert into') && str_contains($query->sql, ReputationTable::NAME)) {
+                throw new DeadlockException('Deadlock found when trying to get lock', 40001);
+            }
+        });
+
+        $record->markAsHam();
+
+        self::assertFalse($record->fresh()?->is_spam);
+        self::assertNotNull($record->fresh()?->reviewed_at);
+        Exceptions::assertReported(DeadlockException::class);
+    }
+
+    #[Test]
+    public function the_keys_of_each_kind_are_locked_in_order(): void
+    {
+        $record = $this->logged('198.51.100.7', message: 'See https://zeta.example and https://alpha.example and https://mid.example today.');
+        $locked = [];
+        DB::listen(static function (QueryExecuted $query) use (&$locked): void {
+            if (str_contains($query->sql, ReputationTable::NAME) && str_starts_with($query->sql, 'select') && ($query->bindings[0] ?? null) === 'url_host') {
+                $locked[] = $query->bindings[1];
+            }
+        });
+
+        $record->markAsSpam();
+
+        self::assertCount(3, $locked);
+        $sorted = $locked;
+        sort($sorted);
+        self::assertSame($sorted, $locked);
     }
 
     #[Test]

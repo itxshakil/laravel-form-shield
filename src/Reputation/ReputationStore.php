@@ -67,6 +67,9 @@ final class ReputationStore
     /** A row whose decayed spam and ham are both under this is pruned. */
     public const PRUNE_BELOW = 0.05;
 
+    /** How many times a label's transaction is tried when it deadlocks. */
+    private const ATTEMPTS = 3;
+
     /** One write in this many prunes, on its way out. */
     private const PRUNE_ODDS = 100;
 
@@ -82,7 +85,8 @@ final class ReputationStore
     /**
      * Learn from a review label. Pass the record as it was before the label
      * is applied: its review state says whether this label is new, the same
-     * as before, or a change of mind.
+     * as before, or a change of mind. Call it outside the review's own
+     * transaction (HasSpamVerdict runs it once the review commits).
      */
     public function learn(Model $record, bool $spam): void
     {
@@ -110,15 +114,20 @@ final class ReputationStore
 
         $connection = $this->db->connection();
 
-        // Reads included, so that inside a review's transaction a failure
-        // rolls back this savepoint alone.
-        $connection->transaction(function () use ($connection, $record, $spam, $taken, $now): void {
-            foreach ($this->identifiers($record) as $kind => $values) {
+        $identifiers = $this->identifiers($record);
+
+        // One transaction, reads included. The kinds come in a fixed order and
+        // the keys of each are sorted, so two labels lock shared rows in the
+        // same order. A deadlock is retried.
+        $connection->transaction(function () use ($connection, $identifiers, $spam, $taken, $now): void {
+            foreach ($identifiers as $kind => $values) {
+                sort($values, SORT_STRING);
+
                 foreach ($values as $key) {
                     $this->count($connection, $kind, $key, $spam, $taken, $now);
                 }
             }
-        });
+        }, self::ATTEMPTS);
 
         Lottery::odds(1, self::PRUNE_ODDS)->winner(fn () => $this->prune($connection, $now))->choose();
     }
@@ -127,7 +136,7 @@ final class ReputationStore
      * Delete the learned rows whose decayed spam and ham are both under
      * PRUNE_BELOW, among the longest unchanged. Decay can't be computed
      * portably in SQL, so it is computed here and the rows are deleted by id.
-     * In its own savepoint: a failure is reported, rolls back alone, and
+     * In its own transaction: a failure is reported, rolls back alone, and
      * never undoes the label.
      */
     private function prune(ConnectionInterface $connection, Carbon $now): void

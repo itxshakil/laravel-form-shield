@@ -218,16 +218,18 @@ trait HasSpamVerdict
         };
 
         $release = [];
+        $previous = null;
 
         // Take the held actions off the row under a lock, in the same write as
         // the review, so two releases can't both get them. They run once that
         // write is committed, never inside it.
-        $this->getConnection()->transaction(function () use ($isSpam, $reviewer, &$release): void {
+        $this->getConnection()->transaction(function () use ($isSpam, $reviewer, &$release, &$previous): void {
             $fresh = $this->newQuery()->whereKey($this->getKey())->lockForUpdate()->first();
             $held = $fresh?->getAttribute('spam_held');
 
-            // Learn from the label while the row still holds the one it replaces.
-            $this->learnReputation($fresh ?? $this, $isSpam);
+            // The row as it was, with the label this one replaces: learned from
+            // once the review is committed.
+            $previous = $fresh ?? clone $this;
 
             $this->forceFill([
                 'is_spam' => $isSpam,
@@ -248,6 +250,10 @@ trait HasSpamVerdict
             $this->save();
         });
 
+        if ($previous !== null) {
+            $this->getConnection()->afterCommit(fn () => $this->learnReputation($previous, $isSpam));
+        }
+
         if ($release !== []) {
             $this->getConnection()->afterCommit(fn () => $this->releaseHeld($release));
         }
@@ -260,8 +266,9 @@ trait HasSpamVerdict
     }
 
     /**
-     * A failure to learn is reported and never undoes the review. On the
-     * same connection the learning runs in a savepoint, rolled back alone.
+     * Learning runs after the review is committed, in its own transaction,
+     * so its row locks never join the review's: a deadlock there can't roll
+     * the review back. A failure to learn is reported and never undoes it.
      */
     private function learnReputation(Model $previous, bool $isSpam): void
     {
