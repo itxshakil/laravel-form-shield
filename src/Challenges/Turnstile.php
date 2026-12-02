@@ -19,6 +19,12 @@ final class Turnstile extends SiteverifyDriver
 {
     public const NAME = 'turnstile';
 
+    /**
+     * Cloudflare's always-pass test secret. Siteverify answers it with the
+     * host `example.com` and no `cdata`, so with it neither is checked.
+     */
+    public const TEST_SECRET = '1x0000000000000000000000000000000AA';
+
     public function name(): string
     {
         return self::NAME;
@@ -32,6 +38,11 @@ final class Turnstile extends SiteverifyDriver
     protected function payload(string $parkedId): array
     {
         return [...parent::payload($parkedId), 'cdata' => $parkedId];
+    }
+
+    protected function testSecret(): bool
+    {
+        return $this->secret() === self::TEST_SECRET;
     }
 
     protected function accepts(Response $response, string $parkedId): bool

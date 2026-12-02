@@ -290,6 +290,20 @@ final class ChallengeDriversTest extends TestCase
     }
 
     #[Test]
+    public function turnstile_accepts_the_test_secret_answer_without_host_or_cdata(): void
+    {
+        config()->set('form-shield.challenge.turnstile.secret', Turnstile::TEST_SECRET);
+        // What siteverify answers for the test secret and the dummy token.
+        Http::fake(['*' => Http::response(['success' => true, 'hostname' => 'example.com', 'error-codes' => [], 'metadata' => ['result_with_testing_key' => true]])]);
+
+        self::assertTrue($this->app->make(Turnstile::class)->verify('parked-1', 'XXXX.DUMMY.TOKEN.XXXX'));
+
+        config()->set('form-shield.challenge.turnstile.secret', 'ts-secret');
+
+        self::assertFalse($this->app->make(Turnstile::class)->verify('parked-1', 'XXXX.DUMMY.TOKEN.XXXX'));
+    }
+
+    #[Test]
     public function a_turnstile_token_solved_for_another_challenge_is_refused(): void
     {
         Http::fake(['*' => Http::sequence()

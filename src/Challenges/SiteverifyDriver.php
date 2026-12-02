@@ -60,6 +60,12 @@ abstract class SiteverifyDriver implements ChallengeDriver
         return ['sitekey' => $this->siteKey()];
     }
 
+    /** Whether the configured secret is the provider's documented always-pass test secret. */
+    protected function testSecret(): bool
+    {
+        return false;
+    }
+
     /** A provider-specific check of a successful siteverify response, for this parked submission. */
     protected function accepts(Response $response, string $parkedId): bool
     {
@@ -82,6 +88,12 @@ abstract class SiteverifyDriver implements ChallengeDriver
 
         if ($response->json('success') !== true) {
             return false;
+        }
+
+        // The provider's test secret answers for a fixed placeholder host, and
+        // without the provider-specific fields, so neither can be checked.
+        if ($this->testSecret()) {
+            return true;
         }
 
         $hostname = $response->json('hostname');

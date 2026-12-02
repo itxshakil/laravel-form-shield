@@ -141,6 +141,7 @@ An id with nothing parked under it is answered with a `410` before any provider 
 When Turnstile or hCaptcha report the hostname the widget was solved on, it must be the host the solution was posted to.
 The Turnstile widget is rendered with the parked id as its `cData`, and siteverify must return that same `cdata`, so a token solved for one challenge can't be spent on another.
 A page that renders the Turnstile widget itself passes `payload.cdata` as the widget's `cData`.
+With Cloudflare's always-pass test secret (`1x0000000000000000000000000000000AA`), siteverify answers for the host `example.com` and returns no `cdata`, so neither check applies; never deploy with it.
 The Friendly Captcha script is pinned to one version with its integrity hash.
 
 A provider's widget is rendered on the challenge page, which only a browser form gets.
