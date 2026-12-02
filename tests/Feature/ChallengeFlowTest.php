@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -76,6 +78,19 @@ final class ChallengeFlowTest extends TestCase
 
             return response()->json(['action' => $verdict->action->value]);
         });
+    }
+
+    /**
+     * Run the real CSRF check under whichever name this Laravel version's web group uses:
+     * PreventRequestForgery on 13, ValidateCsrfToken on 12.
+     */
+    private function strictCsrf(): void
+    {
+        foreach ([PreventRequestForgery::class, ValidateCsrfToken::class, VerifyCsrfToken::class] as $middleware) {
+            if (class_exists($middleware)) {
+                $this->app->bind($middleware, StrictCsrf::class);
+            }
+        }
     }
 
     /**
@@ -235,7 +250,7 @@ final class ChallengeFlowTest extends TestCase
     #[Test]
     public function a_replay_from_another_session_fails_its_csrf_check(): void
     {
-        $this->app->bind(PreventRequestForgery::class, StrictCsrf::class);
+        $this->strictCsrf();
 
         $page = $this->withSession(['_token' => 'token-a'])->post('/web-contact', $this->challenged(['_token' => 'token-a']));
         $page->assertOk()->assertSee('data-form-shield-challenge', false);
@@ -257,7 +272,7 @@ final class ChallengeFlowTest extends TestCase
     #[Test]
     public function a_replay_from_the_same_session_passes_its_csrf_check(): void
     {
-        $this->app->bind(PreventRequestForgery::class, StrictCsrf::class);
+        $this->strictCsrf();
 
         $page = $this->withSession(['_token' => 'token-a'])->post('/web-contact', $this->challenged(['_token' => 'token-a']));
         $sessionId = $this->app['session']->getId();
@@ -689,7 +704,7 @@ final class ChallengeFlowTest extends TestCase
 }
 
 /** The CSRF check as it runs outside tests: Laravel skips it while unit tests run. */
-final class StrictCsrf extends PreventRequestForgery
+final class StrictCsrf extends VerifyCsrfToken
 {
     protected function runningUnitTests()
     {
