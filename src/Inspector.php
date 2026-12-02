@@ -353,6 +353,10 @@ final class Inspector implements InspectorContract
      * classifier) is dropped before they run again. The stored
      * `injection_like` stays as it was.
      *
+     * A re-score never challenges: the visitor already has their response.
+     * A score in the challenge band keeps the stored action (Allow for a
+     * stored challenge) and records `would_challenge`.
+     *
      * @param  Verdict  $before  The stored verdict, from `Verdict::fromRecord()`.
      * @param  string  $policy  The policy the re-score was queued for.
      */
@@ -372,11 +376,21 @@ final class Inspector implements InspectorContract
         $this->runDeferred($submission, $profile, $findings, $this->hasEnforcedHard($findings), inline: false);
         $this->classification->classify($submission, $profile, $findings);
         $hard = $this->hasEnforcedHard($findings);
+        $score = $this->score($findings);
+        $action = $profile->actionFor($score, $hard);
+        $would = $this->wouldChallenge($profile, $score, $hard);
+
+        // The visitor has had their response: nobody is left to solve a
+        // challenge. Keep what they got, and record what would have been.
+        if ($action === Action::Challenge) {
+            $action = $before->action === Action::Challenge ? Action::Allow : $before->action;
+            $would = [$this->challengeFinding($profile, $score)];
+        }
 
         return Verdict::make(
-            $profile->actionFor($this->score($findings), $hard),
+            $action,
             $before->actor,
-            [...$findings, ...$this->wouldChallenge($profile, $this->score($findings), $hard)],
+            [...$findings, ...$would],
             $profile->name,
             campaign: $before->campaign,
             threat: $profile->threat(),
@@ -432,7 +446,12 @@ final class Inspector implements InspectorContract
             return [];
         }
 
-        return [new Finding(Finding::WOULD_CHALLENGE, 0, false, ['score' => $score, 'challenge_above' => $profile->challengeThreshold()], Finding::REPORT)];
+        return [$this->challengeFinding($profile, $score)];
+    }
+
+    private function challengeFinding(Policy $profile, int $score): Finding
+    {
+        return new Finding(Finding::WOULD_CHALLENGE, 0, false, ['score' => $score, 'challenge_above' => $profile->challengeThreshold()], Finding::REPORT);
     }
 
     /**

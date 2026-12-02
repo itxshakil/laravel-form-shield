@@ -246,6 +246,25 @@ final class RescoreTest extends TestCase
     }
 
     #[Test]
+    public function a_rescore_in_the_challenge_band_keeps_the_stored_action(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        FormShield::policy('banded')->challengeAbove(2)->quarantineAbove(5);
+        $this->mx->deadDomains = ['nowhere.test'];
+
+        $verdict = FormShield::inspect(Submission::fromArray($this->humanPayload(['email' => 'a@nowhere.test'], profile: 'banded'), '198.51.100.7', 'Mozilla/5.0'), 'banded');
+        self::assertSame(Action::Allow, $verdict->action);
+        Queue::pushedJobs()[RescoreSubmission::class][0]['job']->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        // The visitor has gone: nobody is left to solve a challenge.
+        $row = ShieldSubmission::query()->firstOrFail();
+        self::assertSame('allow', $row->spam_action);
+        self::assertFalse($row->is_spam);
+        self::assertSame(['no_mx' => 2, 'would_challenge' => 0], $row->spam_signals);
+    }
+
+    #[Test]
     public function the_rescore_uses_the_policy_it_was_queued_for(): void
     {
         Queue::fake();
