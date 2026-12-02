@@ -230,9 +230,10 @@ final class PersonalData
             return null;
         }
 
+        // Their email's counts, and the campaign fingerprints of what they sent.
         return $this->db->connection()->table(ReputationTable::NAME)
-            ->where('kind', 'email')
-            ->where('key', $this->hash);
+            ->where(fn (QueryBuilder $query): QueryBuilder => $query->where('kind', 'email')->where('key', $this->hash))
+            ->orWhere(fn (QueryBuilder $query): QueryBuilder => $query->where('kind', 'fingerprint')->where('sender', $this->hash));
     }
 
     /**

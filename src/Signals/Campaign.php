@@ -31,9 +31,12 @@ use Itxshakil\FormShield\Support\Value;
  * The finding carries the campaign id, the stored fingerprint of the
  * earliest message it matched, and the inspector puts it on the verdict.
  *
- * One sender counts once per fingerprint: someone sending the same message
- * again is `duplicate`'s business, not a campaign. The sender is the email
- * when there is one, else the address, both as keyed hashes in the cache.
+ * One sender counts once: someone sending the same message again, or an
+ * edited copy of it, is not a campaign. The sender is the email when there
+ * is one, else the address, as a keyed hash stored on the fingerprint row,
+ * and the members are the distinct senders among the matches. An exact
+ * repeat from the same sender within the window isn't stored again (a
+ * keyed cache key per sender and fingerprint).
  *
  * The lookup reads the window's fingerprints for the policy, at most
  * `max_scan` (1000) of the newest, and measures the distance in PHP. The
@@ -92,43 +95,76 @@ final class Campaign implements Evaluates
             Value::int($profile->option($this->name(), 'max_distance'), self::MAX_DISTANCE),
             max(1, Value::int($profile->option($this->name(), 'max_scan'), self::MAX_SCAN)),
         );
-        $recorded = $this->record($connection, $submission, $profile, $fingerprint, $window, $now);
+        $sender = $this->sender($submission, $profile);
+        $recorded = $this->record($connection, $submission, $profile, $fingerprint, $sender, $window, $now);
 
         if ($recorded) {
             Lottery::odds(1, 100)->winner(fn () => $this->prune($connection, $profile, $now->copy()->subSeconds($window)))->choose();
         }
 
-        // A sender's own earlier copy is among the matches when this one wasn't recorded.
-        $members = count($matches) + ($recorded ? 1 : 0);
+        $members = $this->members($matches, $sender, $recorded);
 
         if ($matches === [] || $members < Value::int($profile->option($this->name(), 'min_members'), self::MIN_MEMBERS)) {
             return null;
         }
 
         return new Finding($this->name(), $profile->weight($this->name()), evidence: [
-            Finding::CAMPAIGN => $matches[0],
+            Finding::CAMPAIGN => $matches[0]['key'],
             'members' => $members,
         ]);
     }
 
-    /** @return list<string> The stored fingerprints within reach, earliest first, of the newest `$maxScan`. */
+    /**
+     * The distinct senders among the matches and this message. A match with
+     * no sender counts on its own, and so does this message without one when
+     * it was stored (when it wasn't, its own earlier copy is a match).
+     *
+     * @param  list<array{key: string, sender: ?string}>  $matches
+     */
+    private function members(array $matches, ?string $sender, bool $recorded): int
+    {
+        $senders = $sender === null ? [] : [$sender => true];
+        $anonymous = $sender === null && $recorded ? 1 : 0;
+
+        foreach ($matches as $match) {
+            if ($match['sender'] === null) {
+                $anonymous++;
+            } else {
+                $senders[$match['sender']] = true;
+            }
+        }
+
+        return count($senders) + $anonymous;
+    }
+
+    /** The keyed hash of the sender: their email when there is one, else their address. */
+    private function sender(Submission $submission, Policy $profile): ?string
+    {
+        $email = $profile->email($submission);
+
+        return $email !== '' ? Hasher::email($email) : Hasher::ipOrNull($submission->ip());
+    }
+
+    /** @return list<array{key: string, sender: ?string}> The stored fingerprints within reach, earliest first, of the newest `$maxScan`. */
     private function matches(ConnectionInterface $connection, string $fingerprint, Policy $profile, Carbon $since, int $maxDistance, int $maxScan): array
     {
-        $keys = $connection->table(ReputationTable::NAME)
+        $rows = $connection->table(ReputationTable::NAME)
             ->where('kind', self::KIND)
             ->where('policy', $profile->name)
             ->where('seen_at', '>=', $since)
             ->orderByDesc('seen_at')
             ->orderByDesc('id')
             ->limit($maxScan)
-            ->pluck('key')
+            ->get(['key', 'sender'])
             ->reverse();
 
         $matches = [];
 
-        foreach ($keys as $key) {
+        foreach ($rows as $row) {
+            $key = $row->key;
+
             if (is_string($key) && SimHash::distance($fingerprint, $key) <= $maxDistance) {
-                $matches[] = $key;
+                $matches[] = ['key' => $key, 'sender' => is_string($row->sender) && $row->sender !== '' ? $row->sender : null];
             }
         }
 
@@ -139,14 +175,11 @@ final class Campaign implements Evaluates
      * Store the fingerprint, unless this is the replay of a solved challenge
      * (its first pass stored it) or its sender already sent it in the window.
      */
-    private function record(ConnectionInterface $connection, Submission $submission, Policy $profile, string $fingerprint, int $window, Carbon $now): bool
+    private function record(ConnectionInterface $connection, Submission $submission, Policy $profile, string $fingerprint, ?string $sender, int $window, Carbon $now): bool
     {
         if ($submission->challengeSolved()) {
             return false;
         }
-
-        $email = $profile->email($submission);
-        $sender = $email !== '' ? Hasher::email($email) : Hasher::ipOrNull($submission->ip());
 
         if ($sender !== null) {
             $store = $profile->string('cache_store');
@@ -162,6 +195,7 @@ final class Campaign implements Evaluates
             'key' => $fingerprint,
             'bucket' => (int) hexdec(substr($fingerprint, 0, 4)),
             'policy' => $profile->name,
+            'sender' => $sender,
             'seen_at' => $now,
             'updated_at' => $now,
         ]);

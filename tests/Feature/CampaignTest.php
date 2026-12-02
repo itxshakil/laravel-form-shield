@@ -174,6 +174,23 @@ final class CampaignTest extends TestCase
     }
 
     #[Test]
+    public function one_sender_editing_a_message_is_one_member(): void
+    {
+        [$first, $second, $third] = $this->campaign('explainer_video');
+
+        $this->send($first, email: 'editor@example.net');
+        $this->send($second, email: 'editor@example.net');
+        self::assertNull($this->campaignFinding($this->send($third, email: 'editor@example.net')));
+
+        $finding = $this->campaignFinding($this->send($third, email: 'other@example.net'));
+        self::assertNull($finding);
+
+        $finding = $this->campaignFinding($this->send($second, email: 'third@example.net'));
+        self::assertNotNull($finding);
+        self::assertSame(3, $finding->evidence['members']);
+    }
+
+    #[Test]
     public function only_the_keyed_fingerprint_is_stored(): void
     {
         $message = $this->campaign('domain_expiry')[0];
@@ -188,6 +205,7 @@ final class CampaignTest extends TestCase
         self::assertNotSame(SimHash::of($message), $row['key']);
         self::assertSame(hexdec(substr($key, 0, 4)), (int) $row['bucket']);
         self::assertSame('default', $row['policy']);
+        self::assertSame(Hasher::email('sender1@example.net'), $row['sender']);
         self::assertStringNotContainsStringIgnoringCase('listing', (string) json_encode($row));
     }
 

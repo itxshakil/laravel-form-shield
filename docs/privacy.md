@@ -12,7 +12,7 @@ Rows about a submission itself are written only when your app stores a verdict, 
 |---|---|---|
 | Your own table (`spamColumns()`) | The verdict: action, reason, score, signal names and weights, the policy name, the review label, and a campaign fingerprint. No address or message. | As long as your record. |
 | `form_shield_submissions` (the built-in log) | The posted input minus the shield fields and the `store.redact` keys, encrypted with your app key; keyed hashes of the IP address, network and email; the user agent; the verdict columns. | Unreviewed rows: `store.retention_days`, or the policy's `retainDays()`. Reviewed rows: until you delete them. |
-| `form_shield_reputation` | Spam and ham counts learned from review labels, under keyed hashes of an address, network, email, email domain or link host, or a masked message fingerprint; and the `campaign` signal's masked fingerprints per policy. Never a raw address or message. | Learned counts lose half their weight every `reputation.half_life_days` (30), but the rows stay until you delete them. Campaign fingerprints are pruned once older than the signal's `window_seconds`. |
+| `form_shield_reputation` | Spam and ham counts learned from review labels, under keyed hashes of an address, network, email, email domain or link host, or a masked message fingerprint; and the `campaign` signal's masked fingerprints per policy, each with its sender's keyed hash. Never a raw address or message. | Learned counts lose half their weight every `reputation.half_life_days` (30), but the rows stay until you delete them. Campaign fingerprints are pruned once older than the signal's `window_seconds`. |
 | Your cache | Rate-limit, ban, duplicate and exemption counters, keyed by keyed hashes. A parked submission during a challenge, encrypted. | A day or less for counters; bans up to `bans.memory_seconds`; a parked submission for `challenge.park_seconds`. |
 
 The raw `ip` and `email` columns of the log stay empty unless `store.raw_identifiers` is on.
@@ -82,7 +82,7 @@ It holds:
 
 - `log`: every built-in log row for the address, with the payload decrypted;
 - `models`: the spam columns of the matching rows in each `--model`;
-- `reputation`: the reputation rows of kind `email` under the address's hash.
+- `reputation`: the reputation rows of kind `email` under the address's hash, and the `campaign` fingerprints it sent.
 
 A payload that no longer decrypts (an `APP_KEY` rotated without the old key in `APP_PREVIOUS_KEYS`) is left out and marked `payload_unreadable`.
 Held actions are left out: they are signed, serialised code, not data about the sender.
@@ -90,7 +90,7 @@ Held actions are left out: they are signed, serialised code, not data about the 
 Erase asks for confirmation unless you pass `--force`, then prints how many rows it changed:
 
 - built-in log rows for the address are deleted;
-- reputation rows of kind `email` under the address's hash are deleted;
+- reputation rows of kind `email` under the address's hash, and the `campaign` fingerprints it sent, are deleted;
 - on each `--model`, the spam columns of the matching rows are reset, and held actions are dropped.
 
 Reputation rows for the email's domain are kept, because every other sender at that domain shares them.

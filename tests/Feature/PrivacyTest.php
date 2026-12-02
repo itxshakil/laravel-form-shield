@@ -44,9 +44,9 @@ final class PrivacyTest extends TestCase
         return $record;
     }
 
-    private function reputation(string $kind, string $key): void
+    private function reputation(string $kind, string $key, ?string $sender = null): void
     {
-        DB::table('form_shield_reputation')->insert(['kind' => $kind, 'key' => $key, 'spam' => 1, 'ham' => 0, 'seen_at' => Carbon::now(), 'updated_at' => Carbon::now()]);
+        DB::table('form_shield_reputation')->insert(['kind' => $kind, 'key' => $key, 'spam' => 1, 'ham' => 0, 'sender' => $sender, 'seen_at' => Carbon::now(), 'updated_at' => Carbon::now()]);
     }
 
     /** @return array<string, mixed> */
@@ -64,6 +64,8 @@ final class PrivacyTest extends TestCase
         $this->log('someone@example.com');
         $this->reputation('email', Hasher::email('jane@example.com'));
         $this->reputation('email_domain', Hasher::domain('example.com'));
+        $this->reputation('fingerprint', str_repeat('a', 16), Hasher::email('jane@example.com'));
+        $this->reputation('fingerprint', str_repeat('b', 16), Hasher::email('someone@example.com'));
 
         // Hashes only: the raw email column is empty.
         self::assertNull($mine->fresh()?->email);
@@ -75,8 +77,11 @@ final class PrivacyTest extends TestCase
         self::assertSame($mine->id, $export['log'][0]['id']);
         self::assertSame('My question about hosting', $export['log'][0]['payload']['message']);
         self::assertSame('honeypot', $export['log'][0]['spam_reason']);
-        self::assertCount(1, $export['reputation']);
+        self::assertCount(2, $export['reputation']);
         self::assertSame('email', $export['reputation'][0]['kind']);
+        // The campaign fingerprint of a message they sent.
+        self::assertSame('fingerprint', $export['reputation'][1]['kind']);
+        self::assertSame(str_repeat('a', 16), $export['reputation'][1]['key']);
     }
 
     #[Test]
@@ -137,6 +142,8 @@ final class PrivacyTest extends TestCase
         $this->reputation('email', Hasher::email('jane@example.com'));
         $this->reputation('email_domain', Hasher::domain('example.com'));
         $this->reputation('email', Hasher::email('someone@example.com'));
+        $this->reputation('fingerprint', str_repeat('a', 16), Hasher::email('jane@example.com'));
+        $this->reputation('fingerprint', str_repeat('b', 16), Hasher::email('someone@example.com'));
 
         $code = Artisan::call('form-shield:privacy:erase', ['email' => 'jane@example.com', '--force' => true]);
         $output = Artisan::output();
@@ -149,7 +156,8 @@ final class PrivacyTest extends TestCase
         self::assertSame(1, DB::table('form_shield_reputation')->where('kind', 'email_domain')->count());
         self::assertSame(1, DB::table('form_shield_reputation')->where('key', Hasher::email('someone@example.com'))->count());
         self::assertMatchesRegularExpression('/Log rows deleted\D+1/', $output);
-        self::assertMatchesRegularExpression('/Reputation rows deleted\D+1/', $output);
+        self::assertSame([str_repeat('b', 16)], DB::table('form_shield_reputation')->where('kind', 'fingerprint')->pluck('key')->all());
+        self::assertMatchesRegularExpression('/Reputation rows deleted\D+2/', $output);
     }
 
     #[Test]

@@ -390,7 +390,7 @@ The fingerprint is written as 16 lowercase hex digits, most significant first (b
 The distance between two fingerprints is the number of bits they differ in, from 0 to 64.
 PHP decodes both from hex and XORs the bytes; when the lengths differ, only the shorter length is compared.
 
-The `campaign` signal counts a message as part of a campaign when at least `min_members` messages to the same policy, this one included, were seen within `window_seconds` at a distance of at most `max_distance`.
+The `campaign` signal counts a message as part of a campaign when at least `min_members` messages to the same policy, this one included, were seen within `window_seconds` at a distance of at most `max_distance`, from at least `min_members` distinct senders (the keyed hash of the email, or else of the address; a message with neither counts as its own sender).
 
 | Option | Default |
 |---|---|

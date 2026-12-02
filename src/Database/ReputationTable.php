@@ -20,6 +20,8 @@ use Illuminate\Database\Schema\Blueprint;
  *   - `policy` scopes a row to one form's policy, when it belongs to one:
  *     the `campaign` signal's fingerprints have one, the review-learned
  *     counters (see ReputationStore) never do;
+ *   - `sender` is the keyed hash of who sent a `campaign` fingerprint (their
+ *     email, else their address), so one sender counts once;
  *   - `seen_at` is when the evidence was last seen.
  *
  * @internal
@@ -39,6 +41,7 @@ final class ReputationTable
             $this->double('spam')->default(0);
             $this->double('ham')->default(0);
             $this->string('policy', 64)->nullable();
+            $this->string('sender', 64)->nullable();
             $this->timestamp('seen_at')->useCurrent();
             $this->timestamp('updated_at')->nullable();
 
