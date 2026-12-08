@@ -113,6 +113,13 @@ applyShield(form, await fetchShield('/form-shield/fields'));
 
 It copies the new `values` into the form state.
 A form that was already armed is armed again for the new token; one the visitor never touched stays unarmed.
+With Inertia (Vue), a new `formShield` prop after a validation error is the usual case:
+
+```js
+watch(() => props.formShield, (set) => applyShield(form, set));
+```
+
+With React state, which must not be mutated, copy it first: `setData(applyShield({ ...data }, formShield))`.
 
 ## The server side
 
@@ -130,6 +137,11 @@ Solve it with `solve()` from `resources/js/challenge.js` (`@itxshakil/form-shiel
 The solver runs in a Web Worker, so a Content Security Policy needs `worker-src blob:`; without it, it solves on the page.
 The response is your route's own response to the original submission, which the server replays.
 With Inertia, handle the `409` in `router.on('invalid', ...)`.
+
+The replay is a normal response from your route, usually a redirect, so let the client that sent the form handle it.
+With Inertia, post the solution through Inertia's own router: `router.post(challenge.url, { solution })`.
+The replay keeps the original submission's `X-Inertia` header, so Inertia follows the redirect and renders the next page, or shows the validation errors, exactly as it would have for the first post.
+With `fetch`, the response is your route's own JSON, or the page a redirect led to: handle it as you handle the response to the original submission.
 
 When the submission had files, they couldn't be held: the endpoint answers `{"form_shield": {"solved": true, "resubmit": true}}`.
 Submit the same form again, with fresh shield fields if you like, and it skips the challenge band once.

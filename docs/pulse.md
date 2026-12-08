@@ -2,6 +2,7 @@
 
 Form Shield ships a Pulse recorder and a Pulse card.
 Both turn on by themselves when `laravel/pulse` is installed.
+The recorder is registered only while `pulse.enabled` is true, and it records only while `form-shield.events` is on.
 Without Pulse the package boots as usual and nothing here loads.
 
 ## Install

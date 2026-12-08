@@ -103,7 +103,7 @@ If the app has no overrides file, or its `config/form-shield.php` does not load 
 It also refuses to change a value the overrides file binds to `env()`, since the environment would win again.
 In that case, edit the value by hand.
 
-`--json` prints the proposals, each with `blocked` set to the reason when it is not writable, with `written` set to the backup location after a successful write, and `error` set when it could not write.
+`--json` prints the proposals, each with `blocked` set to the reason when it is not writable, with `written` set to `{"backup": "<path>"}` after a successful write, and `error` set when it could not write.
 
 ## Getting enough labels
 

@@ -198,6 +198,10 @@ The decrypted text must be one or more ASCII digits: the issue time.
 Any failure is `malformed`.
 
 A valid legacy token is marked as legacy, carries no nonce identifier, and checks no profile, session or single use.
+
+Legacy tokens are out of scope for ports.
+They exist only for the window after an upgrade from 1.x, and their format is Laravel's `Illuminate\Encryption\Encrypter` payload, not something this page specifies.
+A port can treat every token that does not start with `v2.` as `malformed`.
 For the marker, a 1.x page wrote the token itself into the JS field, so inside the window a marker equal to a non-`v2.` token is accepted too.
 
 ### Vectors
@@ -301,6 +305,37 @@ The steps run in this order, and any failure rejects the solution:
 
 `maxnumber` is not checked: any `number` that satisfies step 6 is accepted.
 
+### Transport
+
+A JSON or Inertia submission (one Laravel's `expectsJson()` accepts, such as `Accept: application/json`, or one with an `X-Inertia` header) that lands in the challenge band gets `409 Conflict`, with `Cache-Control: no-store`:
+
+```json
+{"form_shield": {"challenge": {"parkedId": "<parked id>", "payload": {...}, "url": "<absolute URL>", "driver": "pow", "expiresAt": 1791029400}}}
+```
+
+`payload` is the [payload](#payload) above for the `pow` driver, and the provider's own data for a captcha driver.
+`url` is `POST /form-shield/challenge/<parked id>`, and `expiresAt` is the Unix time the parked submission expires.
+
+Any other submission gets `200` with an HTML page.
+Its form posts to `url`, and carries the payload as JSON in a `data-form-shield-challenge` attribute (HTML-escaped).
+The shield script solves it, writes the solution into the form's `solution` input and submits the form.
+A Livewire submission gets neither: the component dispatches a browser event with the same data.
+
+The solution is posted to `url` as the `solution` field of a form body, or as the `solution` key of a JSON body.
+The request carries the same cookies and CSRF header as the original submission, since the replay runs the app route's own middleware.
+The endpoint answers:
+
+| Status | When | JSON body (when the request expects JSON) |
+|---|---|---|
+| `410` | Nothing is parked under the id: it expired, or was already taken | `{"form_shield": {"solved": false, "error": "expired"}}` |
+| `422` | The solution is missing or fails to verify; the submission stays parked | `{"form_shield": {"solved": false, "error": "invalid"}}` |
+| `200` | Solved, for a Livewire submission, which the component then re-runs | `{"form_shield": {"solved": true}}` |
+| `200` | Solved, but the submission had files, which are never parked: submit it again | `{"form_shield": {"solved": true, "resubmit": true}}` |
+| any | Solved: the parked submission is replayed through the app, and this is the app route's own response | the app's own body |
+
+A request that does not expect JSON gets a short HTML page for the first four rows instead.
+The replay and the resubmission skip the challenge band once, for the same input only.
+
 ### Replay protection
 
 Only spent salts are stored.
@@ -331,6 +366,8 @@ It computes a 64-bit SimHash of the message.
 ### Normalisation
 
 The message is the policy's message text, as UTF-8.
+The message text is the values of the policy's `inputs.message` keys, in the order the keys are listed: each value that is a string is trimmed, empty ones are dropped, each is passed through PHP `mb_scrub` (invalid UTF-8 becomes `?`), and they are joined with LF (`\n`).
+A key whose value is not a string, such as an array, contributes nothing.
 The steps run in this order:
 
 1. Replace each invalid UTF-8 sequence with `?` (PHP `mb_scrub`).

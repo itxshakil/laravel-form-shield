@@ -23,7 +23,7 @@ The model answers with a spam probability between 0 and 1, and whether the messa
 | Answer | Finding |
 |---|---|
 | `spam_probability` of `classifier.spam_above` (0.8) or more | `classifier`, with the weight of `signals.classifier.weight` (3) |
-| `injection` true | `injection_like` at its weight (0 by default), with `classifier` among its patterns |
+| `injection` true | `injection_like` at its weight (0 by default), with `classifier` among its patterns, only when the policy runs `injection_like` |
 
 The re-score then recomputes the action, saves it on the record, and dispatches `SubmissionRescored`.
 A probability under `spam_above` adds nothing: the classifier never lowers a score.
@@ -101,6 +101,9 @@ If the driver is selected without the SDK installed, every call fails with a mes
 Bind your own implementation of `Itxshakil\FormShield\Contracts\Classifier` in a service provider, and the `driver` setting is ignored:
 
 ```php
+use App\Classifiers\MyClassifier;
+use Itxshakil\FormShield\Contracts\Classifier;
+
 $this->app->bind(Classifier::class, MyClassifier::class);
 ```
 

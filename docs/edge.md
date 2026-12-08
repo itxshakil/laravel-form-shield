@@ -89,10 +89,15 @@ Then name the headers:
 ],
 ```
 
-- `score_header` holds an integer from 1 to 99. Lower means more bot-like. Anything else is ignored.
+- `score_header` holds an integer from 1 to 99.
+  Lower means more bot-like.
+  Anything else is ignored.
 - `verified_bot_header` holds `true` or `1` for a verified bot.
-- `verified_bot_category_header` is optional. A Transform Rule or Snippet can fill it from the verified bot category. It becomes part of the agent's identity.
-- `ja4_header` is recorded as evidence only, as a keyed hash cut to 16 characters. A JA4 fingerprint is never a signal by itself.
+- `verified_bot_category_header` is optional.
+  A Transform Rule or Snippet can fill it from the verified bot category.
+  It becomes part of the agent's identity.
+- `ja4_header` is recorded as evidence only, as a keyed hash cut to 16 characters.
+  A JA4 fingerprint is never a signal by itself.
 
 ## Vercel BotID
 

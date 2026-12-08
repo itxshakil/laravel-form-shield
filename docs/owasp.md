@@ -8,6 +8,8 @@ It says which controls apply, not that a form using them is compliant with anyth
 Tell each policy which automated threat its form faces:
 
 ```php
+use Itxshakil\FormShield\Facades\FormShield;
+
 FormShield::policy('contact')->threat('OAT-017');
 FormShield::policy('register')->threat('OAT-019');
 ```

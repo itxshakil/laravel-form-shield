@@ -2,7 +2,8 @@
 
 ## Posting a protected form
 
-Without the shield fields, the inspector sees no token and quarantines the submission, quietly, by design. Add the fields:
+Without the shield fields, the inspector sees no token and quarantines the submission, quietly, by design.
+Add the fields:
 
 ```php
 use Itxshakil\FormShield\Testing\InteractsWithFormShield;

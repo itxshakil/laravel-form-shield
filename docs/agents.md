@@ -132,6 +132,8 @@ A block is that form's choice, so it is not a strike toward a [ban](rate-limits.
 Set the policy in code:
 
 ```php
+use Itxshakil\FormShield\Facades\FormShield;
+
 // In a service provider's boot()
 FormShield::policy('contact')->allowAgents(['agent.example', 'agent.example/keys.json']);
 FormShield::policy('signup')->blockAgents();
@@ -177,6 +179,8 @@ There are two ways to let it through.
 Sign it with Web Bot Auth, and allow its identity on the forms it fills:
 
 ```php
+use Itxshakil\FormShield\Facades\FormShield;
+
 FormShield::policy('contact')->allowAgents(['checks.your-site.example']);
 ```
 
@@ -206,6 +210,8 @@ You describe each form yourself, per policy.
 Form Shield never reads your Blade forms to guess.
 
 ```php
+use Itxshakil\FormShield\Facades\FormShield;
+
 // In a service provider's boot()
 FormShield::policy('contact')
     ->allowAgents(['agent.example'])
