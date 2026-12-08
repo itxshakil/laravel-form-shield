@@ -141,6 +141,21 @@ final class UpgradeCommand extends Command
         return true;
     }
 
+    /** Whether the log's upgrade migration in database/migrations has yet to run. */
+    private function upgradeMigrationWaiting(): bool
+    {
+        $repository = $this->laravel->make('migration.repository');
+        $ran = $repository->repositoryExists() ? $repository->getRan() : [];
+
+        foreach (glob(database_path('migrations').'/*_upgrade_form_shield_to_v2.php') ?: [] as $path) {
+            if (! in_array(basename($path, '.php'), $ran, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** @return array<array-key, mixed> */
     private function evaluate(string $path): array
     {
@@ -156,20 +171,26 @@ final class UpgradeCommand extends Command
     private function writeMigrations(MigrationWriter $writer, CodeScanner $scanner, bool $dry): bool
     {
         $wrote = false;
+        // The log's upgrade migration creates the reputation table too, so
+        // the table gets a migration of its own only when no such upgrade is
+        // waiting to run.
+        $upgradeWaiting = false;
 
         if (Schema::hasTable(MigrationWriter::SUBMISSIONS_TABLE)) {
             if ($dry) {
+                $upgradeWaiting = true;
                 $this->components->info('Would write the upgrade migration for [form_shield_submissions].');
             } elseif (($path = $writer->upgradeSubmissionsTable()) === null) {
+                $upgradeWaiting = $this->upgradeMigrationWaiting();
                 $this->components->warn('The form_shield_submissions upgrade migration is already in database/migrations.');
             } else {
+                $upgradeWaiting = true;
                 $wrote = true;
                 $this->components->info(sprintf('Created migration [%s].', $this->relativePath($path)));
             }
         }
 
-        // The log's upgrade migration creates the reputation table too.
-        if (! Schema::hasTable(MigrationWriter::SUBMISSIONS_TABLE) && ! Schema::hasTable(ReputationTable::NAME)) {
+        if (! $upgradeWaiting && ! Schema::hasTable(ReputationTable::NAME)) {
             if ($dry) {
                 $this->components->info(sprintf('Would write the migration for [%s].', ReputationTable::NAME));
             } elseif (($path = $writer->reputationTable()) !== null) {

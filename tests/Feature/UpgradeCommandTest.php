@@ -178,6 +178,23 @@ PHP);
     }
 
     #[Test]
+    public function doctor_warns_when_the_config_loads_an_overrides_file_that_is_missing(): void
+    {
+        $this->upgrade();
+
+        Artisan::call('form-shield:doctor');
+        self::assertStringNotContainsString('1.x overrides', Artisan::output());
+
+        // Deployed without the file: the 1.x settings silently fall back to the defaults.
+        unlink($this->root.'/form-shield.v1-overrides.php');
+        Artisan::call('form-shield:doctor');
+        $output = Artisan::output();
+
+        self::assertMatchesRegularExpression('/1\.x overrides \.+ WARN/', $output);
+        self::assertStringContainsString('form-shield.v1-overrides.php', $output);
+    }
+
+    #[Test]
     public function it_tells_you_to_clear_the_config_cache(): void
     {
         self::assertStringContainsString('php artisan config:clear', $this->upgrade());
@@ -282,6 +299,27 @@ PHP);
         $this->upgrade();
 
         self::assertSame([], array_filter($this->migrations(), static fn (string $n): bool => str_ends_with($n, '_create_form_shield_reputation_table.php')));
+    }
+
+    #[Test]
+    public function a_log_upgrade_that_already_ran_without_the_reputation_table_gets_its_migration(): void
+    {
+        Schema::create('form_shield_submissions', static function (Blueprint $table): void {
+            $table->id();
+        });
+        $name = '2026_01_01_000000_upgrade_form_shield_to_v2';
+        file_put_contents($this->root.'/database/migrations/'.$name.'.php', '<?php return new class {};');
+        $repository = app('migration.repository');
+
+        if (! $repository->repositoryExists()) {
+            $repository->createRepository();
+        }
+
+        $repository->log($name, 1);
+
+        $this->upgrade();
+
+        self::assertCount(1, array_filter($this->migrations(), static fn (string $n): bool => str_ends_with($n, '_create_form_shield_reputation_table.php')));
     }
 
     #[Test]
