@@ -16,7 +16,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('form_shield_submissions', function (Blueprint $table) {
+        Schema::create('form_shield_submissions', static function (Blueprint $table): void {
             $table->id();
             $table->string('profile', 64)->index();
             $table->string('email')->nullable()->index();

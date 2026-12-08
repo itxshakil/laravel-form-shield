@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
-    private const TABLE = 'form_shield_reputation';
+    private const string TABLE = 'form_shield_reputation';
 
     public function up(): void
     {
