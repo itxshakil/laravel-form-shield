@@ -7,7 +7,6 @@ commitish: 2.x
 
 # 2.x drafts are GitHub pre-releases, never Latest.
 prerelease: true
-prerelease-identifier: alpha
 include-pre-releases: true
 
 version-resolver:
