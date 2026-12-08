@@ -5,6 +5,9 @@ An AI assistant filling a form for its user, or a crawler run by a known operato
 Form Shield can verify those signatures.
 Verification is off by default, because it calls out to the agent's server.
 
+Agent support is experimental.
+It follows `draft-ietf-webbotauth-httpsig-protocol-01`, an IETF draft that is still changing, so its config and behaviour may change in a minor release.
+
 ## What a signed request looks like
 
 Web Bot Auth is HTTP Message Signatures (RFC 9421), profiled by the IETF draft `draft-ietf-webbotauth-httpsig-protocol`.

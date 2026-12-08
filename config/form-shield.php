@@ -312,7 +312,8 @@ return [
     ],
 
     /*
-    | Web Bot Auth agents. A signed agent (an AI assistant or crawler acting
+    | Web Bot Auth agents (experimental: the IETF draft is still changing,
+    | so this block may change in a minor release). A signed agent (an AI assistant or crawler acting
     | for someone) sends RFC 9421 signature headers and names the origin that
     | publishes its keys. Verifying one fetches that origin's key directory,
     | in a queued job and never inside a request, so it is off by default.
@@ -348,7 +349,8 @@ return [
     ],
 
     /*
-    | The AI classifier: a second opinion from a language model on a message
+    | The AI classifier (experimental: it may change in a minor release): a
+    | second opinion from a language model on a message
     | whose score is within `grey_zone` under the quarantine threshold. It
     | runs only in the queued re-score, so only for a verdict saved on a
     | record, and never for a hard flag. Off by default: it sends the message

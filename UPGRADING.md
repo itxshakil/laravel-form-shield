@@ -19,7 +19,7 @@ Then run `php artisan config:clear` and `php artisan form-shield:doctor`.
 - It keeps your `env()` calls, each on the key it was on.
 - It generates `FORM_SHIELD_HASH_KEY` in `.env` when there is none.
 - It writes one migration per table that holds the spam columns: the built-in `form_shield_submissions` table, and every model in `app/` that uses `HasSpamVerdict`.
-- It makes sure the new `form_shield_reputation` table gets created: the built-in log's upgrade migration creates it, and without that log it writes a migration of its own.
+- It makes sure the new `form_shield_reputation` table gets created: the built-in log's upgrade migration creates it, and when no such migration is waiting to run it writes a migration of its own.
 - It lists the code that still uses a 1.x name, with a hint for each line.
 
 An app that never published the config skips the config step and gets the rest.
@@ -27,6 +27,8 @@ It offers to run the migrations when it finishes, in which case `php artisan mig
 It is safe to run twice, and `--dry-run` prints everything it would do without writing anything.
 `--migrate` runs the migrations at the end, and `--force` overwrites an existing backup.
 Once you have checked the overrides file, fold what you keep into `config/form-shield.php` and delete it.
+Until then, commit `form-shield.v1-overrides.php` and deploy it with the app: the config reads it on every boot, and without it your 1.x settings fall back to the 2.0 defaults.
+`form-shield:doctor` warns when the config loads it and it is missing.
 
 Forms that were open before the deploy keep working.
 The overrides file sets `tokens.legacy_until` to `env('FORM_SHIELD_LEGACY_UNTIL', <the upgrade time plus max_age_seconds>)`, and 1.x tokens are accepted until then.
@@ -96,6 +98,17 @@ The JS marker is no longer the token itself.
 The shield script writes `sha256("form-shield-marker:" + token)` as lowercase hex into the marker field.
 Tests and hand-built markup that copied the timestamp value into the marker field must use `Token::marker($token)` instead.
 In a Livewire test that means `$component->set('formShield._fs_js', Token::marker($component->get('formShield._fs_started')))`.
+
+There is a fourth shield field, `_fs_behaviour` (`fields.behaviour`), which the shield script fills on submit.
+Code that strips the shield fields by hard-coded name before saving the input would now pass it on, and a model without that column fails with an unknown-column error.
+Strip them by their configured names instead:
+
+```php
+use Illuminate\Support\Arr;
+use Itxshakil\FormShield\Facades\FormShield;
+
+$data = Arr::except($request->all(), array_values(FormShield::fieldNames()));
+```
 
 ### Grace window
 
@@ -182,6 +195,14 @@ Two behaviours changed with it:
 - A hard-flagged verdict now lists the soft findings too, so `$verdict->signals` and `score` are no longer empty for a honeypot hit.
   The stored `spam_signals` and `spam_score` carry them.
 - The soft signals with state (`duplicate`, `busy_network`) now also run on hard-flagged submissions.
+
+The stored `spam_signals` map can hold keys that never count toward the score:
+
+- `would_<signal>`, for a soft signal in report mode, with the weight it would have added;
+- `would_challenge`, `would_ban` and `would_rate_limit`, from report-only rules, at weight 0;
+- weight-0 labels such as `injection_like`, `known_sender` and `unbound_token`.
+
+Code that sums the map, or lists its keys as reasons, should skip `would_*` keys and zero weights, or use `$verdict->reasons()`.
 
 ## Signals and the config
 
@@ -341,7 +362,11 @@ After:
 
 ```php
 Event::listen(function (SubmissionQuarantined $event) {
-    Log::info('quarantined', ['row' => $event->record?->getKey(), 'ip' => $event->submission->ipHash]);
+    Log::info('quarantined', [
+        'row' => $event->record?->getKey(),
+        'email' => $event->submission->input['email'] ?? null,
+        'ip' => $event->submission->ipHash,
+    ]);
 });
 ```
 
@@ -392,6 +417,13 @@ To send the log elsewhere, bind your own `Contracts\Recorder`.
 
 `form-shield:report --profile` no longer defaults to `default`.
 Without the option it reads every row, and with it the report filters on `spam_profile`.
+
+`--json` gained keys:
+
+- `signals` also lists a soft signal in report mode, counted from its `would_<signal>` findings;
+- `would_have` measures the report-only rules' `would_*` findings;
+- `threats` groups the totals by the threat each policy declares;
+- `unbound_tokens` counts, per policy, the submissions whose token was minted for `default`.
 
 ## The fields endpoint and the JS client
 

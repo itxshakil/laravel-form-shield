@@ -336,14 +336,14 @@ class ContactTest extends TestCase
 - [Rate limits and bans](docs/rate-limits.md)
 - [Challenges](docs/challenges.md): proof of work, Turnstile, hCaptcha and Friendly Captcha for the grey zone
 - [Held actions](docs/held-actions.md): side effects that wait for a reviewer
-- [AI classifier](docs/classifier.md): an opt-in second opinion from a language model on grey-zone messages, with redaction and a monthly cost cap
+- [AI classifier](docs/classifier.md) (experimental): an opt-in second opinion from a language model on grey-zone messages, with redaction and a monthly cost cap
 - [Report-only mode](docs/report-only.md): see what a rule would do before it does it
 - [Events](docs/events.md)
 - [Testing your app](docs/testing.md)
 - [Accessibility and privacy](docs/accessibility-and-privacy.md)
 - [Privacy](docs/privacy.md): what is stored, retention, and export and erase per email
 - [OWASP mapping](docs/owasp.md): automated threats per form type, and ASVS 5.0 anti-automation
-- [Protocol reference](docs/protocol.md): the token, challenge, fingerprint and form description formats, with test vectors for ports
+- [Protocol reference](docs/protocol.md): the token, challenge, fingerprint and (experimental) form description formats, with test vectors for ports
 - [FAQ](docs/faq.md)
 - [Upgrading from 1.x](UPGRADING.md)
 

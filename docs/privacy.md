@@ -12,7 +12,7 @@ Rows about a submission itself are written only when your app stores a verdict, 
 |---|---|---|
 | Your own table (`spamColumns()`) | The verdict: action, reason, score, signal names and weights, the policy name, the review label, and a campaign fingerprint. No address or message. | As long as your record. |
 | `form_shield_submissions` (the built-in log) | The posted input minus the shield fields and the `store.redact` keys, encrypted with your app key; keyed hashes of the IP address, network and email; the user agent; the verdict columns. | Unreviewed rows: `store.retention_days`, or the policy's `retainDays()`. Reviewed rows: until you delete them. |
-| `form_shield_reputation` | Spam and ham counts learned from review labels, under keyed hashes of an address, network, email, email domain or link host, or a masked message fingerprint; and the `campaign` signal's masked fingerprints per policy, each with its sender's keyed hash. Never a raw address or message. | Learned counts lose half their weight every `reputation.half_life_days` (30), but the rows stay until you delete them. Campaign fingerprints are pruned once older than the signal's `window_seconds`. |
+| `form_shield_reputation` | Spam and ham counts learned from review labels, under keyed hashes of an address, network, email, email domain or link host, or a masked message fingerprint; and the `campaign` signal's masked fingerprints per policy, each with its sender's keyed hash. Never a raw address or message. | Learned counts lose half their weight every `reputation.half_life_days` (30), and a row is deleted once both its counts have faded below 0.05. Campaign fingerprints are pruned once older than the signal's `window_seconds`. |
 | Your cache | Rate-limit, ban, duplicate and exemption counters, keyed by keyed hashes. A parked submission during a challenge, encrypted. | A day or less for counters; bans up to `bans.memory_seconds`; a parked submission for `challenge.park_seconds`. |
 
 The raw `ip` and `email` columns of the log stay empty unless `store.raw_identifiers` is on.
@@ -47,6 +47,8 @@ The default is `store.retention_days` (90).
 A policy can keep its rows for a different number of days:
 
 ```php
+use Itxshakil\FormShield\Facades\FormShield;
+
 FormShield::policy('newsletter')->retainDays(30);
 ```
 
@@ -108,7 +110,7 @@ A row matches when one of its email columns holds the address, or when a built-i
 The email columns are the `inputs.email` keys of your policies that the table has; name others with `--column`.
 
 Erase never deletes your record.
-It resets Form Shield's columns only: `is_spam` to false, `spam_score` to 0, `spam_source` to `detector`, and the reason, signals, review, actor, campaign and held actions to null.
+It resets Form Shield's columns only: `is_spam` to false, `spam_score` to 0, `spam_source` to `detector`, and the reason, signals, review, action, actor, campaign and held actions to null.
 `spam_profile` is kept, since it names the form, not the person.
 Deleting or anonymising the rest of the record is your app's job, the same way as for any other data you hold.
 
@@ -117,7 +119,7 @@ Deleting or anonymising the rest of the record is your app's job, the same way a
 Form Shield needs no third-party service, and makes no HTTP call to one unless you configure it.
 
 One network lookup is on by default: the `no_mx` signal asks your DNS resolver for the MX records of the email's domain (not the address).
-It runs in a queued job after the response.
+It runs in a queued job after the response, and only when the verdict is saved on a record (your model or the built-in log).
 Turn it off with `FORM_SHIELD_DNS_CHECK=false`.
 
 These send data off the server once you turn them on:
@@ -127,8 +129,11 @@ These send data off the server once you turn them on:
 | `no_mx` inline | A DNS query for the email's domain, before the response | `signals.no_mx.options.inline` |
 | Turnstile, hCaptcha or Friendly Captcha | The visitor's IP and challenge solution to the provider; the visitor loads the provider's script | `challenge.driver` |
 | AI classifier | The redacted text of a grey-zone message to the model provider, in a queued job. Redaction is best effort: it replaces emails, phone numbers, link paths and the sender's name, but can miss other personal details. See [AI classifier](classifier.md) | `classifier.enabled` |
+| Web Bot Auth key directory | A request to the key directory a signed agent names in `Signature-Agent`, in a queued job; it carries no visitor data. See [Agents](agents.md) | `agents.enabled` |
+| Digest to Slack | Counts and reason names, never message text or personal data, to your Slack webhook | `digest.slack_webhook_url` |
+| Digest webhook | The same counts and reason names to your own URL | `digest.webhook_url` |
 
-Give each one you turn on a reason in config, next to its switch: `signals.no_mx.options.reason`, `challenge.<driver>.reason`, or `classifier.reason`.
+Give each one you turn on a reason in config, next to its switch: `signals.no_mx.options.reason`, `challenge.<driver>.reason`, `classifier.reason`, `agents.reason`, `digest.slack_reason` or `digest.webhook_reason`.
 `form-shield:doctor` warns about any that is on without one.
 The reason is for you and your privacy notice; the package does nothing else with it.
 

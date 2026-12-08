@@ -7,7 +7,8 @@ A hard signal decides the verdict on its own (`$verdict->reason` holds its name)
 | Name | Fires when |
 |---|---|
 | `honeypot` | The honeypot field is filled with anything, an array included, and the shield script didn't run. With the script, it scores as the soft `honeypot_with_js` instead. |
-| `no_token` | The timestamp token is missing, isn't a string, or doesn't verify against your app key, or was minted for another profile. |
+| `no_token` | The timestamp token is missing, isn't a string, or doesn't verify against your app key, or was minted for another named profile (a `default` token is accepted on any policy and labelled `unbound_token`). |
+| `agent_blocked` | A verified agent posted to a policy whose `agent_policy` is `block`. See [agents](agents.md). |
 | `too_fast` | Less than `min_seconds` passed between rendering and submitting. |
 
 Other findings you may see on a verdict, which are not signals you tune:
@@ -16,6 +17,7 @@ Other findings you may see on a verdict, which are not signals you tune:
 |---|---|
 | `banned` | The sender is banned. Hard, and nothing else is inspected. See [bans](rate-limits.md#bans). |
 | `known_sender` | The known-sender exemption applied. Weight 0. |
+| `unbound_token` | A token minted for `default` passed on a named policy: the form doesn't name the policy it posts to. Weight 0; `form-shield:report` counts these per policy. |
 | `signal_failed` | A signal threw. Weight 0, and the request went on. |
 | `would_challenge`, `would_ban`, `would_rate_limit` | What a [report-only](report-only.md) rule would have done. Weight 0. |
 
@@ -29,7 +31,7 @@ See [how it works](how-it-works.md#why-expired-isnt-spam).
 
 Each one adds its weight when it fires.
 Default threshold: **4**.
-The names are also cases of `Itxshakil\FormShield\Enums\BuiltInSignal`.
+The names are also cases of `Itxshakil\FormShield\Enums\BuiltInSignal`, except `honeypot_with_js` and `classifier`.
 
 | Name | Default weight | Fires when | Innocent explanation |
 |---|---|---|---|
@@ -116,6 +118,8 @@ It flags text shaped like prompt injection (OWASP LLM01), so your pipeline can k
 It says nothing about spam: the weight is 0, so the flag never changes the action or the score, and a polite, legitimate sender can trip it.
 
 ```php
+use Itxshakil\FormShield\Facades\FormShield;
+
 $verdict = FormShield::inspect($submission);
 
 if ($verdict->injectionLike()) {
@@ -145,6 +149,7 @@ Saving that verdict on a record queues a `RescoreSubmission` job: `store.auto`, 
 The job runs the deferred signals on the stored record, then the classifier when it applies, saves the result, and fires `SubmissionRescored($record, $before, $after)`.
 A re-score can move a clean record into quarantine, so run a queue worker.
 It leaves a row a reviewer already decided alone, and it uses the policy the verdict was made for.
+Each verdict is re-scored once: a redelivered job does nothing, and a new verdict applied to the same record later is re-scored on its own.
 
 The job carries a `SubmissionSnapshot`: the input redacted as the log stores it (strings capped at 10000 characters), the keyed IP hash and the user agent.
 Never the raw address, so a quarantine found by the re-score is not a strike toward a ban.
@@ -154,7 +159,7 @@ To run one before the response, as 1.x did, opt in per signal:
 
 ```php
 'signals' => [
-    'no_mx' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => ['inline' => true]],
+    'no_mx' => ['enabled' => true, 'weight' => 2, 'mode' => 'enforce', 'options' => ['inline' => true, 'reason' => 'Catch mistyped email domains before replying.']],
 ],
 ```
 
@@ -203,6 +208,8 @@ It fails visibly, so a real person can fix the message:
 - any phrase in `phrases` (option of `blocked_phrase`), case-insensitive.
 
 ```php
+use Itxshakil\FormShield\Rules\NoSpamContent;
+
 'message' => ['required', new NoSpamContent],
 'message' => ['required', NoSpamContent::make()->maxLinks(0)->phrases(['buy now'])],
 ```

@@ -13,7 +13,7 @@ Every inspection runs the same steps, in this order:
    Each one decides the verdict on its own:
    - `honeypot`: the hidden field was filled and the shield script didn't run.
      When the script did run, browser or password-manager autofill is the likelier cause, so the fill scores as the soft signal `honeypot_with_js` in step 4 instead.
-   - `no_token`: the signed start token is missing, forged, or minted for another profile.
+   - `no_token`: the signed start token is missing, forged, or minted for another named profile.
    - **expired**: the form was open longer than `max_age_seconds`.
      This isn't spam; see below.
    - `too_fast`: submitted less than `min_seconds` after the form rendered.

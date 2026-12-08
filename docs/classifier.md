@@ -3,6 +3,8 @@
 The AI classifier asks a language model for a second opinion on a borderline message.
 It is off by default, and it is the only feature that sends the text of a message off your server.
 
+The classifier is experimental: its prompt, the answer it expects and its config may change in a minor release.
+
 It runs only in the queued re-score, after the response, so it never slows a visitor down while a queue worker runs your jobs.
 On the `sync` queue connection, queued jobs run inside the request, so the call would hold up the response: `form-shield:doctor` warns about that.
 It looks only at a submission whose score is in the grey zone: under the quarantine threshold by at most `classifier.grey_zone` (2 by default).

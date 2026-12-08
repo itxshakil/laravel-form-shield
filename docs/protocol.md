@@ -451,9 +451,10 @@ The vectors avoid such text.
   Other cases cover `½` and `Ⅻ` as numbers, `_` as a separator, a standalone `İ`, and a tied vote with only two shingles.
 - `distances` gives pairs of fingerprints and their distance.
 
-## 4. Agent form description
+## 4. Agent form description (experimental)
 
 A policy can describe its form for agents, in code with `describe()` or in config with a `description` block.
+This format is experimental, as its `version` of `1-experimental` says, and may change in a minor release.
 The description is served as JSON, and written into WebMCP attributes on the form.
 
 ### The description block
