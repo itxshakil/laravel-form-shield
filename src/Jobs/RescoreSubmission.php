@@ -36,10 +36,12 @@ use Throwable;
  * A row a reviewer already decided is left alone: the person's call stands.
  * Without a stored record, deferred signals don't run (see `options.inline`).
  *
- * A record is re-scored once: the job claims it in the cache (the
- * `form-shield.cache_store`, else the default store) before it runs, so a
- * redelivered copy does nothing, and gives the claim back when it fails
- * before the save, so a retry still runs.
+ * A record is re-scored once per pending verdict: the job claims the record
+ * and that verdict (what it waits for, and when it was inspected) in the cache
+ * (the `form-shield.cache_store`, else the default store) before it runs, so a
+ * redelivered copy does nothing, and gives the claim back when it fails before
+ * the save, so a retry still runs. A later verdict applied to the same record
+ * is a new claim, so it is re-scored too.
  */
 final class RescoreSubmission implements ShouldQueue
 {
@@ -75,7 +77,12 @@ final class RescoreSubmission implements ShouldQueue
 
         $cache = $caches->store(Value::string($config->get('form-shield.cache_store')) ?: null);
         $key = $record->getKey();
-        $claim = CacheKey::make('rescored', hash('xxh128', $record::class.'|'.(is_scalar($key) ? (string) $key : '')));
+        $claim = CacheKey::make('rescored', hash('xxh128', implode('|', [
+            $record::class,
+            is_scalar($key) ? (string) $key : '',
+            implode(',', $this->snapshot->pending),
+            $this->snapshot->inspectedAt ?? '',
+        ])));
 
         if (! $cache->add($claim, true, self::CLAIM_SECONDS)) {
             return;

@@ -223,6 +223,34 @@ final class RescoreTest extends TestCase
     }
 
     #[Test]
+    public function a_new_pending_verdict_on_the_same_record_is_rescored(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        $this->mx->deadDomains = ['nowhere.test'];
+        Event::fake([SubmissionRescored::class]);
+
+        FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+        $first = Queue::pushedJobs()[RescoreSubmission::class][0]['job'];
+        $first->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        // The app inspects the same record again, say after an edit.
+        $this->travel(1)->seconds();
+        $row = ShieldSubmission::query()->firstOrFail();
+        $row->applyVerdict(FormShield::inspect($this->submit(['email' => 'b@elsewhere.test'])))->save();
+        $second = collect(Queue::pushedJobs()[RescoreSubmission::class])
+            ->map(static fn (array $pushed): RescoreSubmission => $pushed['job'])
+            ->first(static fn (RescoreSubmission $job): bool => $job->record->is($row) && $job !== $first);
+        self::assertInstanceOf(RescoreSubmission::class, $second);
+
+        $second->handle(app(Inspector::class), config(), app('events'), app('cache'));
+        $second->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        self::assertSame(['nowhere.test', 'elsewhere.test'], $this->mx->lookups);
+        Event::assertDispatchedTimes(SubmissionRescored::class, 2);
+    }
+
+    #[Test]
     public function a_rescore_that_fails_before_saving_can_run_again(): void
     {
         Queue::fake();

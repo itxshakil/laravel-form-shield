@@ -16,11 +16,17 @@ use Itxshakil\FormShield\Support\Redactor;
  */
 final class SubmissionSnapshot
 {
-    /** @param array<array-key, mixed> $input */
+    /**
+     * @param  array<array-key, mixed>  $input
+     * @param  list<string>  $pending  On the snapshot a verdict leaves for a re-score: what it waits for (deferred signal names, `classifier`), sorted.
+     * @param  string|null  $inspectedAt  On that same snapshot: when the submission was inspected, as `U.u`.
+     */
     public function __construct(
         public readonly array $input,
         public readonly ?string $ipHash,
         public readonly ?string $userAgent,
+        public readonly array $pending = [],
+        public readonly ?string $inspectedAt = null,
     ) {}
 
     public static function fromSubmission(Submission $submission, Policy $policy): self
@@ -30,5 +36,20 @@ final class SubmissionSnapshot
             Hasher::ipOrNull($submission->ip()),
             $submission->userAgent() !== null ? mb_substr($submission->userAgent(), 0, 512) : null,
         );
+    }
+
+    /**
+     * The snapshot a verdict leaves for its queued re-score, stamped with what
+     * the re-score waits for and when the submission was inspected. Together
+     * they tell one pending verdict on a record from a later one.
+     *
+     * @param  list<string>  $pending
+     */
+    public static function forRescore(Submission $submission, Policy $policy, array $pending, string $inspectedAt): self
+    {
+        $snapshot = self::fromSubmission($submission, $policy);
+        sort($pending);
+
+        return new self($snapshot->input, $snapshot->ipHash, $snapshot->userAgent, array_values(array_unique($pending)), $inspectedAt);
     }
 }

@@ -324,9 +324,14 @@ final class Inspector implements InspectorContract
 
         // The re-score is queued for the deferred signals left, or for the
         // classifier when the score is already in its grey zone.
-        $pending = ! $hard && $this->score($findings) < $threshold
-            && ($this->pendingDeferred($profile) !== [] || $this->classification->wants($profile, $this->score($findings), $hard))
-            ? SubmissionSnapshot::fromSubmission($submission, $profile)
+        $waiting = ! $hard && $this->score($findings) < $threshold
+            ? [
+                ...$this->pendingDeferred($profile),
+                ...($this->classification->wants($profile, $this->score($findings), $hard) ? ['classifier'] : []),
+            ]
+            : [];
+        $pending = $waiting !== []
+            ? SubmissionSnapshot::forRescore($submission, $profile, $waiting, Carbon::now()->format('U.u'))
             : null;
 
         $action = $profile->actionFor($this->score($findings), $hard);
