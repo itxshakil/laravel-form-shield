@@ -228,8 +228,9 @@ The types are `string`, `email`, `url`, `integer`, `number` and `boolean`.
 The action is a full URL, a path such as `/contact`, or a route name.
 A path or a route name is made absolute with `app.url`, never with the host of the request that reads the description, so set `APP_URL` to your public URL.
 The method is `POST` (the default) or `GET`.
-An unknown type, an empty purpose or another method throws an `InvalidArgumentException` when the policy is declared.
+An unknown type, an empty purpose, another method or a field name that is a whole number, such as `123`, throws an `InvalidArgumentException` when the policy is declared.
 `form-shield:doctor` reports an error for a malformed description in config, and for an action that is neither a URL, a path starting with `/`, nor the name of a route.
+A malformed description in config is never served: its route answers 404 and the Blade directives render nothing, with a warning logged once.
 
 Or describe it in the config, under the profile of the same name:
 

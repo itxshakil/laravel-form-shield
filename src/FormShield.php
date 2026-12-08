@@ -449,7 +449,8 @@ final class FormShield
     /**
      * The agent-facing description of a policy, or null when it has none. A
      * name that is neither declared with policy() nor a config profile is
-     * never resolved, so probing names logs nothing and reveals nothing.
+     * never resolved, so probing names logs nothing and reveals nothing. A
+     * malformed config description is null too, with a warning logged.
      */
     public function description(string $name): ?FormDescription
     {
@@ -459,7 +460,7 @@ final class FormShield
             return null;
         }
 
-        return $this->profile($name)->description();
+        return $this->profile($name)->servedDescription();
     }
 
     /**

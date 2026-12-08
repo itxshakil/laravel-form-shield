@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use InvalidArgumentException;
 use Itxshakil\FormShield\Facades\FormShield;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Tests\TestCase;
 use Orchestra\Testbench\Attributes\DefineEnvironment;
 use PHPUnit\Framework\Attributes\Test;
@@ -261,5 +264,33 @@ final class FormDescriptionTest extends TestCase
         );
         self::assertSame('<input name="name" >', Blade::render("<input name=\"name\" @formShieldToolParam('contact', 'name')>"));
         self::assertSame('<form >', Blade::render("<form @formShieldTool('signup')>"));
+    }
+
+    #[Test]
+    public function an_integer_like_field_name_is_rejected_when_the_policy_is_declared(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('describes field [123] with an integer-like name');
+
+        FormShield::policy('contact')->describe('Send a message.', ['123' => 'string']);
+    }
+
+    #[Test]
+    #[DefineEnvironment('enableDescriptions')]
+    public function a_malformed_config_description_is_not_served_and_never_answers_500(): void
+    {
+        Policy::flushWarnings();
+        Log::spy();
+        config()->set('form-shield.profiles.contact', ['description' => ['purpose' => 'Ask.', 'fields' => ['123' => 'string', 'email' => 'email']]]);
+
+        $this->getJson('/.well-known/form-shield/contact')->assertNotFound();
+        self::assertSame('<form >', Blade::render("<form @formShieldTool('contact')>"));
+        self::assertSame('<input name="email" >', Blade::render("<input name=\"email\" @formShieldToolParam('contact', 'email')>"));
+        Log::shouldHaveReceived('warning')->withArgs(static fn (string $message): bool => str_contains($message, 'integer-like'))->once();
+
+        Artisan::call('form-shield:doctor');
+        $output = Artisan::output();
+        self::assertMatchesRegularExpression('/Form description \[contact\] \.+ FAIL/', $output);
+        self::assertStringContainsString('integer-like', $output);
     }
 }

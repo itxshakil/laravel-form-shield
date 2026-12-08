@@ -361,6 +361,23 @@ class Policy
         return $block === null ? null : FormDescription::fromArray($this->name, $block);
     }
 
+    /**
+     * The description to serve: null, with a warning logged once, when the
+     * config block is malformed, so a request never fails on it. A policy
+     * declared in code is checked when it is declared; form-shield:doctor
+     * reports a malformed config block.
+     */
+    public function servedDescription(): ?FormDescription
+    {
+        try {
+            return $this->description();
+        } catch (InvalidArgumentException $exception) {
+            self::warnOnce('description:'.$this->name, $exception->getMessage().' The description is not served until it is fixed.');
+
+            return null;
+        }
+    }
+
     /** The policy for verified agents: one of AGENT_POLICIES. An unknown value is `score`. */
     public function agentPolicy(): string
     {

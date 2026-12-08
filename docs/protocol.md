@@ -507,7 +507,8 @@ The description is served as JSON, and written into WebMCP attributes on the for
 
 Each field name must be a non-empty string after trimming, but it is used untrimmed.
 A name that PHP reads as a canonical decimal integer, such as `123` or `-5` (but not `08`), becomes an integer key and is rejected.
-A rejected description throws when it is read, so its route answers `500` and the Blade directives throw; `form-shield:doctor` reports it as an error.
+A description declared in code is rejected when it is declared, with an exception.
+A rejected config description is not served: its route answers `404`, the Blade directives render nothing, a warning is logged once, and `form-shield:doctor` reports it as an error.
 
 A field is a type name, or a map with these keys:
 
@@ -518,7 +519,7 @@ A field is a type name, or a map with these keys:
 | `max_length` | absent, null, or an integer of at least 1; a float or a numeric string is rejected |
 | `description` | a string, trimmed; empty or not a string means none |
 
-A malformed block throws when it is first read, so the route answers 500 rather than 404.
+A malformed config block is treated as no description at request time, so the route answers 404, never 500.
 
 ### The route
 

@@ -62,7 +62,15 @@ final readonly class FormDescription
         $normalized = [];
 
         foreach ($fields as $name => $spec) {
-            if (! is_string($name) || trim($name) === '') {
+            if (is_int($name)) {
+                throw new InvalidArgumentException(sprintf(
+                    'Form Shield policy [%s] describes field [%d] with an integer-like name, which PHP stores as an integer key; give the input a name that is not a whole number.',
+                    $policy,
+                    $name,
+                ));
+            }
+
+            if (trim($name) === '') {
                 throw new InvalidArgumentException(sprintf('Form Shield policy [%s] describes a field without a name; key each field by its input name.', $policy));
             }
 
