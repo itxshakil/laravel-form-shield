@@ -58,7 +58,8 @@
     },
     "suggest": {
         "laravel/ai": "Run the optional AI classifier through the Laravel AI SDK with the laravel_ai driver (^1.4).",
-        "laravel/pulse": "Show actions, reasons and campaigns on a Pulse card (^1.0).",
+        "ext-curl": "Fetch agent key directories when agents.enabled is on.",
+        "laravel/pulse": "Show actions, reasons and campaigns on a Pulse card (^1.11).",
         "livewire/livewire": "Use the WithFormShield trait to protect Livewire forms (^3.0).",
         "rector/rector": "Run FormShieldSetList::V2 to rewrite 1.x calls when upgrading (^2.0)."
     },
@@ -86,7 +87,8 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-2.x": "2.0.x-dev"
+            "dev-main": "2.x-dev",
+            "dev-2.x": "2.x-dev"
         },
         "laravel": {
             "providers": [
