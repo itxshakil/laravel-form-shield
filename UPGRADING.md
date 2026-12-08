@@ -413,7 +413,7 @@ const { names, values, expires_at } = await (await fetch('/form-shield/fields?pr
 
 `FormShield::fields()` still returns the plain map of values.
 `FormShield::fieldSet()` returns the endpoint's shape, for an Inertia prop.
-The client module will be published to npm as `@itxshakil/form-shield` when 2.0 leaves alpha; until then import it from `vendor/itxshakil/laravel-form-shield/resources/js/client.js`.
+The client module will be published to npm as `@itxshakil/form-shield` when 2.0 is released; until then import it from `vendor/itxshakil/laravel-form-shield/resources/js/client.js`.
 The shield script now re-arms forms after a back-forward restore, `turbo:render`, `htmx:afterSwap` and `livewire:navigated`, and refreshes the token before it expires when the endpoint is on.
 
 ## Challenges

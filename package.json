@@ -1,6 +1,6 @@
 {
   "name": "@itxshakil/form-shield",
-  "version": "2.0.0-alpha.1",
+  "version": "2.0.0",
   "description": "Client helpers for Laravel Form Shield: arm shield fields from JavaScript-rendered forms.",
   "license": "MIT",
   "type": "module",
