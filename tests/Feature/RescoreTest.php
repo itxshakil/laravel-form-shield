@@ -251,6 +251,54 @@ final class RescoreTest extends TestCase
     }
 
     #[Test]
+    public function a_stale_rescore_that_arrives_after_a_newer_verdict_is_skipped(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        $this->mx->deadDomains = ['nowhere.test'];
+        Event::fake([SubmissionRescored::class]);
+
+        FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+        $stale = Queue::pushedJobs()[RescoreSubmission::class][0]['job'];
+
+        // The app inspects the same record again before the first job runs.
+        $this->travel(1)->seconds();
+        $row = ShieldSubmission::query()->firstOrFail();
+        $row->applyVerdict(FormShield::inspect($this->submit(['email' => 'b@elsewhere.test'])))->save();
+        $newer = collect(Queue::pushedJobs()[RescoreSubmission::class])
+            ->map(static fn (array $pushed): RescoreSubmission => $pushed['job'])
+            ->first(static fn (RescoreSubmission $job): bool => $job->record->is($row) && $job !== $stale);
+        self::assertInstanceOf(RescoreSubmission::class, $newer);
+        self::assertNotSame($stale->pendingHash, $newer->pendingHash);
+
+        $newer->handle(app(Inspector::class), config(), app('events'), app('cache'));
+        $after = $row->fresh()?->only(['is_spam', 'spam_score', 'spam_signals', 'spam_action', 'spam_reason']);
+        $stale->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        self::assertSame(['elsewhere.test'], $this->mx->lookups);
+        self::assertSame($after, $row->fresh()?->only(['is_spam', 'spam_score', 'spam_signals', 'spam_action', 'spam_reason']));
+        Event::assertDispatchedTimes(SubmissionRescored::class, 1);
+    }
+
+    #[Test]
+    public function a_rescore_is_skipped_once_a_verdict_with_nothing_pending_replaced_it(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        $this->mx->deadDomains = ['nowhere.test'];
+
+        FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+        $stale = Queue::pushedJobs()[RescoreSubmission::class][0]['job'];
+        $row = ShieldSubmission::query()->firstOrFail();
+        $row->applyVerdict(Verdict::clean())->save();
+
+        $stale->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        self::assertSame([], $this->mx->lookups);
+        self::assertSame([], $row->fresh()?->spam_signals);
+    }
+
+    #[Test]
     public function a_rescore_that_fails_before_saving_can_run_again(): void
     {
         Queue::fake();

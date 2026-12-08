@@ -52,4 +52,10 @@ final class SubmissionSnapshot
 
         return new self($snapshot->input, $snapshot->ipHash, $snapshot->userAgent, array_values(array_unique($pending)), $inspectedAt);
     }
+
+    /** Which pending verdict this is: what it waits for and when it was inspected. */
+    public function pendingHash(): string
+    {
+        return hash('xxh128', implode(',', $this->pending).'|'.($this->inspectedAt ?? ''));
+    }
 }

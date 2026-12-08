@@ -58,6 +58,9 @@ trait HasSpamVerdict
     /** @var array{policy: string, snapshot: SubmissionSnapshot}|null A re-score to queue once the model is saved. */
     private ?array $pendingRescore = null;
 
+    /** Whether a verdict was applied since the last save, so the save makes it the record's current one. */
+    private bool $verdictApplied = false;
+
     /**
      * The one place a re-score is queued: when a model holding a verdict
      * with deferred signals pending is saved. The built-in log goes through
@@ -68,7 +71,14 @@ trait HasSpamVerdict
     {
         static::saved(static function (self $model): void {
             $pending = $model->pendingRescore;
+            $applied = $model->verdictApplied;
             $model->pendingRescore = null;
+            $model->verdictApplied = false;
+
+            if ($applied) {
+                // Once committed, a job queued for an earlier verdict on this record is stale.
+                $model->getConnection()->afterCommit(static fn () => RescoreSubmission::noteCurrent($model, $pending['snapshot'] ?? null));
+            }
 
             if ($pending !== null) {
                 RescoreSubmission::dispatch($model, $pending['policy'], $pending['snapshot'])->afterCommit();
@@ -118,6 +128,7 @@ trait HasSpamVerdict
         $this->pendingRescore = $verdict->pending === null
             ? null
             : ['policy' => $verdict->profile, 'snapshot' => $verdict->pending];
+        $this->verdictApplied = true;
 
         // Apps that haven't run the 2.0 upgrade migration keep saving: the new
         // columns are only written once the table has them.

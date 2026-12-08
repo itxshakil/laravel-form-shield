@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Jobs;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
+use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -42,6 +44,13 @@ use Throwable;
  * redelivered copy does nothing, and gives the claim back when it fails before
  * the save, so a retry still runs. A later verdict applied to the same record
  * is a new claim, so it is re-scored too.
+ *
+ * The job carries the hash of the pending verdict it was queued for, and the
+ * record's current pending verdict is noted in the same cache when it is
+ * saved. A job that arrives after a newer verdict was saved on the record,
+ * with or without anything pending, is stale and does nothing, so it never
+ * scores an older input over the newer row. With no note (an evicted cache)
+ * the job runs, as before.
  */
 final class RescoreSubmission implements ShouldQueue
 {
@@ -55,12 +64,52 @@ final class RescoreSubmission implements ShouldQueue
     /** How long a record's claim is kept: past any queue's retry window. */
     private const CLAIM_SECONDS = 7 * 86400;
 
+    /** The note for a record whose current verdict has nothing pending. */
+    private const NOTHING_PENDING = 'none';
+
+    /** Which pending verdict this job was queued for. */
+    public readonly string $pendingHash;
+
     /** @param  Model  $record  A model using HasSpamVerdict. */
     public function __construct(
         public readonly Model $record,
         public readonly string $policy,
         public readonly SubmissionSnapshot $snapshot,
-    ) {}
+    ) {
+        $this->pendingHash = $snapshot->pendingHash();
+    }
+
+    /**
+     * Note the verdict just saved on a record as its current one: the pending
+     * verdict a queued job is for, or null for one with nothing pending. A
+     * record with no note yet and nothing pending is left without one, so a
+     * plain save writes nothing to the cache.
+     */
+    public static function noteCurrent(Model $record, ?SubmissionSnapshot $pending): void
+    {
+        $cache = self::cache();
+        $key = self::currentKey($record);
+
+        if ($pending !== null) {
+            $cache->put($key, $pending->pendingHash(), self::CLAIM_SECONDS);
+        } elseif ($cache->has($key)) {
+            $cache->put($key, self::NOTHING_PENDING, self::CLAIM_SECONDS);
+        }
+    }
+
+    private static function cache(): Cache
+    {
+        $config = Container::getInstance()->make(Config::class);
+
+        return Container::getInstance()->make(CacheFactory::class)->store(Value::string($config->get('form-shield.cache_store')) ?: null);
+    }
+
+    private static function currentKey(Model $record): string
+    {
+        $key = $record->getKey();
+
+        return CacheKey::make('rescore-current', hash('xxh128', $record::class.'|'.(is_scalar($key) ? (string) $key : '')));
+    }
 
     public function handle(Inspector $inspector, Config $config, Dispatcher $events, CacheFactory $caches): void
     {
@@ -76,6 +125,12 @@ final class RescoreSubmission implements ShouldQueue
         }
 
         $cache = $caches->store(Value::string($config->get('form-shield.cache_store')) ?: null);
+        $current = $cache->get(self::currentKey($record));
+
+        if (is_string($current) && $current !== $this->pendingHash) {
+            return;
+        }
+
         $key = $record->getKey();
         $claim = CacheKey::make('rescored', hash('xxh128', implode('|', [
             $record::class,
