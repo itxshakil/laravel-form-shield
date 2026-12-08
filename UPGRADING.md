@@ -420,7 +420,7 @@ Without the option it reads every row, and with it the report filters on `spam_p
 
 `--json` gained keys:
 
-- `signals` also lists a soft signal in report mode, counted from its `would_<signal>` findings;
+- `report_mode` lists each soft signal in report mode, counted from its `would_<signal>` findings, with the weight it would have added (the text report shows these in a "Report mode" table, apart from the signals that counted);
 - `would_have` measures the report-only rules' `would_*` findings;
 - `threats` groups the totals by the threat each policy declares;
 - `unbound_tokens` counts, per policy, the submissions whose token was minted for `default`.

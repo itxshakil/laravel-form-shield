@@ -6,6 +6,7 @@ namespace Itxshakil\FormShield\Console;
 
 use Illuminate\Console\Command;
 use Itxshakil\FormShield\Console\Concerns\ResolvesVerdictModel;
+use Itxshakil\FormShield\Enums\SignalMode;
 use Itxshakil\FormShield\Reporting\Precision;
 use Itxshakil\FormShield\Reporting\SignalPrecision;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -79,7 +80,10 @@ final class ReportCommand extends Command
         $this->line(sprintf('Submissions since %s: <info>%d</info>', $precision->since()->toDateString(), $totals['submissions']));
         $this->newLine();
 
-        $this->renderSignalTable($precision->signals());
+        [$enforced, $reported] = self::byMode($precision->signals());
+
+        $this->renderSignalTable($enforced);
+        $this->renderReportMode($reported);
         $this->renderWouldHave($precision->wouldHave());
         $this->renderThreats($precision);
         $this->renderUnbound($precision->unboundTokens());
@@ -98,6 +102,16 @@ final class ReportCommand extends Command
     private function summary(Precision $precision): array
     {
         $totals = $precision->totals();
+        $row = static fn (SignalPrecision $row): array => [
+            'signal' => $row->signal,
+            // Null for a hard signal: it has no weight, it decides alone.
+            'weight' => $row->weight,
+            'fired' => $row->fired,
+            'reviewed' => $row->reviewed,
+            'reviewed_as_ham' => $row->reviewedAsHam(),
+            'precision' => self::rounded($row),
+        ];
+        [$enforced, $reported] = self::byMode($precision->signals());
 
         return [
             'since' => $precision->since()->toIso8601String(),
@@ -107,15 +121,9 @@ final class ReportCommand extends Command
             'reviewed' => $totals['reviewed'],
             'false_positives' => $totals['false_positives'],
             'missed' => $totals['missed'],
-            'signals' => array_map(static fn (SignalPrecision $row): array => [
-                'signal' => $row->signal,
-                // Null for a hard signal: it has no weight, it decides alone.
-                'weight' => $row->weight,
-                'fired' => $row->fired,
-                'reviewed' => $row->reviewed,
-                'reviewed_as_ham' => $row->reviewedAsHam(),
-                'precision' => self::rounded($row),
-            ], $precision->signals()),
+            'signals' => array_map($row, $enforced),
+            // Recorded as would_<signal>, never added to a score.
+            'report_mode' => array_map($row, $reported),
             'would_have' => array_map(static fn (SignalPrecision $row): array => [
                 'finding' => $row->signal,
                 'fired' => $row->fired,
@@ -125,6 +133,23 @@ final class ReportCommand extends Command
             ], $precision->wouldHave()),
             'threats' => $precision->threats(),
             'unbound_tokens' => $precision->unboundTokens(),
+        ];
+    }
+
+    /**
+     * The signals that counted, and those in report mode, which were only
+     * recorded: a reader must not take one for the other.
+     *
+     * @param  list<SignalPrecision>  $rows
+     * @return array{list<SignalPrecision>, list<SignalPrecision>}
+     */
+    private static function byMode(array $rows): array
+    {
+        $reported = static fn (SignalPrecision $row): bool => $row->mode === SignalMode::Report;
+
+        return [
+            array_values(array_filter($rows, static fn (SignalPrecision $row): bool => ! $reported($row))),
+            array_values(array_filter($rows, $reported)),
         ];
     }
 
@@ -152,6 +177,33 @@ final class ReportCommand extends Command
             (string) $row->reviewedAsHam(),
             $this->rate($row->confirmedSpam, $row->reviewed),
         ], $signals));
+    }
+
+    /**
+     * Signals in report mode: what they found, with the weight they would
+     * have added, and how that held up against review.
+     *
+     * @param  list<SignalPrecision>  $rows
+     */
+    private function renderReportMode(array $rows): void
+    {
+        if ($rows === []) {
+            return;
+        }
+
+        $this->newLine();
+        $this->line('<comment>Report mode</comment> (signals recorded as would_<signal>, never added to a score)');
+        $this->table(
+            ['Signal', 'Would add', 'Fired', 'Reviewed', 'Reviewed as ham', 'Precision'],
+            array_map(fn (SignalPrecision $row): array => [
+                $row->signal,
+                $row->weight !== null ? (string) $row->weight : '-',
+                (string) $row->fired,
+                (string) $row->reviewed,
+                (string) $row->reviewedAsHam(),
+                $this->rate($row->confirmedSpam, $row->reviewed),
+            ], $rows),
+        );
     }
 
     /**

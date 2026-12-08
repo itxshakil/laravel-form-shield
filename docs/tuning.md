@@ -27,6 +27,10 @@ The flag removes every global scope on the model, including a tenant or soft-del
 
 Hard signals show `hard` in the Weight column, and only appear when they decided a verdict.
 
+A signal in report mode is listed apart, in a "Report mode" table, because it never moved a score.
+Its "Would add" column is the weight it would have added, and its rows are counted from the stored `would_<signal>` findings.
+In `--json` these rows are under `report_mode`, and `signals` holds only the signals that counted.
+
 Below the table:
 
 - **Quarantined:** rows currently marked spam.
