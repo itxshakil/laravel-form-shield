@@ -26,6 +26,7 @@ use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Token;
+use Itxshakil\FormShield\Upgrade\ConfigUpgrader;
 use Laravel\Pulse\Pulse;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Throwable;
@@ -60,6 +61,7 @@ final class DoctorCommand extends Command
         $this->checkAppKey($config);
         $this->checkPreviousKeys($config);
         $this->checkLegacyWindow($config);
+        $this->checkOverridesFile();
         $this->checkHashKey($config);
         $this->checkRawIdentifiers($config);
         $this->checkOutbound($config, $challenges);
@@ -144,6 +146,23 @@ final class DoctorCommand extends Command
         }
 
         $this->reportPass('tokens.legacy_until');
+    }
+
+    /**
+     * `form-shield:upgrade` makes the config load the 1.x settings from a
+     * file in the project root. Deployed without it, they quietly fall back
+     * to the 2.0 defaults.
+     */
+    private function checkOverridesFile(): void
+    {
+        $path = config_path('form-shield.php');
+        $source = is_file($path) ? file_get_contents($path) : false;
+
+        if ($source === false || ! ConfigUpgrader::isUpgraded($source) || is_file(base_path(ConfigUpgrader::OVERRIDES))) {
+            return;
+        }
+
+        $this->reportWarning('1.x overrides', sprintf('config/form-shield.php loads [%s] from the project root, and it is missing, so your 1.x settings are not applied. Commit and deploy it, or fold its settings into the config and remove the loader lines.', ConfigUpgrader::OVERRIDES));
     }
 
     private function checkHashKey(Config $config): void
