@@ -170,6 +170,83 @@
         {
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
+            "name": "negative number, signed",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
+            "now": 1791028810,
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMzRhMzAxNzg3MDQ4YzJlYThmNjdiNDQ2MWY0N2Q5NzExYjkzYzlhYzA5YjFhOTE0NmYwNTM2Njg0MmQxODI3OSIsIm51bWJlciI6LTQyLCJzYWx0IjoiMDAwMTAyMDMwNDA1MDYwNzA4MDkwYTBiP2V4cGlyZXM9MTc5MTAyOTQwMCZwYXJrZWQ9a1g3UW0yTHc5UnRCNHZOYzhZaEozc0RmNkd6UDFhRXU1V29LMGlhYSIsInNpZ25hdHVyZSI6ImE1NThkZjBmYWY4YzI3N2Y4NWFmN2RlMjlkYTQ5Y2JmOWNmMTA3ODBiYjQ5YTRhODMwN2YwZjhlZWU2MjgyZDgifQ==",
+            "expected": [
+                false
+            ]
+        },
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "number of 2^63, signed",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
+            "now": 1791028810,
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMjEzYmEwMjQ2ZDE1Y2UzOTc3MDRlYTVmNGQxOTU3MDY3ZTlkNmVlYWE0NzE4MmZhNTU2YTgxN2FiOWRiZTFlMSIsIm51bWJlciI6OTIyMzM3MjAzNjg1NDc3NTgwOCwic2FsdCI6IjAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPWtYN1FtMkx3OVJ0QjR2TmM4WWhKM3NEZjZHelAxYUV1NVdvSzBpYWEiLCJzaWduYXR1cmUiOiIyYjRiN2Y3Zjc0MTdlZjQ4ZGQ5NTAzNjlmM2MzODhjM2M0ZGUxMmFkMmY0MDI0YTIyYTExYzM1M2JhMDczZTlhIn0=",
+            "expected": [
+                false
+            ]
+        },
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "secret number zero written as -0",
+            "parked_id": "0000000000zzzzzzzzzzZZZZZZZZZZ9999999999",
+            "now": 1791028810,
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiOGViYTNlOWJmMDFhYjAzNDQxNzU0NzYxYmQwZGM3M2Y5MzdiZTAwYTNlYWE5YmY4NDdjMDg1Mjc1NTFlNjMxZCIsIm51bWJlciI6LTAsInNhbHQiOiJhMGExYTJhM2E0YTVhNmE3YThhOWFhYWI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD0wMDAwMDAwMDAwenp6enp6enp6elpaWlpaWlpaWlo5OTk5OTk5OTk5Iiwic2lnbmF0dXJlIjoiYjZiYTE2OTUxMzM4ZTk4MDI4MTI4ZGVlODM5ZGRiNGI5OTEzYmMwM2Q1NTcyZDFkN2RlMGVlZjkxYTg0ZmZiNyJ9",
+            "expected": [
+                true
+            ]
+        },
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "salt with a # fragment, signed",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
+            "now": 1791028810,
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMmZhMDAzMGYwNjMxMmY0ZDQ4ZTc2OTExYmJjYTNlZjAyMWRmNTM1YTVlOThiMTBjZjkxOTY4YjVlZTc2Y2Y1MiIsIm51bWJlciI6NDIsInNhbHQiOiIwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGI/ZXhwaXJlcz0xNzkxMDI5NDAwJnBhcmtlZD1rWDdRbTJMdzlSdEI0dk5jOFloSjNzRGY2R3pQMWFFdTVXb0swaWFhI3giLCJzaWduYXR1cmUiOiI5M2Q2MWEyYzY4NTU0MmIxOWVjNDc1NTQwZDY1ZDA2MTBjZmI4NTRlMGUyNjMwYzUyMDcwZWEyMmMyNGY3MGM1In0=",
+            "expected": [
+                false
+            ]
+        },
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "solution as a top-level JSON array",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
+            "now": 1791028810,
+            "solution": "WyJTSEEtMjU2IiwiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsNDIsIjAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPWtYN1FtMkx3OVJ0QjR2TmM4WWhKM3NEZjZHelAxYUV1NVdvSzBpYWEiLCJkZjkyYmVkZDQzMjE2MzE2ZDg0NTAxMGRlMzMwZTYzYmFkYTVkN2RjYWI2MzlmYWIzMGFkZDY4NjUwMTI0ZWE3Il0=",
+            "expected": [
+                false
+            ]
+        },
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "duplicate number key, the last one wins",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
+            "now": 1791028810,
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NywibnVtYmVyIjo0Miwic2FsdCI6IjAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPWtYN1FtMkx3OVJ0QjR2TmM4WWhKM3NEZjZHelAxYUV1NVdvSzBpYWEiLCJzaWduYXR1cmUiOiJkZjkyYmVkZDQzMjE2MzE2ZDg0NTAxMGRlMzMwZTYzYmFkYTVkN2RjYWI2MzlmYWIzMGFkZDY4NjUwMTI0ZWE3In0=",
+            "expected": [
+                true
+            ]
+        },
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "duplicate number key, a wrong last one",
+            "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
+            "now": 1791028810,
+            "solution": "eyJhbGdvcml0aG0iOiJTSEEtMjU2IiwiY2hhbGxlbmdlIjoiMTEwNTg1OTk1ZTBjZjE2MWRhYjNhNTI5MGFiYWJjZTVhZDg4ZDM4OTJjNzc2MzM5YzlmZmI0ZjgyMDE1OGFlZiIsIm51bWJlciI6NDIsIm51bWJlciI6Nywic2FsdCI6IjAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYj9leHBpcmVzPTE3OTEwMjk0MDAmcGFya2VkPWtYN1FtMkx3OVJ0QjR2TmM4WWhKM3NEZjZHelAxYUV1NVdvSzBpYWEiLCJzaWduYXR1cmUiOiJkZjkyYmVkZDQzMjE2MzE2ZDg0NTAxMGRlMzMwZTYzYmFkYTVkN2RjYWI2MzlmYWIzMGFkZDY4NjUwMTI0ZWE3In0=",
+            "expected": [
+                false
+            ]
+        },
+        {
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
             "name": "tampered signature",
             "parked_id": "kX7Qm2Lw9RtB4vNc8YhJ3sDf6GzP1aEu5WoK0iaa",
             "now": 1791028810,

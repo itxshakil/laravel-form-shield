@@ -98,7 +98,7 @@
             "stored": "7658e307e770cb69"
         },
         {
-            "name": "case folding",
+            "name": "uppercase input",
             "text": "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG NEAR THE RIVER BANK TODAY.",
             "words": [
                 "the",
@@ -407,6 +407,94 @@
         {
             "name": "non-breaking and em spaces separate words",
             "text": "alpha beta gamma delta",
+            "words": [
+                "alpha",
+                "beta",
+                "gamma",
+                "delta"
+            ],
+            "shingles": [
+                "alpha beta gamma",
+                "beta gamma delta"
+            ],
+            "fingerprint": "42c810024911c380",
+            "stored": "18116e738ee100d6"
+        },
+        {
+            "name": "vulgar fractions and Roman numerals are numbers",
+            "text": "Pay ½ now and Ⅻ later or ¾ of it",
+            "words": [
+                "pay",
+                "xnum",
+                "now",
+                "and",
+                "xnum",
+                "later",
+                "or",
+                "xnum",
+                "of",
+                "it"
+            ],
+            "shingles": [
+                "pay xnum now",
+                "xnum now and",
+                "now and xnum",
+                "and xnum later",
+                "xnum later or",
+                "later or xnum",
+                "or xnum of",
+                "xnum of it"
+            ],
+            "fingerprint": "a6c8074f08493354",
+            "stored": "fc11793ecfb9f002"
+        },
+        {
+            "name": "underscore and other connectors separate words",
+            "text": "snake_case and dash-word and dot·word",
+            "words": [
+                "snake",
+                "case",
+                "and",
+                "dash",
+                "word",
+                "and",
+                "dot",
+                "word"
+            ],
+            "shingles": [
+                "snake case and",
+                "case and dash",
+                "and dash word",
+                "dash word and",
+                "word and dot",
+                "and dot word"
+            ],
+            "fingerprint": "7414cc6d2912468e",
+            "stored": "2ecdb21ceee285d8"
+        },
+        {
+            "name": "capital I with dot above lowercases to i and a combining dot",
+            "text": "İstanbul İzmir ve Ankara",
+            "words": [
+                "i",
+                "stanbul",
+                "i",
+                "zmir",
+                "ve",
+                "ankara"
+            ],
+            "shingles": [
+                "i stanbul i",
+                "stanbul i zmir",
+                "i zmir ve",
+                "zmir ve ankara"
+            ],
+            "fingerprint": "0043382682011190",
+            "stored": "5a9a465745f1d2c6"
+        },
+        {
+            "name": "two shingles: a tied vote gives 0",
+            "text": "alpha beta gamma delta",
             "words": [
                 "alpha",
                 "beta",

@@ -16,6 +16,7 @@ use Itxshakil\FormShield\Token;
 use Itxshakil\FormShield\Tokens\TokenV2;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use ReflectionMethod;
 
 /**
  * The PHP code reproduces every vector in tests/Fixtures/vectors, the cases
@@ -86,10 +87,13 @@ final class ProtocolVectorsTest extends TestCase
     #[DataProvider('mintCases')]
     public function a_token_is_minted_as_the_vector_says(array $case): void
     {
+        $this->useKeys(self::vectors('token-v2')['app_key']);
         $input = $case['input'];
         $token = $this->app->make(TokenV2::class)->mintWith($input['profile'], $input['session_id'], $input['issued_at'], (string) hex2bin($input['nonce_hex']));
 
         self::assertSame($case['expected']['token'], $token);
+        self::assertSame($case['expected']['body'].($input['session_id'] !== null ? '.'.$input['session_id'] : ''), $case['expected']['mac_input']);
+        self::assertSame($case['expected']['mac_hex'], hash_hmac('sha256', $case['expected']['mac_input'], SigningKeys::derive(config(), 'form-shield-token')[0]));
         self::assertSame($case['expected']['body'].'.'.rtrim(strtr(base64_encode((string) hex2bin($case['expected']['mac_hex'])), '+/', '-_'), '='), $token);
         self::assertSame($case['expected']['marker'], Token::marker($token));
     }
@@ -182,6 +186,9 @@ final class ProtocolVectorsTest extends TestCase
         self::assertSame($case['expected']['payload'], $challenge->payload);
         self::assertSame($case['expected']['expires_at'], $challenge->expiresAt);
         self::assertSame(self::vectors('pow')['challenge_key_hex'], bin2hex(SigningKeys::derive(config(), 'form-shield-challenge')[0]));
+
+        // The solution the JavaScript solvers produce for this payload verifies here.
+        self::assertTrue($this->app->make(ProofOfWork::class)->verify($case['input']['parked_id'], $case['expected']['solution']));
     }
 
     /** @return array<string, array{0: array<string, mixed>}> */
@@ -207,6 +214,15 @@ final class ProtocolVectorsTest extends TestCase
     }
 
     #[Test]
+    public function the_fingerprint_mask_matches(): void
+    {
+        $vectors = self::vectors('simhash');
+        config()->set('form-shield.hash_key', $vectors['hash_key']);
+
+        self::assertSame($vectors['mask_hex'], Hasher::fingerprint('0000000000000000'));
+    }
+
+    #[Test]
     public function the_shingle_hash_matches(): void
     {
         foreach (self::vectors('simhash')['xxh64'] as $case) {
@@ -228,6 +244,7 @@ final class ProtocolVectorsTest extends TestCase
         config()->set('form-shield.hash_key', self::vectors('simhash')['hash_key']);
         $text = self::text($case);
 
+        self::assertSame($case['words'], (new ReflectionMethod(SimHash::class, 'words'))->invoke(null, $text));
         self::assertSame($case['shingles'], SimHash::shingles($text));
         self::assertSame($case['fingerprint'], SimHash::of($text));
         self::assertSame($case['stored'], Hasher::fingerprint($case['fingerprint']));
@@ -287,6 +304,7 @@ final class ProtocolVectorsTest extends TestCase
             config()->set('form-shield.profiles.'.$case['policy'], $case['profile']);
         }
 
+        self::assertSame(self::vectors('form-description')['app_url'], config('app.url'));
         config()->set('form-shield.agents.enabled', $case['agents']['enabled']);
         config()->set('form-shield.agents.origins', $case['agents']['origins']);
 

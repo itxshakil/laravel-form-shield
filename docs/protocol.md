@@ -24,6 +24,8 @@ A port should load the same files and pass the same cases.
 ## Keys
 
 All keys are derived from the Laravel application key, `APP_KEY`, and the list of retired keys, `APP_PREVIOUS_KEYS`.
+Laravel's `config/app.php` reads `APP_PREVIOUS_KEYS` by splitting it on `,` and dropping empty entries.
+Nothing is trimmed, so a space after a comma is part of the next key.
 
 To read one configured key:
 
@@ -116,6 +118,7 @@ The steps run in this order, and the first failure is the result:
 5. The decoded issue time must be one or more ASCII digits, and nothing else.
    Leading zeros are accepted: `0001791028800` is the time 1791028800.
    A sign, a space or an empty value fails as `malformed`.
+   Its value must fit a signed 64-bit integer: anything above 9223372036854775807 fails as `malformed`, whatever its leading zeros.
 6. The decoded nonce must be exactly 16 bytes, or the token fails as `malformed`.
 7. Rebuild `body` from the first four segments exactly as received, joined with `.`.
    Do not re-encode them.
@@ -207,6 +210,7 @@ For the marker, a 1.x page wrote the token itself into the JS field, so inside t
   A case with `profiles` gives the policy of each successive verification instead.
   A result with `profile` also gives the decoded profile.
   The cases include a tampered MAC, a tampered issue time, a token for another named policy, a `default` token on a named policy, a `default` token spent once across policies, the wrong session, a retired key, a spent nonce and both sides of the legacy window.
+  Malformed cases cover a non-digit or empty issue time, an issue time past the signed 64-bit limit, six segments, a nonce of 15 or 17 bytes and an empty profile.
 - `timing` gives a `default` token at several ages, with whether it is expired and whether it is too fast.
 
 ## 2. Proof-of-work challenge
@@ -282,6 +286,7 @@ The steps run in this order, and any failure rejects the solution:
 4. `challenge`, `salt` and `signature` must be strings.
 5. `number` must be a JSON integer, at least 0.
    A float such as `42.0`, a numeric string or an integer beyond the signed 64-bit range fails.
+   `-0` is the integer 0, so it passes for a secret number of 0.
 6. `hex(SHA-256(salt || decimal(number)))` must equal `challenge`, compared in constant time.
    Comparison is byte for byte, so an uppercase `challenge` fails.
 7. `hex(HMAC-SHA256(key, challenge))` must equal `signature` for one of the `form-shield-challenge` keys, also byte for byte.
@@ -316,7 +321,7 @@ The vector `digits moved from the salt into the number` pins this.
 
 - `issue` gives the parked id, the time, the 12 random bytes and the secret, with the payload, the expiry and the solution the browser scripts post.
 - `verify` gives a solution, the parked id, the time and the keys, then the result of each successive verification.
-  The cases include a wrong number, a float number, a tampered signature, an uppercase challenge, a wrong parked id, an expired challenge, a replay, a retired key, and correctly signed salts that break the layout: a percent-encoded parked id, parameters in another order, an extra parameter, uppercase hex and digits moved into the number.
+  The cases include a wrong number, a float number, a negative or 64-bit-overflowing number, `-0`, duplicate keys, a top-level array, a tampered signature, an uppercase challenge, a wrong parked id, an expired challenge, a replay, a retired key, and correctly signed salts that break the layout: a percent-encoded parked id, parameters in another order, an extra parameter, uppercase hex, a `#` fragment and digits moved into the number.
 
 ## 3. Campaign fingerprint (SimHash)
 
@@ -443,6 +448,7 @@ The vectors avoid such text.
 - `fingerprints` gives the text, the word list, the shingles, the fingerprint and the stored form.
   The text is `text`, or `text_hex` for invalid UTF-8, or `text_parts` for a long text: the parts joined in order, where a part is a string or `{"repeat": s, "times": n}` for `s` repeated `n` times.
   The `text_parts` case at the 20,000 code point cut starts with `İ`, a decomposed `é` (`e` then U+0301) and a run of U+00B7, so a port that cuts bytes, or cuts after composing or lowercasing, ends on another word.
+  Other cases cover `½` and `Ⅻ` as numbers, `_` as a separator, a standalone `İ`, and a tied vote with only two shingles.
 - `distances` gives pairs of fingerprints and their distance.
 
 ## 4. Agent form description
@@ -502,7 +508,7 @@ The encoding is PHP `json_encode` with `JSON_UNESCAPED_SLASHES` and `JSON_UNESCA
 - `"` and `\` are escaped as `\"` and `\\`.
 - `<`, `>`, `&` and `'` are written as they are.
 - Control characters use `\b`, `\f`, `\n`, `\r`, `\t`, or `\u00XX` in lowercase hex.
-- U+2028 and U+2029 are still escaped, as ` ` and ` `.
+- U+2028 and U+2029 are still escaped, as `\u2028` and `\u2029`.
 
 `action` is resolved like this:
 
@@ -567,6 +573,7 @@ Both write the empty string when the policy has no description.
 Attribute values are escaped with PHP `htmlspecialchars` (`ENT_QUOTES | ENT_SUBSTITUTE`, UTF-8, double encoding on):
 `&` becomes `&amp;`, `"` becomes `&quot;`, `'` becomes `&#039;`, `<` becomes `&lt;` and `>` becomes `&gt;`.
 An existing entity is escaped again, so `&amp;` becomes `&amp;amp;`.
+`ENT_SUBSTITUTE` replaces each invalid UTF-8 sequence with U+FFFD instead of returning an empty string.
 Nothing else is escaped.
 
 ### Vectors
