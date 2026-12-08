@@ -287,7 +287,6 @@ final class FormShieldServiceProvider extends ServiceProvider
             ->get(Value::string($config->get('form-shield.route.uri'), 'form-shield/fields'), FieldsController::class);
     }
 
-    /** The agent-facing form descriptions. Off by default: see docs/agents.md. */
     /**
      * The Pulse recorder and card, only when Pulse is installed.
      * An app that lists the recorder in `pulse.recorders` itself keeps its own settings.
@@ -309,6 +308,7 @@ final class FormShieldServiceProvider extends ServiceProvider
         });
     }
 
+    /** The agent-facing form descriptions. Off by default: see docs/agents.md. */
     private function registerDescriptionRoute(): void
     {
         Route::name('form-shield.description')
