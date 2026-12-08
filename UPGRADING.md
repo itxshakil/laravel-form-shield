@@ -120,7 +120,7 @@ The shield field names come from `fields` at the top level of the config.
 A profile can still rename any of them under `profiles.<name>.fields`, as in 1.x, and the rename applies to that profile's forms and inspection, its honeypot included.
 The component, `FormShield::fields()`, `fieldSet()`, the fields endpoint and the Livewire trait render a profile's own names, and `FormShield::fieldNames('webhook')` returns them.
 A Livewire form on such a profile renders `<x-form-shield wire profile="contact" />`, with the name its `formShieldProfile()` returns, so the inputs bind the names its state holds.
-`form-shield:doctor` fails a profile whose shield names clash with each other or with `_token` or `_method`, and warns when one is also a scored input alias.
+`form-shield:doctor` fails a profile whose shield names are empty or clash with each other or with `_token` or `_method`, and warns when one is also a scored input alias.
 
 ### Grace window
 

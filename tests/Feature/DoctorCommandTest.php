@@ -96,6 +96,22 @@ final class DoctorCommandTest extends TestCase
     }
 
     #[Test]
+    public function an_empty_shield_field_name_fails(): void
+    {
+        config()->set('form-shield.profiles.webhook', ['fields' => ['timestamp' => '']]);
+        [$status, $output] = $this->doctor();
+        self::assertSame(1, $status, $output);
+        self::assertMatchesRegularExpression('/Profile \[webhook\] fields \.+ FAIL/', $output);
+        self::assertStringContainsString('empty', $output);
+
+        config()->set('form-shield.profiles', []);
+        config()->set('form-shield.fields.js', '');
+        [$status, $output] = $this->doctor();
+        self::assertSame(1, $status, $output);
+        self::assertMatchesRegularExpression('/Profile \[default\] fields \.+ FAIL/', $output);
+    }
+
+    #[Test]
     public function a_profile_honeypot_rename_autofill_would_fill_warns(): void
     {
         config()->set('form-shield.profiles.webhook', ['fields' => ['honeypot' => 'company_website']]);

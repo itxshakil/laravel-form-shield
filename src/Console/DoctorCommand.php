@@ -468,8 +468,9 @@ final class DoctorCommand extends Command
     }
 
     /**
-     * A profile's shield field names must differ from each other and from
-     * Laravel's own fields, or a real submission always reads as a bot. One
+     * A profile's shield field names must be set and differ from each other
+     * and from Laravel's own fields, or a real submission always reads as a
+     * bot. One
      * that is also a scored input alias only warns: the alias is harmless
      * while no form posts it, and a real input there would read as the
      * honeypot or the token.
@@ -478,6 +479,14 @@ final class DoctorCommand extends Command
     {
         $names = $profile->fieldNames();
         $label = sprintf('Profile [%s] fields', $profile->name);
+
+        $empty = array_keys(array_filter($names, static fn (string $name): bool => trim($name) === ''));
+
+        if ($empty !== []) {
+            $this->reportFailure($label, sprintf('The shield fields %s have an empty name, so no form can post them. Give each a name under fields or profiles.%s.fields.', self::bracketed($empty), $profile->name));
+
+            return;
+        }
 
         $broken = array_keys(array_filter(array_count_values($names), static fn (int $count): bool => $count > 1));
         $broken = array_values(array_unique([...$broken, ...array_intersect($names, ['_token', '_method'])]));
