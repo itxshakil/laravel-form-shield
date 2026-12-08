@@ -314,7 +314,7 @@ A JSON or Inertia submission (one Laravel's `expectsJson()` accepts, such as `Ac
 ```
 
 `payload` is the [payload](#payload) above for the `pow` driver, and the provider's own data for a captcha driver.
-`url` is `POST /form-shield/challenge/<parked id>`, and `expiresAt` is the Unix time the parked submission expires.
+`url` is `POST /form-shield/challenge/<parked id>`, and `expiresAt` is the Unix time the challenge expires (`challenge.expires_seconds` after it was issued).
 
 Any other submission gets `200` with an HTML page.
 Its form posts to `url`, and carries the payload as JSON in a `data-form-shield-challenge` attribute (HTML-escaped).
@@ -333,7 +333,7 @@ The endpoint answers:
 | `200` | Solved, but the submission had files, which are never parked: submit it again | `{"form_shield": {"solved": true, "resubmit": true}}` |
 | any | Solved: the parked submission is replayed through the app, and this is the app route's own response | the app's own body |
 
-A request that does not expect JSON gets a short HTML page for the first four rows instead.
+A request that does not expect JSON gets a short HTML page instead for the `410`, the `422` and the resubmit `200`; the Livewire `200` is always JSON.
 The replay and the resubmission skip the challenge band once, for the same input only.
 
 ### Replay protection
@@ -507,6 +507,7 @@ The description is served as JSON, and written into WebMCP attributes on the for
 
 Each field name must be a non-empty string after trimming, but it is used untrimmed.
 A name that PHP reads as a canonical decimal integer, such as `123` or `-5` (but not `08`), becomes an integer key and is rejected.
+A rejected description throws when it is read, so its route answers `500` and the Blade directives throw; `form-shield:doctor` reports it as an error.
 
 A field is a type name, or a map with these keys:
 
@@ -619,3 +620,4 @@ Nothing else is escaped.
 `tests/Fixtures/vectors/form-description.json` gives, for each case, the profile's config block and the `agents` config, then the status, the exact body, the `Cache-Control` header and the attributes both directives write.
 The app URL is `http://localhost`.
 A case with a `host` key is requested with that `Host` header, and its body is the same as with the app URL's host.
+A case with U+2028 and U+2029 in its text shows them escaped in the JSON body and written raw in the attributes.

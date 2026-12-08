@@ -122,6 +122,22 @@
             }
         },
         {
+            "name": "line and paragraph separators in the text",
+            "policy": "feedback",
+            "profile": {
+                "description": {"purpose": "Tell us what you think. Thanks.", "fields": {"message": {"type": "string", "description": "One line or two."}}}
+            },
+            "agents": {"enabled": false, "origins": []},
+            "expected": {
+                "status": 200,
+                "cache_control": "max-age=300, public",
+                "body": "{\"format\":\"form-shield-form-description\",\"version\":\"1-experimental\",\"policy\":\"feedback\",\"description\":\"Tell us\\u2028what you think.\\u2029Thanks.\",\"action\":null,\"method\":\"POST\",\"fields\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\",\"description\":\"One line\\u2028or two.\"}}},\"agents\":{\"policy\":\"score\",\"authentication\":null}}",
+                "tool_attributes": "toolname=\"feedback\" tooldescription=\"Tell us what you think. Thanks.\"",
+                "tool_attributes_autosubmit": "toolname=\"feedback\" tooldescription=\"Tell us what you think. Thanks.\" toolautosubmit",
+                "tool_param_attributes": {"message": "toolparamdescription=\"One line or two.\""}
+            }
+        },
+        {
             "name": "a policy without a description",
             "policy": "plain",
             "profile": {"min_seconds": 3},

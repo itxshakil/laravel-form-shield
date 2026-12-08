@@ -73,6 +73,7 @@ Naming a signal with `signal()` enables it.
 Each call returns the same policy, so the calls chain, and a policy starts from the config profile of the same name when there is one.
 `threshold()` with no argument reads the threshold back.
 `allowAgents()`, `scoreAgents()` and `blockAgents()` set what the form does with a verified agent; `scoreAgents()` is the default.
+Agent support is experimental and may change in a minor release.
 See [agents](agents.md#what-a-form-does-with-a-verified-agent).
 
 Define code policies in a service provider's `boot()`, as you do for `FormShield::extend()`.

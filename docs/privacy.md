@@ -128,8 +128,8 @@ These send data off the server once you turn them on:
 |---|---|---|
 | `no_mx` inline | A DNS query for the email's domain, before the response | `signals.no_mx.options.inline` |
 | Turnstile, hCaptcha or Friendly Captcha | The visitor's IP and challenge solution to the provider; the visitor loads the provider's script | `challenge.driver` |
-| AI classifier | The redacted text of a grey-zone message to the model provider, in a queued job. Redaction is best effort: it replaces emails, phone numbers, link paths and the sender's name, but can miss other personal details. See [AI classifier](classifier.md) | `classifier.enabled` |
-| Web Bot Auth key directory | A request to the key directory a signed agent names in `Signature-Agent`, in a queued job; it carries no visitor data. See [Agents](agents.md) | `agents.enabled` |
+| AI classifier (experimental) | The redacted text of a grey-zone message to the model provider, in a queued job. Redaction is best effort: it replaces emails, phone numbers, link paths and the sender's name, but can miss other personal details. See [AI classifier](classifier.md) | `classifier.enabled` |
+| Web Bot Auth key directory (experimental) | A request to the key directory a signed agent names in `Signature-Agent`, in a queued job; it carries no visitor data. See [Agents](agents.md) | `agents.enabled` |
 | Digest to Slack | Counts and reason names, never message text or personal data, to your Slack webhook | `digest.slack_webhook_url` |
 | Digest webhook | The same counts and reason names to your own URL | `digest.webhook_url` |
 

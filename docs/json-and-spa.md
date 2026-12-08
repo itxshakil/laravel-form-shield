@@ -140,7 +140,8 @@ With Inertia, handle the `409` in `router.on('invalid', ...)`.
 
 The replay is a normal response from your route, usually a redirect, so let the client that sent the form handle it.
 With Inertia, post the solution through Inertia's own router: `router.post(challenge.url, { solution })`.
-The replay keeps the original submission's `X-Inertia` header, so Inertia follows the redirect and renders the next page, or shows the validation errors, exactly as it would have for the first post.
+The replay keeps the original submission's `X-Inertia` header, so Inertia follows the redirect and renders the next page, or shows the validation errors, as it would have for the first post.
+An expired or wrong solution is answered with a short HTML notice, because an Inertia request does not ask for JSON, so Inertia shows it in its error modal.
 With `fetch`, the response is your route's own JSON, or the page a redirect led to: handle it as you handle the response to the original submission.
 
 When the submission had files, they couldn't be held: the endpoint answers `{"form_shield": {"solved": true, "resubmit": true}}`.

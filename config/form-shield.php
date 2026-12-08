@@ -680,7 +680,8 @@ return [
         'slack_reason' => null,
 
         // A webhook of your own. With a `webhook_secret` the body is signed:
-        // `X-Form-Shield-Signature: sha256=<HMAC-SHA256 of the body>`.
+        // `X-Form-Shield-Signature: sha256=<HMAC-SHA256 of "<timestamp>.<body>">`,
+        // with the timestamp from `X-Form-Shield-Timestamp`.
         'webhook_url' => env('FORM_SHIELD_DIGEST_WEBHOOK_URL'),
         'webhook_secret' => env('FORM_SHIELD_DIGEST_WEBHOOK_SECRET'),
         'webhook_reason' => null,
