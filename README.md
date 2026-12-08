@@ -336,9 +336,13 @@ class ContactTest extends TestCase
 - [Rate limits and bans](docs/rate-limits.md)
 - [Challenges](docs/challenges.md): proof of work, Turnstile, hCaptcha and Friendly Captcha for the grey zone
 - [Held actions](docs/held-actions.md): side effects that wait for a reviewer
+- [Reputation](docs/reputation.md): a local score learned from your reviewers' labels
+- [Agents](docs/agents.md) (experimental): verified Web Bot Auth agents, and which ones a policy allows
+- [Edge signals](docs/edge.md): Cloudflare bot scores and Vercel BotID
 - [AI classifier](docs/classifier.md) (experimental): an opt-in second opinion from a language model on grey-zone messages, with redaction and a monthly cost cap
 - [Report-only mode](docs/report-only.md): see what a rule would do before it does it
 - [Events](docs/events.md)
+- [Laravel Pulse](docs/pulse.md): actions, reasons and campaigns on a Pulse card
 - [Testing your app](docs/testing.md)
 - [Accessibility and privacy](docs/accessibility-and-privacy.md)
 - [Privacy](docs/privacy.md): what is stored, retention, and export and erase per email
