@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use Closure;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\TransactionCommitting;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -22,11 +24,13 @@ use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
+use Itxshakil\FormShield\Tests\Fixtures\ChildInquiry;
 use Itxshakil\FormShield\Tests\Fixtures\Inquiry;
 use Itxshakil\FormShield\Tests\Fixtures\ScopedInquiry;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
+use ReflectionMethod;
 use RuntimeException;
 
 final class RescoreTest extends TestCase
@@ -408,6 +412,47 @@ final class RescoreTest extends TestCase
     }
 
     #[Test]
+    public function a_rescore_whose_commit_fails_after_noting_restores_the_note_and_the_row(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        $this->mx->deadDomains = ['nowhere.test'];
+
+        FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+        $job = Queue::pushedJobs()[RescoreSubmission::class][0]['job'];
+        $row = ShieldSubmission::query()->firstOrFail();
+        $before = $row->getAttributes();
+        $key = Closure::bind(static fn (Model $record): string => self::currentKey($record), null, RescoreSubmission::class)($row);
+        self::assertSame($job->pendingHash, Cache::get($key));
+
+        // The database rolls the transaction back and the commit throws, once
+        // the job has noted its result.
+        $noted = null;
+        Event::listen(TransactionCommitting::class, static function (TransactionCommitting $event) use ($key, &$noted): void {
+            $noted = Cache::get($key);
+            $event->connection->getPdo()->rollBack();
+
+            throw new RuntimeException('commit failed');
+        });
+
+        try {
+            $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+            self::fail('The commit should have thrown.');
+        } catch (RuntimeException $e) {
+            self::assertSame('commit failed', $e->getMessage());
+        }
+
+        self::assertSame('none', $noted);
+        self::assertSame($job->pendingHash, Cache::get($key));
+        self::assertEquals($before, $row->fresh()?->getAttributes());
+
+        Event::forget(TransactionCommitting::class);
+        $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        self::assertSame(['no_mx' => 2], $row->fresh()?->spam_signals);
+    }
+
+    #[Test]
     public function a_rescore_in_the_challenge_band_keeps_the_stored_action(): void
     {
         Queue::fake();
@@ -580,6 +625,29 @@ final class RescoreTest extends TestCase
         $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
 
         self::assertSame(['no_mx' => 2], ScopedInquiry::query()->withoutGlobalScopes()->findOrFail($inquiry->getKey())->spam_signals);
+    }
+
+    #[Test]
+    public function a_rescore_saves_on_a_model_that_inherits_the_trait(): void
+    {
+        Queue::fake();
+        $this->mx->deadDomains = ['nowhere.test'];
+
+        $inquiry = ChildInquiry::createWithVerdict(['email' => 'a@nowhere.test'], FormShield::inspect($this->submit(['email' => 'a@nowhere.test'])));
+        $job = collect(Queue::pushedJobs()[RescoreSubmission::class])
+            ->map(static fn (array $pushed): RescoreSubmission => $pushed['job'])
+            ->first(static fn (RescoreSubmission $job): bool => $job->record instanceof ChildInquiry);
+        self::assertInstanceOf(RescoreSubmission::class, $job);
+
+        $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        self::assertSame(['no_mx' => 2], ChildInquiry::query()->findOrFail($inquiry->getKey())->spam_signals);
+    }
+
+    #[Test]
+    public function applying_a_rescored_verdict_is_not_part_of_the_model_api(): void
+    {
+        self::assertFalse((new ReflectionMethod(Inquiry::class, 'applyRescoredVerdict'))->isPublic());
     }
 
     #[Test]

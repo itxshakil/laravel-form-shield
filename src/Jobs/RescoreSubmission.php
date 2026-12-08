@@ -168,7 +168,7 @@ final class RescoreSubmission implements ShouldQueue
                     return null;
                 }
 
-                $locked->applyRescoredVerdict($after);
+                (fn () => $this->applyRescoredVerdict($after))->call($locked);
                 $locked->save();
 
                 $cache->put(self::currentKey($locked), $after->pending?->pendingHash() ?? self::NOTHING_PENDING, self::CLAIM_SECONDS);

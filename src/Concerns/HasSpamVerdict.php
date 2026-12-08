@@ -144,10 +144,11 @@ trait HasSpamVerdict
     /**
      * Apply a re-score result. The re-score job notes the record's current
      * verdict itself, under its row lock, so the save leaves the note alone.
-     *
-     * @internal
+     * Not public, so an app's save always notes its verdict: only the job
+     * calls this, through a closure bound to the model. Protected, so that
+     * works when the model inherits the trait from a parent class.
      */
-    public function applyRescoredVerdict(Verdict $verdict): static
+    protected function applyRescoredVerdict(Verdict $verdict): static
     {
         $this->applyVerdict($verdict);
         $this->verdictApplied = false;
@@ -247,9 +248,11 @@ trait HasSpamVerdict
 
         // Take the held actions off the row under a lock, in the same write as
         // the review, so two releases can't both get them. They run once that
-        // write is committed, never inside it.
+        // write is committed, never inside it. The row is read and cleared
+        // without global scopes, as the save writes it: a trashed row, or one a
+        // tenant scope hides, is still reviewed.
         $this->getConnection()->transaction(function () use ($isSpam, $reviewer, &$release, &$previous): void {
-            $fresh = $this->newQuery()->whereKey($this->getKey())->lockForUpdate()->first();
+            $fresh = $this->newQueryWithoutScopes()->whereKey($this->getKey())->lockForUpdate()->first();
             $held = $fresh?->getAttribute('spam_held');
 
             // The row as it was, with the label this one replaces: learned from
@@ -267,7 +270,7 @@ trait HasSpamVerdict
             // is cleared directly: this instance may already hold null, and
             // then its save would not write the column.
             if ($held !== null) {
-                $this->newQuery()->whereKey($this->getKey())->update(['spam_held' => null]);
+                $this->newQueryWithoutScopes()->whereKey($this->getKey())->update(['spam_held' => null]);
             }
 
             if ($this->getAttribute('spam_held') !== null || $held !== null) {

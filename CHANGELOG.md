@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-08
+
+### Fixed
+- Marking a soft-deleted record, or one a global scope hides, as ham or spam now locks it, clears its held actions and releases them once.
+  The review read the row through the model's scopes, so it found nothing and left the held actions in place.
+- `HasSpamVerdict::applyRescoredVerdict()` is now protected.
+  It was public and marked `@internal`; an app that called it saved a verdict without noting it, so an older re-score job could overwrite that verdict.
+
 ## [2.0.0] - 2026-12-08
 
 The 2.0 line.
@@ -257,7 +265,8 @@ First release. It ships what was planned as 1.0, 1.1 and 1.2 in a single version
 - Per-profile daily and global hourly caps per IP, with an IPv4/IPv6 CIDR allowlist and a `rate_limited` verdict (a 429 from the middleware).
 - Events: `SubmissionInspected`, `SubmissionQuarantined`, `SubmissionReviewed`.
 
-[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.1...v2.0.0
 [1.4.1]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.3.0...v1.4.0
