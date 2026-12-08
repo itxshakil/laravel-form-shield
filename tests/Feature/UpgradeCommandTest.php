@@ -228,6 +228,68 @@ PHP);
         self::assertSame($config, file_get_contents(storage_path('app/form-shield/form-shield.v1.php')));
     }
 
+    /** What UPGRADING.md asks for after the first run: the overrides folded into the config, and the file deleted. */
+    private function foldOverrides(): void
+    {
+        copy(__DIR__.'/../../config/form-shield.php', $this->root.'/config/form-shield.php');
+        unlink($this->root.'/form-shield.v1-overrides.php');
+    }
+
+    #[Test]
+    public function a_second_run_after_folding_the_overrides_skips_the_config(): void
+    {
+        $this->upgrade();
+        $backup = (string) file_get_contents(storage_path('app/form-shield/form-shield.v1.php'));
+        $this->foldOverrides();
+        $folded = (string) file_get_contents($this->root.'/config/form-shield.php');
+
+        foreach ([['--dry-run' => true], ['--dry-run' => true, '--force' => true], [], ['--force' => true]] as $options) {
+            $status = Artisan::call('form-shield:upgrade', $options + ['--no-interaction' => true]);
+            $output = Artisan::output();
+            $label = json_encode($options);
+
+            self::assertSame(0, $status, $label.$output);
+            self::assertStringContainsString('already upgraded', $output, (string) $label);
+            self::assertStringNotContainsString('already exists', $output, (string) $label);
+            self::assertStringNotContainsString('Would back up', $output, (string) $label);
+            self::assertSame($backup, file_get_contents(storage_path('app/form-shield/form-shield.v1.php')), (string) $label);
+            self::assertSame($folded, file_get_contents($this->root.'/config/form-shield.php'), (string) $label);
+            self::assertFileDoesNotExist($this->root.'/form-shield.v1-overrides.php');
+        }
+    }
+
+    #[Test]
+    public function an_upgraded_app_still_gets_a_missing_reputation_migration(): void
+    {
+        copy(__DIR__.'/../../config/form-shield.php', $this->root.'/config/form-shield.php');
+
+        $output = $this->upgrade();
+
+        self::assertStringContainsString('already upgraded', $output);
+        self::assertCount(1, array_filter($this->migrations(), static fn (string $n): bool => str_ends_with($n, '_create_form_shield_reputation_table.php')));
+    }
+
+    #[Test]
+    public function a_dry_run_after_the_migrations_were_written_says_so(): void
+    {
+        Schema::create('form_shield_submissions', static function (Blueprint $table): void {
+            $table->id();
+        });
+        Schema::create('inquiries', static function (Blueprint $table): void {
+            $table->id();
+        });
+        $this->writeModel('Inquiry');
+        $this->upgrade();
+        $written = $this->migrations();
+
+        $output = $this->upgrade(['--dry-run' => true]);
+
+        self::assertSame($written, $this->migrations());
+        self::assertStringNotContainsString('Would write', $output);
+        self::assertStringContainsString('The form_shield_submissions upgrade migration is already in database/migrations.', $output);
+        self::assertStringContainsString('The 2.0 columns migration for [inquiries] is already in database/migrations.', $output);
+    }
+
     #[Test]
     public function dry_run_changes_nothing(): void
     {

@@ -88,8 +88,18 @@ final class UpgradeCommand extends Command
 
         $source = (string) file_get_contents($path);
 
-        if (ConfigUpgrader::isUpgraded($source)) {
-            $this->components->warn('config/form-shield.php is already upgraded, skipped.');
+        try {
+            $v1 = $this->evaluate($path);
+        } catch (Throwable $e) {
+            $this->components->error('Could not read config/form-shield.php: '.$e->getMessage());
+
+            return false;
+        }
+
+        // A folded config no longer names the overrides file, so its shape
+        // tells too. Either way the 1.x backup is never touched again.
+        if (ConfigUpgrader::isUpgraded($source) || ConfigUpgrader::hasV2Shape($v1)) {
+            $this->components->info('config/form-shield.php is already upgraded, skipped.');
 
             return true;
         }
@@ -101,7 +111,6 @@ final class UpgradeCommand extends Command
         }
 
         try {
-            $v1 = $this->evaluate($path);
             $defaults = $this->evaluate(__DIR__.'/../../config/form-shield.php');
             $overrides = $upgrader->overrides($v1, $source, $defaults, time());
             $overridesSource = $upgrader->renderOverrides($overrides, $source);
@@ -177,12 +186,12 @@ final class UpgradeCommand extends Command
         $upgradeWaiting = false;
 
         if (Schema::hasTable(MigrationWriter::SUBMISSIONS_TABLE)) {
-            if ($dry) {
-                $upgradeWaiting = true;
-                $this->components->info('Would write the upgrade migration for [form_shield_submissions].');
-            } elseif (($path = $writer->upgradeSubmissionsTable()) === null) {
+            if (($path = $writer->upgradeSubmissionsTable(pretend: $dry)) === null) {
                 $upgradeWaiting = $this->upgradeMigrationWaiting();
                 $this->components->warn('The form_shield_submissions upgrade migration is already in database/migrations.');
+            } elseif ($dry) {
+                $upgradeWaiting = true;
+                $this->components->info('Would write the upgrade migration for [form_shield_submissions].');
             } else {
                 $upgradeWaiting = true;
                 $wrote = true;
@@ -190,10 +199,10 @@ final class UpgradeCommand extends Command
             }
         }
 
-        if (! $upgradeWaiting && ! Schema::hasTable(ReputationTable::NAME)) {
+        if (! $upgradeWaiting && ($path = $writer->reputationTable(pretend: $dry)) !== null) {
             if ($dry) {
                 $this->components->info(sprintf('Would write the migration for [%s].', ReputationTable::NAME));
-            } elseif (($path = $writer->reputationTable()) !== null) {
+            } else {
                 $wrote = true;
                 $this->components->info(sprintf('Created migration [%s].', $this->relativePath($path)));
             }
@@ -214,18 +223,14 @@ final class UpgradeCommand extends Command
                 continue;
             }
 
-            if ($dry) {
-                $this->components->info(sprintf('Would write the 2.0 columns migration for [%s] (%s).', $table, $model));
+            $result = $writer->upgradeSpamColumns($table, pretend: $dry);
 
-                continue;
-            }
-
-            $result = $writer->upgradeSpamColumns($table);
-
-            $wrote = $wrote || $result->outcome === ColumnsOutcome::Written;
+            $wrote = $wrote || ($result->outcome === ColumnsOutcome::Written && ! $dry);
 
             match ($result->outcome) {
-                ColumnsOutcome::Written => $this->components->info(sprintf('Created migration [%s] (%s).', $this->relativePath((string) $result->path), $model)),
+                ColumnsOutcome::Written => $dry
+                    ? $this->components->info(sprintf('Would write the 2.0 columns migration for [%s] (%s).', $table, $model))
+                    : $this->components->info(sprintf('Created migration [%s] (%s).', $this->relativePath((string) $result->path), $model)),
                 ColumnsOutcome::AlreadyWritten => $this->components->warn(sprintf('The 2.0 columns migration for [%s] is already in database/migrations.', $table)),
                 ColumnsOutcome::AlreadyHasColumns => $this->components->info(sprintf('[%s] already has the %d 2.0 columns.', $table, count(SpamColumns::V2_COLUMNS))),
                 ColumnsOutcome::InvalidName => $this->components->error(sprintf('[%s] is not a valid table name.', $table)),

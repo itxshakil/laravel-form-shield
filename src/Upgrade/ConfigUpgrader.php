@@ -48,6 +48,25 @@ final class ConfigUpgrader
     }
 
     /**
+     * Whether an evaluated config has the 2.0 shape: a `tokens` block and a
+     * `signals` map of blocks. 1.x had neither, and a 1.x `signals` was a
+     * list. This is how a config whose overrides were folded in, and which
+     * no longer names the overrides file, still reads as upgraded.
+     *
+     * @param  array<array-key, mixed>  $config
+     */
+    public static function hasV2Shape(array $config): bool
+    {
+        $signals = $config['signals'] ?? null;
+
+        return is_array($config['tokens'] ?? null)
+            && is_array($signals)
+            && $signals !== []
+            && ! array_is_list($signals)
+            && array_filter($signals, is_array(...)) === $signals;
+    }
+
+    /**
      * @param  array<array-key, mixed>  $v1  The evaluated 1.x config.
      * @param  string  $v1Source  The 1.x file's source, searched for `env()` calls.
      * @param  array<array-key, mixed>  $defaults  The package's 2.0 config.
