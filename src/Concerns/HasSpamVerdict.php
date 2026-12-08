@@ -144,10 +144,11 @@ trait HasSpamVerdict
     /**
      * Apply a re-score result. The re-score job notes the record's current
      * verdict itself, under its row lock, so the save leaves the note alone.
-     *
-     * @internal
+     * Not public, so an app's save always notes its verdict: only the job
+     * calls this, through a closure bound to the model. Protected, so that
+     * works when the model inherits the trait from a parent class.
      */
-    public function applyRescoredVerdict(Verdict $verdict): static
+    protected function applyRescoredVerdict(Verdict $verdict): static
     {
         $this->applyVerdict($verdict);
         $this->verdictApplied = false;
