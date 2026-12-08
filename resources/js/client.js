@@ -10,8 +10,11 @@
  *   // 2. Merge them into your form state.
  *   const form = useForm({ email: '', message: '', ...shield.values });
  *
- *   // 3. Arm on the first real interaction (onFocus / onInput of the form).
+ *   // 3. Arm on a real interaction (onFocus / onInput of the form).
  *   <form @focusin="armShield(form, shield.names)"> ... </form>
+ *
+ *   // 4. After a fresh field set arrives (a new prop, a refetch), write it in.
+ *   applyShield(form, await fetchShield('/form-shield/fields'));
  */
 
 /**
@@ -102,16 +105,48 @@ export function markerFor(token) {
 }
 
 /**
- * Write the token's marker into the JS field. Call from the form's first focus/input
- * handler. Calling it again does nothing.
+ * Write the token's marker into the JS field. Call from the form's focus/input
+ * handler. Calling it again with the same token does nothing; after the token
+ * changes, it writes the new token's marker.
  *
  * @param {Record<string, any>} data Reactive form state (Inertia useForm, a ref, a plain object).
  * @param {{timestamp: string, js: string}} names
  * @returns {Record<string, any>} the same object
  */
 export function armShield(data, names) {
-    if (data && names && data[names.timestamp] && !data[names.js]) {
-        data[names.js] = markerFor(data[names.timestamp]);
+    if (!data || !names || !data[names.timestamp]) {
+        return data;
+    }
+
+    const marker = markerFor(data[names.timestamp]);
+
+    if (data[names.js] !== marker) {
+        data[names.js] = marker;
+    }
+
+    return data;
+}
+
+/**
+ * Write a fresh field set (from the endpoint or a new Inertia prop) into the
+ * form state. A form that was already armed is armed again for the new token;
+ * one that was not stays unarmed until its first interaction.
+ *
+ * @param {Record<string, any>} data Reactive form state.
+ * @param {{names: {timestamp: string, js: string}, values: Record<string, string>}} fieldSet
+ * @returns {Record<string, any>} the same object
+ */
+export function applyShield(data, fieldSet) {
+    if (!data || !fieldSet || !fieldSet.names || !fieldSet.values) {
+        return data;
+    }
+
+    const armed = Boolean(data[fieldSet.names.js]);
+
+    Object.assign(data, fieldSet.values);
+
+    if (armed) {
+        armShield(data, fieldSet.names);
     }
 
     return data;

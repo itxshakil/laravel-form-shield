@@ -17,7 +17,11 @@ export function fetchShield(url: string, init?: RequestInit): Promise<ShieldFiel
 
 export function markerFor(token: string): string;
 
+/** Writes the current token's marker into the js field; again after the token changes. */
 export function armShield<T extends Record<string, any>>(data: T, names: Pick<ShieldNames, 'timestamp' | 'js'>): T;
+
+/** Writes a fresh field set's values into the form state, re-arming it only if it was already armed. */
+export function applyShield<T extends Record<string, any>>(data: T, fieldSet: Pick<ShieldFieldSet, 'names' | 'values'>): T;
 
 export function fieldNamesFrom(fields: { names: ShieldNames } | Record<string, string>): ShieldNames;
 

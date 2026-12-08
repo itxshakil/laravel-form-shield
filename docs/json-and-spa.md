@@ -64,7 +64,7 @@ Network errors during a refresh are silent.
 import { fetchShield, armShield, fieldNamesFrom } from '../../vendor/itxshakil/laravel-form-shield/resources/js/client.js';
 ```
 
-The same module will be published to npm as `@itxshakil/form-shield`, with TypeScript types, when 2.0 leaves alpha:
+The same module will be published to npm as `@itxshakil/form-shield`, with TypeScript types, when 2.0 is released:
 
 ```js
 import { fetchShield, armShield, fieldNamesFrom } from '@itxshakil/form-shield';
@@ -75,12 +75,12 @@ import { fetchShield, armShield, fieldNamesFrom } from '@itxshakil/form-shield';
 ```vue
 <script setup>
 const props = defineProps({ formShield: Object });
-const form = useForm({ name: '', email: '', message: '', ...props.formShield });
+const form = useForm({ name: '', email: '', message: '', ...props.formShield.values });
 const names = fieldNamesFrom(props.formShield);
 </script>
 
 <template>
-  <form @focusin.once="armShield(form, names)" @submit.prevent="form.post('/contact')">
+  <form @focusin="armShield(form, names)" @submit.prevent="form.post('/contact')">
     ...
     <!-- last, before the submit button, so password managers don't take it for the username -->
     <div aria-hidden="true" style="position:absolute;left:-9999px">
@@ -95,11 +95,24 @@ const names = fieldNamesFrom(props.formShield);
 **React (Inertia `useForm`):**
 
 ```jsx
-const { data, setData, post } = useForm({ email: '', message: '', ...formShield });
+const { data, setData, post } = useForm({ email: '', message: '', ...formShield.values });
 const names = fieldNamesFrom(formShield);
 
 <form onFocus={() => setData(armShield({ ...data }, names))} onSubmit={(e) => { e.preventDefault(); post('/contact'); }}>
 ```
+
+`armShield()` can run on every focus: it writes the marker only when the token in the form state has none yet or has changed.
+
+When fresh fields arrive, for example a new `formShield` prop after a validation error or a refetch from the endpoint, write them in with `applyShield()`:
+
+```js
+import { applyShield, fetchShield } from '@itxshakil/form-shield';
+
+applyShield(form, await fetchShield('/form-shield/fields'));
+```
+
+It copies the new `values` into the form state.
+A form that was already armed is armed again for the new token; one the visitor never touched stays unarmed.
 
 ## The server side
 

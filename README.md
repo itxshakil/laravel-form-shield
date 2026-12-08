@@ -289,7 +289,7 @@ Then arm the shield on the form's first interaction:
 ```js
 import { armShield, fieldNamesFrom } from '../../vendor/itxshakil/laravel-form-shield/resources/js/client.js';
 
-const form = useForm({ email: '', message: '', ...props.formShield });
+const form = useForm({ email: '', message: '', ...props.formShield.values });
 const names = fieldNamesFrom(props.formShield);
 ```
 
