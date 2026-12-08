@@ -25,8 +25,10 @@ Then run `php artisan config:clear` and `php artisan form-shield:doctor`.
 An app that never published the config skips the config step and gets the rest.
 It offers to run the migrations when it finishes, in which case `php artisan migrate` has nothing left to do, and its closing line says what is left to run.
 It is safe to run twice, and `--dry-run` prints everything it would do without writing anything.
-`--migrate` runs the migrations at the end, and `--force` overwrites an existing backup.
+`--migrate` runs the migrations at the end, and `--force` overwrites an existing backup of a 1.x config.
 Once you have checked the overrides file, fold what you keep into `config/form-shield.php` and delete it.
+A later run reads a config with the 2.0 shape (a `tokens` block and a `signals` map) as already upgraded, folded or not.
+It then skips the config step, never touches `storage/app/form-shield/form-shield.v1.php`, even with `--force`, and still writes any migration that is missing.
 Until then, commit `form-shield.v1-overrides.php` and deploy it with the app: the config reads it on every boot, and without it your 1.x settings fall back to the 2.0 defaults.
 `form-shield:doctor` warns when the config loads it and it is missing.
 
@@ -110,12 +112,25 @@ use Itxshakil\FormShield\Facades\FormShield;
 $data = Arr::except($request->all(), array_values(FormShield::fieldNames()));
 ```
 
+A profile that renames its fields strips its own names: `FormShield::fieldNames('webhook')`.
+
+### Field names
+
+The shield field names come from `fields` at the top level of the config.
+A profile can still rename any of them under `profiles.<name>.fields`, as in 1.x, and the rename applies to that profile's forms and inspection, its honeypot included.
+The component, `FormShield::fields()`, `fieldSet()`, the fields endpoint and the Livewire trait render a profile's own names, and `FormShield::fieldNames('webhook')` returns them.
+`form-shield:doctor` fails a profile whose names clash with each other, with a scored input, or with `_token` or `_method`.
+
 ### Grace window
 
 `tokens.legacy_until` is a Unix timestamp until which 1.x tokens are still accepted, read from `FORM_SHIELD_LEGACY_UNTIL`.
 `null` refuses them, so every form rendered before the upgrade reads as `no_token`.
 Set it at deploy to the deploy time plus `max_age_seconds`.
 During the window, a 1.x page whose script copied the token into the marker field still counts as having run the script.
+
+If you fold `form-shield.v1-overrides.php` into `config/form-shield.php`, its fallback timestamp for `tokens.legacy_until` goes with it, and the 2.0 default reads `FORM_SHIELD_LEGACY_UNTIL` with no fallback.
+Then the grace window exists only if that variable is set at deploy.
+Without it, every form open at the deploy is quarantined as `no_token`.
 
 ### Rotating APP_KEY
 
@@ -220,6 +235,7 @@ The 1.x top-level keys are gone from the package config, but a published config 
 
 A value in the block wins over its 1.x key at the same level.
 `form-shield:upgrade` moves what you changed into the block for you, and keeps your `env()` calls.
+`FORM_SHIELD_DNS_CHECK` and `FORM_SHIELD_STORE` read an empty value as off, as 1.x did, so a `phpunit.xml` that sets them to `"false"` behaves the same when tests run in parallel.
 
 A published `weights` map is laid over the package's weights, as it has been since 1.3: a signal it doesn't list keeps its default weight.
 To turn a signal off, give it a weight of `0`, or set `'enabled' => false` in its block.
@@ -379,6 +395,8 @@ The spam columns gained `spam_action`, `spam_actor`, `spam_profile`, `spam_campa
 The built-in log also gained `ip_hash`, `network_hash` and `email_hash`.
 `form-shield:upgrade` writes the migration for each table.
 Existing rows keep their 1.x outcome: `spam_action` stays null and reads from `is_spam`, and the built-in log copies its 1.x `profile` into `spam_profile`.
+On a model table, the upgrade migration gives existing rows `spam_profile = 'default'`, because the column is not nullable and 1.x did not store a profile on models.
+`form-shield:report --profile=contact` therefore leaves out rows stored before the upgrade; run it without `--profile` to see them.
 To do one table by hand:
 
 ```bash
@@ -443,9 +461,14 @@ After:
 const { names, values, expires_at } = await (await fetch('/form-shield/fields?profile=contact')).json();
 ```
 
+`names` and `values` now include a fourth field, `behaviour` (`_fs_behaviour`).
+The shield script fills it on submit; a form you render yourself, in React or Vue, should send it empty or leave it out.
+Hand-built markup writes the marker with `markerFor(token)` from `client.js`, on the first input or pointer press, never the token itself.
+
 `FormShield::fields()` still returns the plain map of values.
 `FormShield::fieldSet()` returns the endpoint's shape, for an Inertia prop.
 The client module will be published to npm as `@itxshakil/form-shield` when 2.0 is released; until then import it from `vendor/itxshakil/laravel-form-shield/resources/js/client.js`.
+TypeScript finds its declarations in `client.d.ts` beside it, so the import type-checks without `allowJs`.
 The shield script now re-arms forms after a back-forward restore, `turbo:render`, `htmx:afterSwap` and `livewire:navigated`, and refreshes the token before it expires when the endpoint is on.
 
 ## Challenges
@@ -476,7 +499,8 @@ if ($response = FormShield::respond($verdict, $request)) {
 }
 ```
 
-The challenge needs a shared cache store, and registers `POST form-shield/challenge/{id}`.
+The challenge needs a shared cache store.
+The package always registers `POST form-shield/challenge/{id}`, with `throttle:30,1`, while `challenge.enabled` is on, which is the default, even before any policy sets a challenge band.
 See [challenges](docs/challenges.md).
 
 ## Bans
@@ -552,6 +576,9 @@ Define `FormShield::extend()` and `FormShield::policy()` calls in a service prov
 - [ ] `php artisan form-shield:doctor` passes.
 - [ ] `php artisan config:clear` after the upgrade.
 - [ ] Forms render with `profile="..."` when the profile is not `default`.
+- [ ] Every page with a shield form loads `@formShieldScripts`, once, after the form or in the layout, or no real visitor writes the marker and every submission scores `no_js`.
+- [ ] `<x-form-shield />` is the last thing before the submit button, so password managers never take the honeypot for the first text field.
+- [ ] A profile that renames its fields under `profiles.<name>.fields` passes `form-shield:doctor`, and its own code strips `FormShield::fieldNames('<name>')`.
 - [ ] Livewire components on a named policy define `formShieldProfile()` (recommended: it binds their tokens to the policy).
 - [ ] `APP_PREVIOUS_KEYS` holds the old key whenever you rotate `APP_KEY`.
 - [ ] `FORM_SHIELD_LEGACY_UNTIL` is set at deploy.
