@@ -141,6 +141,20 @@ trait HasSpamVerdict
         return $this;
     }
 
+    /**
+     * Apply a re-score result. The re-score job notes the record's current
+     * verdict itself, under its row lock, so the save leaves the note alone.
+     *
+     * @internal
+     */
+    public function applyRescoredVerdict(Verdict $verdict): static
+    {
+        $this->applyVerdict($verdict);
+        $this->verdictApplied = false;
+
+        return $this;
+    }
+
     /** @param Builder<static> $query */
     public function scopeSpam(Builder $query): void
     {

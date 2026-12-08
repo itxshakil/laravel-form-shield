@@ -51,6 +51,12 @@ use Throwable;
  * with or without anything pending, is stale and does nothing, so it never
  * scores an older input over the newer row. With no note (an evicted cache)
  * the job runs, as before.
+ *
+ * The signals run without a lock and can be slow, so the result is saved
+ * under a row lock only if the row is unchanged since it was scored: no
+ * review, no newer note, the same verdict columns. Otherwise it is dropped.
+ * The job notes its own result under that lock, so it never marks a newer
+ * pending verdict as done.
  */
 final class RescoreSubmission implements ShouldQueue
 {
@@ -66,6 +72,9 @@ final class RescoreSubmission implements ShouldQueue
 
     /** The note for a record whose current verdict has nothing pending. */
     private const NOTHING_PENDING = 'none';
+
+    /** The columns a newer verdict or a review changes. */
+    private const VERDICT_COLUMNS = ['is_spam', 'spam_reason', 'spam_score', 'spam_signals', 'spam_source', 'spam_action', 'reviewed_at'];
 
     /** Which pending verdict this job was queued for. */
     public readonly string $pendingHash;
@@ -143,21 +152,64 @@ final class RescoreSubmission implements ShouldQueue
             return;
         }
 
+        $noted = false;
+
         try {
             $before = Verdict::fromRecord($record);
             $submission = Submission::fromArray($this->snapshot->input, null, $this->snapshot->userAgent);
             $after = $inspector->rescore($submission, $before, $this->policy);
 
-            $record->applyVerdict($after);
-            $record->save();
+            // The lookups above can be slow. Save only if the row is still the
+            // one that was scored, under a lock, and note the result there too.
+            $saved = $record->getConnection()->transaction(function () use ($record, $after, $cache, &$noted): ?Model {
+                $locked = $record->newQuery()->whereKey($record->getKey())->lockForUpdate()->first();
+
+                if (! $locked instanceof Model || ! method_exists($locked, 'applyRescoredVerdict') || ! $this->stillCurrent($record, $locked, $cache)) {
+                    return null;
+                }
+
+                $locked->applyRescoredVerdict($after);
+                $locked->save();
+
+                $cache->put(self::currentKey($locked), $after->pending?->pendingHash() ?? self::NOTHING_PENDING, self::CLAIM_SECONDS);
+                $noted = true;
+
+                return $locked;
+            });
         } catch (Throwable $e) {
             $cache->forget($claim);
+
+            if ($noted) {
+                $cache->put(self::currentKey($record), $this->pendingHash, self::CLAIM_SECONDS);
+            }
 
             throw $e;
         }
 
-        if (Value::bool($config->get('form-shield.events', true), true)) {
-            $events->dispatch(new SubmissionRescored($record, $before, $after));
+        if ($saved !== null && Value::bool($config->get('form-shield.events', true), true)) {
+            $events->dispatch(new SubmissionRescored($saved, $before, $after));
         }
+    }
+
+    /**
+     * Whether the locked row still holds the verdict this job scored: nobody
+     * reviewed it, no newer verdict was noted, and its verdict columns are
+     * unchanged (a newer verdict is noted only once it is committed).
+     */
+    private function stillCurrent(Model $scored, Model $locked, Cache $cache): bool
+    {
+        if ($locked->getAttribute('reviewed_at') !== null) {
+            return false;
+        }
+
+        $current = $cache->get(self::currentKey($locked));
+
+        if (is_string($current) && $current !== $this->pendingHash) {
+            return false;
+        }
+
+        $columns = array_flip(self::VERDICT_COLUMNS);
+
+        return array_intersect_key($scored->getAttributes(), $columns) == array_intersect_key($locked->getAttributes(), $columns);
     }
 }

@@ -299,6 +299,90 @@ final class RescoreTest extends TestCase
     }
 
     #[Test]
+    public function a_rescore_overtaken_during_its_lookup_leaves_the_newer_verdict_to_its_own_job(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        $this->mx->deadDomains = ['nowhere.test', 'elsewhere.test'];
+        Event::fake([SubmissionRescored::class]);
+
+        FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+        $stale = Queue::pushedJobs()[RescoreSubmission::class][0]['job'];
+        $row = ShieldSubmission::query()->firstOrFail();
+        $columns = ['is_spam', 'spam_score', 'spam_signals', 'spam_action', 'spam_reason'];
+        $saved = null;
+
+        // A newer verdict is saved on the record while the first job waits on DNS.
+        $this->mx->onLookup = function () use ($row, $columns, &$saved): void {
+            $this->travel(1)->seconds();
+            $fresh = $row->fresh();
+            $fresh?->applyVerdict(FormShield::inspect($this->submit(['email' => 'b@elsewhere.test'])))->save();
+            $saved = $fresh?->fresh()?->only($columns);
+        };
+
+        $stale->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        self::assertSame($saved, $row->fresh()?->only($columns));
+        Event::assertNotDispatched(SubmissionRescored::class);
+
+        $newer = collect(Queue::pushedJobs()[RescoreSubmission::class])
+            ->map(static fn (array $pushed): RescoreSubmission => $pushed['job'])
+            ->first(static fn (RescoreSubmission $job): bool => $job->record->is($row) && $job !== $stale);
+        self::assertInstanceOf(RescoreSubmission::class, $newer);
+
+        $newer->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        self::assertSame(['nowhere.test', 'elsewhere.test'], $this->mx->lookups);
+        self::assertSame(['no_mx' => 2], $row->fresh()?->spam_signals);
+        Event::assertDispatchedTimes(SubmissionRescored::class, 1);
+    }
+
+    #[Test]
+    public function a_review_made_during_the_lookup_stands(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        config()->set('form-shield.threshold', 2);
+        $this->mx->deadDomains = ['nowhere.test'];
+        Event::fake([SubmissionRescored::class]);
+
+        FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+        $job = Queue::pushedJobs()[RescoreSubmission::class][0]['job'];
+        $this->mx->onLookup = static function (): void {
+            ShieldSubmission::query()->firstOrFail()->markAsHam('reviewer-1');
+        };
+
+        $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        $row = ShieldSubmission::query()->firstOrFail();
+        self::assertSame(['nowhere.test'], $this->mx->lookups);
+        self::assertFalse($row->is_spam);
+        self::assertSame('reviewer', $row->spam_source->value);
+        self::assertSame('reviewer-1', $row->reviewed_by);
+        Event::assertNotDispatched(SubmissionRescored::class);
+    }
+
+    #[Test]
+    public function a_verdict_changed_during_the_lookup_is_kept_even_before_its_note_lands(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        $this->mx->deadDomains = ['nowhere.test'];
+
+        FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+        $job = Queue::pushedJobs()[RescoreSubmission::class][0]['job'];
+        $this->mx->onLookup = static function (): void {
+            DB::table('form_shield_submissions')->update(['spam_score' => 1, 'spam_signals' => json_encode(['other' => 1])]);
+        };
+
+        $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        $row = ShieldSubmission::query()->firstOrFail();
+        self::assertSame(1, $row->spam_score);
+        self::assertSame(['other' => 1], $row->spam_signals);
+    }
+
+    #[Test]
     public function a_rescore_that_fails_before_saving_can_run_again(): void
     {
         Queue::fake();
