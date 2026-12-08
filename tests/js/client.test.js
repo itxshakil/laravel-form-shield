@@ -105,3 +105,21 @@ test('sha256 carries everything it needs, so its source runs on its own in a wor
 
     assert.equal(digest, createHash('sha256').update('abc').digest('hex'));
 });
+
+test('a relative import of client.js finds declarations for every export beside it', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const dir = new URL('../../resources/js/', import.meta.url);
+    const sibling = await readFile(new URL('client.d.ts', dir), 'utf8');
+    const declared = new Set();
+
+    for (const file of [sibling, await readFile(new URL('index.d.ts', dir), 'utf8')]) {
+        for (const [, name] of file.matchAll(/^export (?:declare )?function (\w+)/gm)) {
+            declared.add(name);
+        }
+    }
+
+    assert.match(sibling, /export \* from '\.\/index\.js';/);
+
+    const runtime = Object.keys(await import('../../resources/js/client.js'));
+    assert.deepEqual(runtime.filter((name) => !declared.has(name)), []);
+});

@@ -26,6 +26,7 @@
     "resources/js/form-shield.js",
     "resources/js/challenge.js",
     "resources/js/index.d.ts",
+    "resources/js/client.d.ts",
     "resources/js/challenge.d.ts"
   ],
   "sideEffects": [
