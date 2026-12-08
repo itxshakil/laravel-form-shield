@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use Closure;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\TransactionCommitting;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -407,6 +409,47 @@ final class RescoreTest extends TestCase
         $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
 
         self::assertSame(['no_mx' => 2], ShieldSubmission::query()->firstOrFail()->spam_signals);
+    }
+
+    #[Test]
+    public function a_rescore_whose_commit_fails_after_noting_restores_the_note_and_the_row(): void
+    {
+        Queue::fake();
+        config()->set('form-shield.store.auto', true);
+        $this->mx->deadDomains = ['nowhere.test'];
+
+        FormShield::inspect($this->submit(['email' => 'a@nowhere.test']));
+        $job = Queue::pushedJobs()[RescoreSubmission::class][0]['job'];
+        $row = ShieldSubmission::query()->firstOrFail();
+        $before = $row->getAttributes();
+        $key = Closure::bind(static fn (Model $record): string => self::currentKey($record), null, RescoreSubmission::class)($row);
+        self::assertSame($job->pendingHash, Cache::get($key));
+
+        // The database rolls the transaction back and the commit throws, once
+        // the job has noted its result.
+        $noted = null;
+        Event::listen(TransactionCommitting::class, static function (TransactionCommitting $event) use ($key, &$noted): void {
+            $noted = Cache::get($key);
+            $event->connection->getPdo()->rollBack();
+
+            throw new RuntimeException('commit failed');
+        });
+
+        try {
+            $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+            self::fail('The commit should have thrown.');
+        } catch (RuntimeException $e) {
+            self::assertSame('commit failed', $e->getMessage());
+        }
+
+        self::assertSame('none', $noted);
+        self::assertSame($job->pendingHash, Cache::get($key));
+        self::assertEquals($before, $row->fresh()?->getAttributes());
+
+        Event::forget(TransactionCommitting::class);
+        $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        self::assertSame(['no_mx' => 2], $row->fresh()?->spam_signals);
     }
 
     #[Test]
