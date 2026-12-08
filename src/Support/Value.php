@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Support;
 
+use Illuminate\Support\Env;
+
 /**
  * Typed reads of loosely typed config values. A value of the wrong type
  * falls back to the default instead of being coerced, so a typo in
@@ -51,6 +53,23 @@ final class Value
             is_string($value) && trim($value) !== '' => filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? $default,
             default => $default,
         };
+    }
+
+    /**
+     * An on/off switch read from the environment the way 1.x's
+     * `(bool) env(...)` read it: unset is the default, and a value left empty
+     * is off, as are `off`, `no`, `false` and `0`. For the config file only:
+     * the flags 1.x cast. Readers still go through bool().
+     */
+    public static function envBool(string $name, bool $default): bool
+    {
+        $value = Env::get($name);
+
+        if ($value === null) {
+            return $default;
+        }
+
+        return is_string($value) && trim($value) === '' ? false : self::bool($value, $default);
     }
 
     /** @return list<string> */

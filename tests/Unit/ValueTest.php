@@ -32,4 +32,28 @@ final class ValueTest extends TestCase
         self::assertTrue(Value::bool(2));
         self::assertFalse(Value::bool(false, true));
     }
+
+    #[Test]
+    public function env_bool_reads_an_empty_value_as_false_and_an_unset_one_as_the_default(): void
+    {
+        $name = 'FORM_SHIELD_VALUE_TEST_FLAG';
+
+        try {
+            putenv($name);
+            self::assertTrue(Value::envBool($name, true));
+            self::assertFalse(Value::envBool($name, false));
+
+            foreach (['', ' ', 'off', 'no', 'false', '0'] as $off) {
+                putenv($name.'='.$off);
+                self::assertFalse(Value::envBool($name, true), var_export($off, true));
+            }
+
+            foreach (['on', 'yes', 'true', '1'] as $on) {
+                putenv($name.'='.$on);
+                self::assertTrue(Value::envBool($name, false), $on);
+            }
+        } finally {
+            putenv($name);
+        }
+    }
 }

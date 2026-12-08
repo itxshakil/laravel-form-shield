@@ -185,7 +185,7 @@ return [
         // unless 'options' => ['inline' => true] runs it during inspection,
         // as in 1.x. Turn it off in CI. With `inline` on, say why in
         // `options.reason`: form-shield:doctor warns until you do.
-        'no_mx' => ['enabled' => env('FORM_SHIELD_DNS_CHECK', true), 'weight' => 2, 'mode' => 'enforce', 'options' => ['reason' => null]],
+        'no_mx' => ['enabled' => Itxshakil\FormShield\Support\Value::envBool('FORM_SHIELD_DNS_CHECK', true), 'weight' => 2, 'mode' => 'enforce', 'options' => ['reason' => null]],
 
         // Off until you name the scripts your visitors write in: a message
         // whose letters are mostly in other scripts then fires. Use PCRE script
@@ -616,7 +616,7 @@ return [
     */
 
     'store' => [
-        'auto' => env('FORM_SHIELD_STORE', false),
+        'auto' => Itxshakil\FormShield\Support\Value::envBool('FORM_SHIELD_STORE', false),
 
         // Must extend Itxshakil\FormShield\Models\ShieldSubmission.
         'model' => Itxshakil\FormShield\Models\ShieldSubmission::class,

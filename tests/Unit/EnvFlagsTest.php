@@ -60,6 +60,28 @@ final class EnvFlagsTest extends TestCase
     }
 
     #[Test]
+    public function an_empty_value_turns_the_flags_1x_cast_off(): void
+    {
+        foreach (['FORM_SHIELD_DNS_CHECK' => 'signals.no_mx.enabled', 'FORM_SHIELD_STORE' => 'store.auto'] as $name => $path) {
+            putenv($name.'=');
+            $config = require __DIR__.'/../../config/form-shield.php';
+
+            self::assertFalse(Value::bool(Arr::get($config, $path), true), $name.'=');
+        }
+    }
+
+    #[Test]
+    public function an_unset_flag_keeps_its_default(): void
+    {
+        putenv('FORM_SHIELD_DNS_CHECK');
+        putenv('FORM_SHIELD_STORE');
+        $config = require __DIR__.'/../../config/form-shield.php';
+
+        self::assertTrue(Value::bool(Arr::get($config, 'signals.no_mx.enabled')));
+        self::assertFalse(Value::bool(Arr::get($config, 'store.auto'), true));
+    }
+
+    #[Test]
     public function an_off_string_turns_each_reader_off(): void
     {
         foreach (self::FLAGS as $path) {

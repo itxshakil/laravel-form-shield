@@ -122,6 +122,9 @@ FORM_SHIELD_CLASSIFIER_MODEL=...
 FORM_SHIELD_CLASSIFIER_PROVIDER=...  # for the laravel_ai driver
 ```
 
+`FORM_SHIELD_DNS_CHECK` and `FORM_SHIELD_STORE` read an empty value as off, as 1.x did, and an unset one as their default.
+The other switches read an empty value as their default.
+
 ## Artisan commands
 
 | Command | What it does |
