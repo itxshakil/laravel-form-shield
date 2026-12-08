@@ -129,9 +129,10 @@ A Livewire form on such a profile renders `<x-form-shield wire profile="contact"
 Set it at deploy to the deploy time plus `max_age_seconds`.
 During the window, a 1.x page whose script copied the token into the marker field still counts as having run the script.
 
-If you fold `form-shield.v1-overrides.php` into `config/form-shield.php`, its fallback timestamp for `tokens.legacy_until` goes with it, and the 2.0 default reads `FORM_SHIELD_LEGACY_UNTIL` with no fallback.
-Then the grace window exists only if that variable is set at deploy.
+If you fold `form-shield.v1-overrides.php` into `config/form-shield.php`, keep its `tokens.legacy_until` line.
+Drop it, and the 2.0 default reads `FORM_SHIELD_LEGACY_UNTIL` with no fallback, so the grace window exists only if that variable is set at deploy.
 Without it, every form open at the deploy is quarantined as `no_token`.
+Only the top-level `tokens.legacy_until` applies; a profile cannot set its own.
 
 ### Rotating APP_KEY
 
