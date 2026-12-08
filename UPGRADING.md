@@ -581,7 +581,7 @@ Define `FormShield::extend()` and `FormShield::policy()` calls in a service prov
 - [ ] Forms render with `profile="..."` when the profile is not `default`.
 - [ ] Every page with a shield form loads `@formShieldScripts`, once, after the form or in the layout, or no real visitor writes the marker and every submission scores `no_js`.
 - [ ] `<x-form-shield />` is the last thing before the submit button, so password managers never take the honeypot for the first text field.
-- [ ] A profile that renames its fields under `profiles.<name>.fields` passes `form-shield:doctor`, and its own code strips `FormShield::fieldNames('<name>')`.
+- [ ] A profile that renames its fields under `profiles.<name>.fields` passes `form-shield:doctor` with only its renamed-fields warning, its forms render with that profile, and its own code strips `FormShield::fieldNames('<name>')`.
 - [ ] Livewire components on a named policy define `formShieldProfile()` (recommended: it binds their tokens to the policy).
 - [ ] `APP_PREVIOUS_KEYS` holds the old key whenever you rotate `APP_KEY`.
 - [ ] `FORM_SHIELD_LEGACY_UNTIL` is set at deploy.

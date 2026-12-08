@@ -162,7 +162,7 @@ final class RescoreSubmission implements ShouldQueue
             // The lookups above can be slow. Save only if the row is still the
             // one that was scored, under a lock, and note the result there too.
             $saved = $record->getConnection()->transaction(function () use ($record, $after, $cache, &$noted): ?Model {
-                $locked = $record->newQuery()->whereKey($record->getKey())->lockForUpdate()->first();
+                $locked = $record->newQueryWithoutScopes()->whereKey($record->getKey())->lockForUpdate()->first();
 
                 if (! $locked instanceof Model || ! method_exists($locked, 'applyRescoredVerdict') || ! $this->stillCurrent($record, $locked, $cache)) {
                     return null;
@@ -210,6 +210,6 @@ final class RescoreSubmission implements ShouldQueue
 
         $columns = array_flip(self::VERDICT_COLUMNS);
 
-        return array_intersect_key($scored->getAttributes(), $columns) == array_intersect_key($locked->getAttributes(), $columns);
+        return array_intersect_key($scored->getAttributes(), $columns) === array_intersect_key($locked->getAttributes(), $columns);
     }
 }

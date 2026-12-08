@@ -23,6 +23,7 @@ use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\Hasher;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
 use Itxshakil\FormShield\Tests\Fixtures\Inquiry;
+use Itxshakil\FormShield\Tests\Fixtures\ScopedInquiry;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
@@ -562,6 +563,23 @@ final class RescoreTest extends TestCase
 
         $inquiry->save();
         Queue::assertPushed(RescoreSubmission::class, 2);
+    }
+
+    #[Test]
+    public function a_rescore_saves_on_an_app_model_whose_global_scope_hides_the_row(): void
+    {
+        Queue::fake();
+        $this->mx->deadDomains = ['nowhere.test'];
+
+        $inquiry = ScopedInquiry::createWithVerdict(['email' => 'a@nowhere.test'], FormShield::inspect($this->submit(['email' => 'a@nowhere.test'])));
+        $job = collect(Queue::pushedJobs()[RescoreSubmission::class])
+            ->map(static fn (array $pushed): RescoreSubmission => $pushed['job'])
+            ->first(static fn (RescoreSubmission $job): bool => $job->record instanceof ScopedInquiry);
+        self::assertInstanceOf(RescoreSubmission::class, $job);
+
+        $job->handle(app(Inspector::class), config(), app('events'), app('cache'));
+
+        self::assertSame(['no_mx' => 2], ScopedInquiry::query()->withoutGlobalScopes()->findOrFail($inquiry->getKey())->spam_signals);
     }
 
     #[Test]
