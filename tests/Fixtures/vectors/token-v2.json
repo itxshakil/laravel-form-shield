@@ -414,6 +414,168 @@
             "legacy_until": null,
             "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
             "previous_keys": [],
+            "name": "issue time with a non-digit",
+            "token": "v2.MTc5MTAyODhhMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw._5C35Qtif6eBRsKGNDAdtf0aLHzumP3-IUs-MGsNqBY",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "malformed",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "empty issue time",
+            "token": "v2..Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.yXmQL6-GMsQFA6r_OJIs_LalpqAkV7w7Prwed_uHyhQ",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "malformed",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "six segments",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.LM2FJzOBDFD76pPNMXoBdzvv_I1rtLpsONNM6f6Neys.AA",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "malformed",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "nonce of 17 bytes",
+            "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHyA.yvaIwQu6C3MRH2SAr1J6RqP41FEBQgf7bwwW1qHHx4E",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "malformed",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "empty profile",
+            "token": "v2.MTc5MTAyODgwMA..EBESExQVFhcYGRobHB0eHw.h9TzCKbHdH7QrX0bNyW1ko9cUVt52jw4wgGO5iwvuKw",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "wrong_profile",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "issue time at the signed 64-bit limit",
+            "token": "v2.OTIyMzM3MjAzNjg1NDc3NTgwNw.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.JcU7iFhOXxFS4skE-c4C62SA_-4JeFmY53ySCbqeOS8",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 9223372036854775807,
+                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "legacy": false,
+                    "profile": "contact"
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "issue time past the signed 64-bit limit",
+            "token": "v2.OTIyMzM3MjAzNjg1NDc3NTgwOA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.pzMWPrd2NRYWYByLU6WBpAgonjgs40GCanltgWlFf_M",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": false,
+                    "failure": "malformed",
+                    "issued_at": null,
+                    "nonce": null,
+                    "legacy": false
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
+            "name": "issue time of 20 digits with leading zeros",
+            "token": "v2.MDAwMDAwMDAwMDE3OTEwMjg4MDA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw.vy06lfQz344rYXbG8h7YFzdsAG2elgjilEFuWs5Tro4",
+            "profile": "contact",
+            "session_id": null,
+            "expected": [
+                {
+                    "valid": true,
+                    "failure": null,
+                    "issued_at": 1791028800,
+                    "nonce": "EBESExQVFhcYGRobHB0eHw",
+                    "legacy": false,
+                    "profile": "contact"
+                }
+            ]
+        },
+        {
+            "now": 1791028830,
+            "single_use": false,
+            "legacy_until": null,
+            "app_key": "base64:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+            "previous_keys": [],
             "name": "four segments",
             "token": "v2.MTc5MTAyODgwMA.Y29udGFjdA.EBESExQVFhcYGRobHB0eHw",
             "profile": "contact",

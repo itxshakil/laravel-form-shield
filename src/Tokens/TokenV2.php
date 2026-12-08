@@ -88,7 +88,7 @@ final class TokenV2
 
         [, $issued, $tokenProfile, $nonce, $mac] = array_map($this->decode(...), $parts);
 
-        if ($issued === null || ! ctype_digit($issued) || $tokenProfile === null || $nonce === null || strlen($nonce) !== 16 || $mac === null) {
+        if ($issued === null || ! self::isIssueTime($issued) || $tokenProfile === null || $nonce === null || strlen($nonce) !== 16 || $mac === null) {
             return TokenResult::failed(TokenFailure::Malformed);
         }
 
@@ -136,7 +136,23 @@ final class TokenV2
 
         $issued = $this->decode($parts[1]);
 
-        return $issued !== null && ctype_digit($issued) ? (int) $issued : null;
+        return $issued !== null && self::isIssueTime($issued) ? (int) $issued : null;
+    }
+
+    /**
+     * One or more ASCII digits (leading zeros allowed) whose value fits a
+     * signed 64-bit integer, so no port has to saturate or wrap it.
+     */
+    private static function isIssueTime(string $issued): bool
+    {
+        if (! ctype_digit($issued)) {
+            return false;
+        }
+
+        $digits = ltrim($issued, '0');
+        $max = (string) PHP_INT_MAX;
+
+        return strlen($digits) < strlen($max) || (strlen($digits) === strlen($max) && strcmp($digits, $max) <= 0);
     }
 
     /**
