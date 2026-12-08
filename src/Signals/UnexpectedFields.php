@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Signals;
 
-use Itxshakil\FormShield\Contracts\Signal;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Contracts\Evaluates;
+use Itxshakil\FormShield\Finding;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 
 /**
@@ -15,7 +16,7 @@ use Itxshakil\FormShield\Submission;
  *
  * Only runs when the profile sets `allowed_fields`.
  */
-final class UnexpectedFields implements Signal
+final class UnexpectedFields implements Evaluates
 {
     private const ALWAYS_ALLOWED = ['_token', '_method'];
 
@@ -24,7 +25,12 @@ final class UnexpectedFields implements Signal
         return 'unexpected_fields';
     }
 
-    public function fires(Submission $submission, Profile $profile): bool
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
+    {
+        return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
+    }
+
+    private function fires(Submission $submission, Policy $profile): bool
     {
         if (! is_array($profile->get('allowed_fields'))) {
             return false;
@@ -36,6 +42,7 @@ final class UnexpectedFields implements Signal
             $profile->field('honeypot'),
             $profile->field('timestamp'),
             $profile->field('js'),
+            $profile->field('behaviour'),
         ];
 
         return array_diff($submission->keys(), $allowed) !== [];

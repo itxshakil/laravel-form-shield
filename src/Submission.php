@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield;
 
 use Illuminate\Http\Request;
+use Itxshakil\FormShield\Http\RequestContext;
 
 /**
  * A read-only, hostile-input-safe view of one form submission.
@@ -23,11 +24,13 @@ final class Submission
         private readonly ?string $ip = null,
         private readonly ?string $userAgent = null,
         private readonly bool $attemptCounted = false,
+        private readonly bool $challengeSolved = false,
+        private readonly ?RequestContext $context = null,
     ) {}
 
     public static function fromRequest(Request $request): self
     {
-        return new self($request->all(), $request->ip(), $request->userAgent());
+        return new self($request->all(), $request->ip(), $request->userAgent(), context: RequestContext::fromRequest($request));
     }
 
     /**
@@ -107,7 +110,40 @@ final class Submission
      */
     public function withAttemptCounted(): self
     {
-        return new self($this->data, $this->ip, $this->userAgent, true);
+        return new self($this->data, $this->ip, $this->userAgent, true, $this->challengeSolved, $this->context);
+    }
+
+    /**
+     * A copy marked as the replay or resubmission of a challenge the sender
+     * solved. The inspector treats its sender as human, skips the token
+     * checks the first pass already made, and allows it unless a hard
+     * finding fires.
+     *
+     * @internal Set by FormShield after consuming a single-use solved marker.
+     */
+    public function withChallengeSolved(): self
+    {
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, true, $this->context);
+    }
+
+    /**
+     * A copy carrying the headers of the request it came with, for a
+     * submission built from other input than the request body (Livewire).
+     */
+    public function withRequestContext(RequestContext $context): self
+    {
+        return new self($this->data, $this->ip, $this->userAgent, $this->attemptCounted, $this->challengeSolved, $context);
+    }
+
+    /** The request headers the signals read, or null when the submission wasn't built from a live request. */
+    public function context(): ?RequestContext
+    {
+        return $this->context;
+    }
+
+    public function challengeSolved(): bool
+    {
+        return $this->challengeSolved;
     }
 
     public function attemptCounted(): bool

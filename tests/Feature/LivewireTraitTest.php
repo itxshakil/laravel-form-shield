@@ -6,10 +6,12 @@ namespace Itxshakil\FormShield\Tests\Feature;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Itxshakil\FormShield\Finding;
 use Itxshakil\FormShield\Livewire\WithFormShield;
 use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
 use Itxshakil\FormShield\Tests\Fixtures\User;
 use Itxshakil\FormShield\Tests\TestCase;
+use Itxshakil\FormShield\Token;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
 
@@ -62,8 +64,43 @@ final class LivewireTraitTest extends TestCase
         $component = $this->makeComponent();
         $component->mountWithFormShield();
 
-        self::assertSame(['form_reference', '_fs_started', '_fs_js'], array_keys($component->formShield));
+        self::assertSame(['form_reference', '_fs_started', '_fs_js', '_fs_behaviour'], array_keys($component->formShield));
         self::assertNotSame('', $component->formShield['_fs_started']);
+    }
+
+    #[Test]
+    public function a_renamed_profile_mints_and_reads_its_own_names(): void
+    {
+        config()->set('form-shield.profiles.contact', ['fields' => ['honeypot' => 'website', 'js' => 'js_marker']]);
+        $component = new class
+        {
+            use WithFormShield;
+
+            public string $name = 'Bot';
+
+            public function all(): array
+            {
+                return ['name' => $this->name, 'formShield' => $this->formShield];
+            }
+
+            protected function formShieldProfile(): string
+            {
+                return 'contact';
+            }
+
+            public function save(): Verdict
+            {
+                return $this->inspectFormShield();
+            }
+        };
+        $component->mountWithFormShield();
+
+        self::assertSame(['website', '_fs_started', 'js_marker', '_fs_behaviour'], array_keys($component->formShield));
+
+        $component->formShield['website'] = 'http://spam.example';
+        $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0']));
+
+        self::assertContains('honeypot', $component->save()->reasons());
     }
 
     #[Test]
@@ -78,6 +115,140 @@ final class LivewireTraitTest extends TestCase
         $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0']));
 
         self::assertTrue($component->save()->passes());
+    }
+
+    #[Test]
+    public function the_behaviour_summary_and_request_headers_reach_the_signals(): void
+    {
+        $component = $this->makeComponent();
+        $component->mountWithFormShield();
+        $component->arm();
+        $component->formShield['_fs_behaviour'] = 'v1.400.0.1';
+
+        Carbon::setTestNow(Carbon::now()->addSeconds(20));
+
+        $this->app->instance('request', Request::create('https://shop.test/livewire/update', 'POST', server: [
+            'HTTP_USER_AGENT' => 'Mozilla/5.0',
+            'HTTP_ORIGIN' => 'https://elsewhere.test',
+            'HTTP_ACCEPT_LANGUAGE' => 'en',
+        ]));
+
+        $verdict = $component->save();
+        $signals = array_map(static fn (Finding $finding): string => $finding->signal, $verdict->findings);
+
+        self::assertContains('behaviour', $signals);
+        self::assertContains('header_mismatch', $signals);
+        self::assertTrue($verdict->passes());
+    }
+
+    #[Test]
+    public function a_component_with_a_named_profile_mints_inspects_and_resets_for_it(): void
+    {
+        config(['form-shield.profiles.contact' => []]);
+
+        $component = new class
+        {
+            use WithFormShield;
+
+            public string $name = 'Jane Doe';
+
+            public string $email = 'jane@example.com';
+
+            public string $message = 'I would like to ask about your VPS plans please.';
+
+            public function all(): array
+            {
+                return ['name' => $this->name, 'email' => $this->email, 'message' => $this->message];
+            }
+
+            protected function formShieldProfile(): string
+            {
+                return 'contact';
+            }
+
+            public function save(): Verdict
+            {
+                return $this->inspectFormShield();
+            }
+
+            public function reset(): void
+            {
+                $this->resetFormShield();
+            }
+        };
+
+        $component->mountWithFormShield();
+        $component->formShield['_fs_js'] = Token::marker($component->formShield['_fs_started']);
+        Carbon::setTestNow(Carbon::now()->addSeconds(20));
+        $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0']));
+
+        $verdict = $component->save();
+
+        self::assertSame('contact', $verdict->profile);
+        self::assertTrue($verdict->passes(), json_encode($verdict));
+
+        $component->reset();
+
+        self::assertSame('contact', base64_decode(strtr(explode('.', $component->formShield['_fs_started'])[2], '-_', '+/')));
+    }
+
+    #[Test]
+    public function an_unchanged_1x_component_naming_its_policy_keeps_passing(): void
+    {
+        config(['form-shield.profiles.contact' => []]);
+
+        // No formShieldProfile(): mount minted a `default` token, as 1.x components do.
+        $component = $this->makeComponent();
+        $component->mountWithFormShield();
+        $component->formShield['_fs_js'] = Token::marker($component->formShield['_fs_started']);
+        Carbon::setTestNow(Carbon::now()->addSeconds(20));
+        $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0']));
+
+        $verdict = $component->save('contact');
+
+        self::assertSame('contact', $verdict->profile);
+        self::assertTrue($verdict->passes(), json_encode($verdict));
+    }
+
+    #[Test]
+    public function a_component_that_names_its_policy_accepts_a_default_token_but_not_another_policys(): void
+    {
+        config(['form-shield.profiles.contact' => []]);
+
+        $component = new class
+        {
+            use WithFormShield;
+
+            public function all(): array
+            {
+                return ['name' => 'Jane Doe', 'email' => 'jane@example.com', 'message' => 'I would like to ask about your VPS plans please.'];
+            }
+
+            protected function formShieldProfile(): string
+            {
+                return 'contact';
+            }
+
+            public function save(): Verdict
+            {
+                return $this->inspectFormShield();
+            }
+        };
+        $component->mountWithFormShield();
+
+        // A token for another named policy is refused.
+        $component->formShield = \Itxshakil\FormShield\Facades\FormShield::fields('newsletter');
+        $component->formShield['_fs_js'] = Token::marker($component->formShield['_fs_started']);
+        Carbon::setTestNow(Carbon::now()->addSeconds(20));
+        self::assertSame('no_token', $component->save()->reason);
+
+        // A default token, from an unbound form, is accepted and labelled.
+        $component->formShield = \Itxshakil\FormShield\Facades\FormShield::fields('default');
+        $component->formShield['_fs_js'] = Token::marker($component->formShield['_fs_started']);
+        Carbon::setTestNow(Carbon::now()->addSeconds(20));
+        $verdict = $component->save();
+        self::assertTrue($verdict->passes(), (string) json_encode($verdict));
+        self::assertContains(Finding::UNBOUND_TOKEN, array_map(static fn (Finding $finding): string => $finding->signal, $verdict->findings));
     }
 
     #[Test]

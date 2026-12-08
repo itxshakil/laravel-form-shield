@@ -5,17 +5,23 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Signals;
 
 use Closure;
-use Itxshakil\FormShield\Contracts\Signal;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Contracts\Evaluates;
+use Itxshakil\FormShield\Finding;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 
-/** @internal Wraps a closure registered through FormShield::extend(). */
-final class ClosureSignal implements Signal
+/**
+ * @internal Wraps a closure registered through FormShield::extend() or extendHard().
+ *
+ * The closure returns whether the signal fires, or its own Finding (or null).
+ */
+final class ClosureSignal implements Evaluates
 {
-    /** @param Closure(Submission, Profile): bool $callback */
+    /** @param Closure(Submission, Policy): (bool|Finding|null) $callback */
     public function __construct(
         private readonly string $name,
         private readonly Closure $callback,
+        private readonly ?int $fallbackWeight = null,
     ) {}
 
     public function name(): string
@@ -23,8 +29,14 @@ final class ClosureSignal implements Signal
         return $this->name;
     }
 
-    public function fires(Submission $submission, Profile $profile): bool
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
     {
-        return (bool) ($this->callback)($submission, $profile);
+        $result = ($this->callback)($submission, $profile);
+
+        if ($result instanceof Finding) {
+            return $result;
+        }
+
+        return $result ? new Finding($this->name, $profile->configuredWeight($this->name) ?? $this->fallbackWeight ?? 0) : null;
     }
 }

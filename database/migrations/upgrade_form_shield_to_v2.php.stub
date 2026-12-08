@@ -1,0 +1,71 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Upgrades the 1.x built-in submissions log to 2.0: the hashed identifier
+ * columns, the v2 verdict columns and their indexes. It also creates the
+ * local reputation table, which the `campaign` signal needs.
+ *
+ * Every step checks first, so it is safe to run on a table that is already
+ * partly or fully upgraded. Existing rows are kept, and read as they did in
+ * 1.x: spam_action stays null, so the outcome comes from is_spam, and
+ * spam_profile is copied from the 1.x profile column. Their raw `ip` and
+ * `email` values are left in place; clear them yourself once you no longer
+ * need them, and leave `store.raw_identifiers` off for new rows.
+ */
+return new class extends Migration
+{
+    private const string TABLE = 'form_shield_submissions';
+
+    private const string REPUTATION_TABLE = 'form_shield_reputation';
+
+    public function up(): void
+    {
+        if (! Schema::hasTable(self::REPUTATION_TABLE)) {
+            Schema::create(self::REPUTATION_TABLE, static function (Blueprint $table): void {
+                $table->reputationColumns();
+            });
+        }
+
+        if (! Schema::hasTable(self::TABLE)) {
+            return;
+        }
+
+        Schema::table(self::TABLE, static function (Blueprint $table): void {
+            foreach (['ip_hash', 'network_hash', 'email_hash'] as $column) {
+                if (! Schema::hasColumn(self::TABLE, $column)) {
+                    $table->string($column, 64)->nullable();
+                }
+            }
+
+            foreach (['network_hash', 'email_hash'] as $column) {
+                if (! Schema::hasColumn(self::TABLE, $column) || ! Schema::hasIndex(self::TABLE, [$column])) {
+                    $table->index($column);
+                }
+            }
+
+            if (! Schema::hasIndex(self::TABLE, ['created_at'])) {
+                $table->index('created_at');
+            }
+
+            $table->upgradeSpamColumns();
+        });
+
+        // Only rows that still carry the column default: new rows already match.
+        DB::connection($this->getConnection())->table(self::TABLE)
+            ->where('spam_profile', 'default')
+            ->where('profile', '!=', 'default')
+            ->update(['spam_profile' => DB::raw('profile')]);
+    }
+
+    public function down(): void
+    {
+        // Not reversible: the columns were re-typed in place, and dropping the
+        // new ones would lose the hashes. The reputation table is kept for the
+        // same reason: it holds what the package learned.
+    }
+};

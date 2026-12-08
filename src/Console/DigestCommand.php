@@ -11,31 +11,41 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Notification;
 use Itxshakil\FormShield\Console\Concerns\ResolvesVerdictModel;
+use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\Reason;
+use Itxshakil\FormShield\Finding;
+use Itxshakil\FormShield\FormShield;
+use Itxshakil\FormShield\Notifications\DigestPoster;
 use Itxshakil\FormShield\Notifications\QuarantineDigest;
+use Itxshakil\FormShield\Policy;
+use Itxshakil\FormShield\Reporting\Precision;
 use Itxshakil\FormShield\Support\Value;
+use RuntimeException;
 use Stringable;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 
 /**
- * Mails a summary of the submissions quarantined in the last day, so a real
- * person caught by mistake gets found. Nothing is sent when nothing new was
- * quarantined.
+ * Sends a summary of the submissions quarantined in the last day, by mail,
+ * to Slack or to a webhook, so a real person caught by mistake gets found.
+ * Nothing is sent when nothing new was quarantined.
  */
 final class DigestCommand extends Command
 {
     use ResolvesVerdictModel;
 
+    private const CHANNELS = ['mail', 'slack', 'webhook'];
+
     protected $signature = 'form-shield:digest
         {model? : The Eloquent model that stores submissions (uses HasSpamVerdict). Defaults to the built-in log}
         {--hours=24 : How far back to look}
-        {--to=* : Who gets it. Defaults to digest.to}
+        {--channel=* : Where it goes: mail, slack or webhook. Repeat for several. Defaults to mail}
+        {--to=* : Who gets the mail. Defaults to digest.to}
         {--without-global-scopes : Read every row, even ones a global scope on the model hides}
         {--dry-run : Print the summary instead of sending it}';
 
-    protected $description = 'Mail a summary of recently quarantined submissions, so false positives get reviewed';
+    protected $description = 'Send a summary of recently quarantined submissions by mail, Slack or webhook, so false positives get reviewed';
 
-    public function handle(Config $config): int
+    public function handle(Config $config, FormShield $shield, DigestPoster $poster): int
     {
         $model = $this->verdictModel();
 
@@ -43,35 +53,40 @@ final class DigestCommand extends Command
             return self::FAILURE;
         }
 
-        $hours = max(1, (int) $this->option('hours'));
-        $recipients = $this->recipients($config);
+        $channels = $this->channels();
+        $dryRun = (bool) $this->option('dry-run');
 
-        if ($recipients === [] && ! $this->option('dry-run')) {
-            $this->error('No recipients. Set FORM_SHIELD_DIGEST_TO (digest.to), or pass --to.');
-
+        if ($channels === null || (! $dryRun && ! $this->configured($config, $channels))) {
             return self::FAILURE;
         }
+
+        $hours = max(1, (int) $this->option('hours'));
+        $recipients = $this->recipients($config);
 
         $instance = new $model;
         $since = Carbon::now()->subHours($hours);
 
         $reasons = [];
         $signals = [];
+        $policies = [];
+        $hasPolicy = ColumnProbe::has($instance, 'spam_profile');
 
         $this->waitingForReview($model)
             ->where($instance->qualifyColumn($instance->getCreatedAtColumn() ?? 'created_at'), '>=', $since)
-            ->select([$instance->getKeyName(), 'spam_reason', 'spam_signals'])
-            ->chunkById(1000, function ($rows) use (&$reasons, &$signals): void {
+            ->select([$instance->getKeyName(), 'spam_reason', 'spam_signals', ...($hasPolicy ? ['spam_profile'] : [])])
+            ->chunkById(1000, function ($rows) use (&$reasons, &$signals, &$policies): void {
                 foreach ($rows as $row) {
                     $reason = Value::string($row->getAttribute('spam_reason'), 'unknown');
                     $reasons[$reason] = ($reasons[$reason] ?? 0) + 1;
+                    $policy = Value::string($row->getAttribute('spam_profile')) ?: Precision::DEFAULT_POLICY;
+                    $policies[$policy] = ($policies[$policy] ?? 0) + 1;
 
                     if ($reason !== Reason::Score->value) {
                         continue;
                     }
 
                     foreach (Value::map($row->getAttribute('spam_signals')) as $signal => $weight) {
-                        if (Value::int($weight) > 0) {
+                        if (Value::int($weight) > 0 && Finding::reportedSignal((string) $signal) === null) {
                             $signals[(string) $signal] = ($signals[(string) $signal] ?? 0) + 1;
                         }
                     }
@@ -79,6 +94,7 @@ final class DigestCommand extends Command
             });
 
         $quarantined = array_sum($reasons);
+        $wouldHave = $quarantined === 0 ? [] : $this->wouldHave($model, $instance, $since);
 
         if ($quarantined === 0) {
             $this->components->info(sprintf('Nothing quarantined in the last %d hours. No digest sent.', $hours));
@@ -96,19 +112,137 @@ final class DigestCommand extends Command
             $signals,
             $hours,
             Value::string($config->get('form-shield.digest.review_url')) ?: null,
+            $wouldHave,
+            $this->threats($shield, $policies),
         );
 
-        if ($this->option('dry-run')) {
+        if ($dryRun) {
             $this->printSummary($digest);
 
             return self::SUCCESS;
         }
 
-        Notification::route('mail', $recipients)->notify($digest);
+        $failed = false;
 
-        $this->components->info(sprintf('Digest of %d quarantined sent to %s.', $quarantined, implode(', ', $recipients)));
+        foreach ($channels as $channel) {
+            try {
+                $this->deliver($channel, $digest, $poster, $config, $recipients);
+                $this->components->info(sprintf('Digest of %d quarantined sent by %s.', $quarantined, $channel));
+            } catch (RuntimeException $e) {
+                $this->components->error(sprintf('The %s digest failed: %s.', $channel, $e->getMessage()));
+                $failed = true;
+            }
+        }
 
-        return self::SUCCESS;
+        return $failed ? self::FAILURE : self::SUCCESS;
+    }
+
+    /**
+     * @param  list<string>  $recipients
+     *
+     * @throws RuntimeException
+     */
+    private function deliver(string $channel, QuarantineDigest $digest, DigestPoster $poster, Config $config, array $recipients): void
+    {
+        match ($channel) {
+            'slack' => $poster->slack($digest, Value::string($config->get('form-shield.digest.slack_webhook_url'))),
+            'webhook' => $poster->webhook($digest, Value::string($config->get('form-shield.digest.webhook_url')), Value::string($config->get('form-shield.digest.webhook_secret')) ?: null),
+            default => Notification::route('mail', $recipients)->notify($digest),
+        };
+    }
+
+    /** @return list<string>|null The chosen channels, or null after reporting an unknown one. */
+    private function channels(): ?array
+    {
+        $channels = array_values(array_unique(Value::strings($this->option('channel')) ?: ['mail']));
+
+        foreach ($channels as $channel) {
+            if (! in_array($channel, self::CHANNELS, true)) {
+                $this->error(sprintf('Unknown channel [%s]. Use mail, slack or webhook.', $channel));
+
+                return null;
+            }
+        }
+
+        return $channels;
+    }
+
+    /** @param  list<string>  $channels */
+    private function configured(Config $config, array $channels): bool
+    {
+        $missing = [
+            'mail' => [$this->recipients($config) !== [], 'No recipients. Set FORM_SHIELD_DIGEST_TO (digest.to), or pass --to.'],
+            'slack' => [Value::string($config->get('form-shield.digest.slack_webhook_url')) !== '', 'No Slack webhook. Set FORM_SHIELD_DIGEST_SLACK_WEBHOOK_URL (digest.slack_webhook_url).'],
+            'webhook' => [Value::string($config->get('form-shield.digest.webhook_url')) !== '', 'No webhook URL. Set FORM_SHIELD_DIGEST_WEBHOOK_URL (digest.webhook_url).'],
+        ];
+
+        $ok = true;
+
+        foreach ($channels as $channel) {
+            if (! $missing[$channel][0]) {
+                $this->error($missing[$channel][1]);
+                $ok = false;
+            }
+        }
+
+        return $ok;
+    }
+
+    /**
+     * How often each report-only rule fired in the window, over every row,
+     * not only the quarantined ones: a would-be challenge or rate limit lets
+     * the submission through.
+     *
+     * @param  class-string<Model>  $model
+     * @return array<string, int>
+     */
+    private function wouldHave(string $model, Model $instance, Carbon $since): array
+    {
+        $counts = [];
+
+        $model::query()
+            ->when((bool) $this->option('without-global-scopes'), static fn (Builder $query): Builder => $query->withoutGlobalScopes())
+            ->where($instance->qualifyColumn($instance->getCreatedAtColumn() ?? 'created_at'), '>=', $since)
+            ->select([$instance->getKeyName(), 'spam_signals'])
+            ->chunkById(1000, function ($rows) use (&$counts): void {
+                foreach ($rows as $row) {
+                    foreach (array_keys(Value::map($row->getAttribute('spam_signals'))) as $name) {
+                        if (in_array($name, Finding::WOULD_HAVE, true)) {
+                            $counts[$name] = ($counts[$name] ?? 0) + 1;
+                        }
+                    }
+                }
+            });
+
+        arsort($counts);
+
+        return $counts;
+    }
+
+    /**
+     * Quarantined rows per OWASP threat their policy names, most first, or
+     * none at all when no policy names one.
+     *
+     * @param  array<string, int>  $policies  Quarantined rows per policy.
+     * @return array<string, int>
+     */
+    private function threats(FormShield $shield, array $policies): array
+    {
+        $threats = [];
+
+        foreach ($policies as $policy => $count) {
+            $id = $shield->profile((string) $policy)->threat();
+            $label = $id === null ? Precision::NO_THREAT : $id.' '.Policy::THREATS[$id];
+            $threats[$label] = ($threats[$label] ?? 0) + $count;
+        }
+
+        if (array_keys($threats) === [Precision::NO_THREAT]) {
+            return [];
+        }
+
+        arsort($threats);
+
+        return $threats;
     }
 
     /**

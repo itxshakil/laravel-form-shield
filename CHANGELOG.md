@@ -6,6 +6,99 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-08
+
+The 2.0 line.
+Read [UPGRADING.md](UPGRADING.md) before you move a 1.x app: `composer require itxshakil/laravel-form-shield:^2.0`, `php artisan form-shield:upgrade`, `php artisan migrate`.
+
+### Added
+- `php artisan form-shield:upgrade` moves a 1.x app to 2.0: it backs up and rewrites the config, generates `FORM_SHIELD_HASH_KEY`, writes the table migrations, and lists the code that still uses a 1.x name.
+  The 1.x settings go in `form-shield.v1-overrides.php` in the project root, laid over the new config while it exists, with lists replaced whole and each `env()` call kept on its own key.
+  The backup goes to `storage/app/form-shield/form-shield.v1.php`, and the 1.x token window reads `FORM_SHIELD_LEGACY_UNTIL`, to be set at deploy.
+  A Rector set (`FormShieldSetList::V2`) rewrites the common code changes.
+- Challenges: a policy with a challenge band (`challengeAbove()`, `quarantineAbove()`) parks a grey-zone submission, answers with a challenge, and replays the original submission once it is solved.
+  Drivers: a self-hosted proof of work (ALTCHA compatible, the default), Turnstile, hCaptcha and Friendly Captcha.
+  Solving waives the challenge band only: the replay is scored again, keeps the visitor's address, and still quarantines in the quarantine band.
+  A Livewire re-run or an upload resubmission gets a single-use pass, kept server-side and bound to the policy, the scored input and the session.
+  `FormShield::respond()` returns the challenge response for controllers that do not use the middleware.
+- Escalating bans (`bans`, `banAfter()`), and a per-form cap, `rate_limits.per_form_per_minute`.
+  A banned sender is counted against the caps like anyone, and its verdicts are not logged.
+- Held actions: `$verdict->unlessSpam()` holds a side effect on a quarantined record, and `markAsHam()` runs it once the review is committed.
+  Each held entry is signed with a key derived from `FORM_SHIELD_HASH_KEY` and checked before it is unserialised.
+  New `spam_held` column and `SubmissionReleased` event.
+- Report-only mode (`report_only`, `reportOnly()`) for challenges, bans and rate limits.
+  It records `would_*` findings, and `form-shield:report` and the digest show them.
+- Verdicts carry an `action`, an `actor` and every `findings` entry, and `passes()` is true only for `Action::Allow`.
+- Fluent per-form policies: `FormShield::policy('contact')->threshold(5)->signal(...)`, plus `policyUsing()` to choose the policy per request and `cachePrefixUsing()` to separate tenants.
+  A form rendered without a profile is minted for the policy the resolver picks.
+- Livewire components name their policy in `formShieldProfile()`, used by mount, reset and inspection.
+  A 1.x component that only passes a name to `inspectFormShield()` keeps working with its `default` token.
+- One `signals` config block per signal (`enabled`, `weight`, `mode`, `options`).
+  `mode: report` records a signal's findings without letting them count, and a signal that throws no longer fails the request.
+- Tokens are versioned and signed, bound to the profile, and verified against `APP_PREVIOUS_KEYS`.
+  A token minted for `default` is still accepted on any policy, as every 1.x token was, and records a weight-0 `unbound_token` finding so `form-shield:report` shows the unbound forms.
+  A token no key verifies is quarantined as `no_token`.
+  `tokens.bind_session`, `tokens.single_use` and `tokens.legacy_until` are new.
+- A queued re-score (`RescoreSubmission`, `SubmissionRescored`) runs the networked checks on a saved record, from a redacted `SubmissionSnapshot`, and leaves reviewed rows alone.
+- New events: `SubmissionThrottled`, `SignalFailed`, `SubmissionRescored` and `SubmissionReleased`.
+- Storage: the `spam_action`, `spam_actor`, `spam_profile`, `spam_campaign` and `spam_held` columns, keyed hashes of the IP, network and email (`FORM_SHIELD_HASH_KEY`), a `Recorder` contract, and `form-shield:columns --upgrade`.
+- Client v2: the endpoint returns `names`, `values` and `expires_at`, and the script re-arms forms after restores and navigation and refreshes tokens before they expire.
+  The module will be published to npm as `@itxshakil/form-shield`, with types for the client and `challenge.js`.
+  The challenge solver runs in a Web Worker (`worker-src blob:`) and on the page where a worker is refused.
+- Verified agents (experimental): Web Bot Auth signatures (Ed25519, `draft-ietf-webbotauth-httpsig-protocol-01`) are checked against the agent's key directory.
+  `agent_policy` is `score` by default; `allowAgents([...])`, `scoreAgents()` and `blockAgents()` set it per policy.
+  Only agents named in `allowed_agents` skip `no_js` and `too_fast`: a valid signature proves key ownership, not trust.
+  The key directory fetch pins DNS, refuses redirects and private addresses, and caps the body at 64 KB.
+- Edge adapters read Cloudflare bot scores and Vercel BotID verdicts, only from a trusted proxy that sends the shared `edge.secret`.
+  New `edge_bot_score` signal, in report mode.
+- New signals:
+  - `campaign`: near-duplicate messages from several senders, found with a SimHash fingerprint;
+  - `injection_like`: a weight-0 label for text that reads like an attempt to steer a language model, read with `$verdict->injectionLike()`;
+  - `header_mismatch` and `behaviour`, both in report mode;
+  - `reputation`: a local, decaying score learned from `markAsSpam()` and `markAsHam()`, in report mode, stored in the new `form_shield_reputation` table.
+- An AI classifier (experimental, off by default) scores grey-zone submissions through `laravel/ai` or any OpenAI-compatible endpoint.
+  It sends redacted text only, and stops at a monthly spending cap.
+- `php artisan form-shield:tune` proposes weights from the precision of each signal in the report, and `--write` puts them in the overrides file.
+- `php artisan form-shield:privacy:export` and `form-shield:privacy:erase` answer access and erasure requests for an email address.
+  Retention is set per policy, and `docs/privacy.md` lists every outbound call.
+- A Laravel Pulse card for actions, reasons and campaigns.
+- `form-shield:digest --channel=slack` and `--channel=webhook`; a webhook body is signed with `webhook_secret`.
+- Form descriptions (experimental, off by default): `Policy::describe()` adds WebMCP attributes to a form and serves its description at `/.well-known/form-shield/{policy}`.
+- `docs/protocol.md` specifies the token, marker, proof of work and fingerprint formats, with JSON test vectors, for ports to other languages.
+- `docs/owasp.md` maps the package to the OWASP automated threats and ASVS.
+- Doctor checks for the hash key, `APP_PREVIOUS_KEYS`, the 1.x token window, `no_mx` without storage, challenge drivers, challenge bands and the new columns.
+
+### Changed
+- PHP 8.3, `ext-sodium` and `ext-mbstring` are required, with Laravel 12.71 or 13.45 and later.
+- The timestamp token is `v2.<issued_at>.<profile>.<nonce>.<mac>`, and the JS marker is `sha256("form-shield-marker:" + token)`.
+- `SubmissionInspected` and `SubmissionQuarantined` carry a `SubmissionSnapshot` and fire after storage.
+- `VerdictStatus` has a `Challenge` case, so an exhaustive `match` on it needs a new arm.
+- An undefined profile falls back to `default` with one logged warning, where it threw.
+- The built-in log stores keyed hashes by default.
+  Set `store.raw_identifiers` to keep the raw IP and email.
+- `foreign_script` is off until you name the scripts your visitors write in.
+- The MX check, and any `DeferredSignal`, never runs before the response: it runs in a queued re-score once the verdict is saved on a record.
+  Set `options.inline` on a signal to run it during inspection, as in 1.x.
+- Rate limit, exemption and duplicate cache keys hold keyed hashes, and the caps and bans use `cache_store` when it is set.
+- `form-shield:report --profile` filters on the stored policy name, and reads every row without it.
+- A hard-flagged verdict lists the soft findings too, and the stateful soft signals run on it.
+- `FormShield::extend()` closures receive a `Policy`, may return a `Finding`, and no longer write to the config.
+
+### Removed
+- The 1.x top-level keys `weights`, `allowed_scripts`, `busy_network_after`, `email_dns_check`, `disposable_domains`, `disposable_domains_file` and `content` are gone from the package config.
+  A published config that still has them is read.
+- The `fields` key of the fields endpoint response, now `values`.
+
+### Fixed
+- Under Octane, the disposable domain list, the signal registry and the shield script were cached for the life of the worker.
+  They are now reread when the file changes, or resolved per request.
+- A column added by a migration after a worker booted is picked up without a restart.
+
+### Upgrading
+See [UPGRADING.md](UPGRADING.md).
+The 1.x `Verdict` accessors (`status`, `reason`, `signals`, `isSpam`, `isExpired`, `isRateLimited`) stay as deprecated shims, and the 1.x config keys are still read.
+Forms rendered before the upgrade keep working until `tokens.legacy_until`.
+
 ## [1.4.1] - 2026-12-01
 
 ### Fixed
@@ -164,7 +257,8 @@ First release. It ships what was planned as 1.0, 1.1 and 1.2 in a single version
 - Per-profile daily and global hourly caps per IP, with an IPv4/IPv6 CIDR allowlist and a `rate_limited` verdict (a 429 from the middleware).
 - Events: `SubmissionInspected`, `SubmissionQuarantined`, `SubmissionReviewed`.
 
-[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.1...v2.0.0
 [1.4.1]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.1...v1.3.0

@@ -25,6 +25,8 @@ final class InstallCommandTest extends TestCase
 
         $this->database = sys_get_temp_dir().'/form-shield-'.bin2hex(random_bytes(4));
         $this->app->useDatabasePath($this->database);
+        mkdir($this->database);
+        $this->app->useEnvironmentPath($this->database);
 
         Schema::create('inquiries', static function (Blueprint $table): void {
             $table->id();
@@ -44,6 +46,17 @@ final class InstallCommandTest extends TestCase
     private function migrations(): array
     {
         return array_map(basename(...), glob($this->database.'/migrations/*.php') ?: []);
+    }
+
+    /** @return list<string> The migrations for verdict storage, without the reputation table's, which every install writes. */
+    private function storageMigrations(): array
+    {
+        $names = $this->migrations();
+        $storage = array_values(array_filter($names, static fn (string $name): bool => ! str_ends_with($name, '_create_form_shield_reputation_table.php')));
+
+        self::assertCount(count($storage) + 1, $names, 'The reputation table migration is written once.');
+
+        return $storage;
     }
 
     #[Test]
@@ -82,7 +95,8 @@ final class InstallCommandTest extends TestCase
             ->expectsOutputToContain('Re-run with --table=<your_table> or --log')
             ->assertSuccessful();
 
-        self::assertSame([], $this->migrations());
+        self::assertSame([], $this->storageMigrations());
+        self::assertFalse(Schema::hasTable('form_shield_reputation'));
     }
 
     #[Test]
@@ -95,9 +109,10 @@ final class InstallCommandTest extends TestCase
             ->expectsOutputToContain('Inquiry::createWithVerdict($data, $verdict);')
             ->assertSuccessful();
 
-        self::assertCount(1, $this->migrations());
-        self::assertStringEndsWith('_add_spam_columns_to_inquiries_table.php', $this->migrations()[0]);
+        self::assertCount(1, $this->storageMigrations());
+        self::assertStringEndsWith('_add_spam_columns_to_inquiries_table.php', $this->storageMigrations()[0]);
         self::assertTrue(Schema::hasColumn('inquiries', 'is_spam'));
+        self::assertTrue(Schema::hasTable('form_shield_reputation'));
     }
 
     #[Test]
@@ -121,14 +136,28 @@ final class InstallCommandTest extends TestCase
             ->expectsOutputToContain('FormShield::record($request, $verdict);')
             ->assertSuccessful();
 
-        self::assertCount(1, $this->migrations());
-        self::assertStringEndsWith('_create_form_shield_submissions_table.php', $this->migrations()[0]);
+        self::assertCount(1, $this->storageMigrations());
+        self::assertStringEndsWith('_create_form_shield_submissions_table.php', $this->storageMigrations()[0]);
         self::assertFalse(Schema::hasTable('form_shield_submissions'));
     }
 
     #[Test]
-    public function skipping_writes_no_migration_and_asks_nothing_more(): void
+    public function skipping_storage_still_sets_up_the_reputation_table(): void
     {
+        $this->artisan('form-shield:install')
+            ->expectsChoice(InstallCommand::STORAGE_QUESTION, StorageOption::Skip->label(), StorageOption::labels())
+            ->expectsConfirmation('Run migrations now?', 'yes')
+            ->assertSuccessful();
+
+        self::assertSame([], $this->storageMigrations());
+        self::assertTrue(Schema::hasTable('form_shield_reputation'));
+    }
+
+    #[Test]
+    public function skipping_storage_with_the_reputation_table_in_place_asks_nothing_more(): void
+    {
+        (require __DIR__.'/../../database/migrations/create_form_shield_reputation_table.php.stub')->up();
+
         $this->artisan('form-shield:install')
             ->expectsChoice(InstallCommand::STORAGE_QUESTION, StorageOption::Skip->label(), StorageOption::labels())
             ->assertSuccessful();
@@ -142,9 +171,10 @@ final class InstallCommandTest extends TestCase
         $this->artisan('form-shield:install', ['--table' => 'inquiries', '--log' => true, '--migrate' => true])
             ->assertSuccessful();
 
-        self::assertCount(2, $this->migrations());
+        self::assertCount(2, $this->storageMigrations());
         self::assertTrue(Schema::hasColumn('inquiries', 'is_spam'));
         self::assertTrue(Schema::hasTable('form_shield_submissions'));
+        self::assertTrue(Schema::hasTable('form_shield_reputation'));
     }
 
     #[Test]
@@ -177,9 +207,10 @@ final class InstallCommandTest extends TestCase
             ->expectsOutputToContain('does not exist yet, so the migration was not run')
             ->assertSuccessful();
 
-        // Neither migration ran: `migrate` would have hit the missing table.
-        self::assertCount(2, $this->migrations());
+        // No migration ran: `migrate` would have hit the missing table.
+        self::assertCount(2, $this->storageMigrations());
         self::assertFalse(Schema::hasTable('form_shield_submissions'));
+        self::assertFalse(Schema::hasTable('form_shield_reputation'));
     }
 
     #[Test]
@@ -190,7 +221,7 @@ final class InstallCommandTest extends TestCase
             ->expectsOutputToContain('already in database/migrations')
             ->assertSuccessful();
 
-        self::assertCount(1, $this->migrations());
+        self::assertCount(1, $this->storageMigrations());
     }
 
     #[Test]
@@ -216,6 +247,24 @@ final class InstallCommandTest extends TestCase
         try {
             self::assertCount(1, $published);
             self::assertStringNotContainsString('2026_01_01_000000', $published[0]);
+        } finally {
+            array_map(unlink(...), $published);
+        }
+    }
+
+    #[Test]
+    public function the_reputation_migration_can_also_be_published_with_vendor_publish(): void
+    {
+        $targets = ServiceProvider::pathsToPublish(FormShieldServiceProvider::class, 'form-shield-reputation-migration');
+        $directory = dirname((string) array_values($targets)[0]);
+        $before = glob($directory.'/*_create_form_shield_reputation_table.php') ?: [];
+
+        $this->artisan('vendor:publish', ['--tag' => 'form-shield-reputation-migration'])->assertSuccessful();
+
+        $published = array_values(array_diff(glob($directory.'/*_create_form_shield_reputation_table.php') ?: [], $before));
+
+        try {
+            self::assertCount(1, $published);
         } finally {
             array_map(unlink(...), $published);
         }

@@ -19,7 +19,7 @@ return new class extends Migration
             return;
         }
 
-        Schema::table('form_shield_submissions', function (Blueprint $table) {
+        Schema::table('form_shield_submissions', static function (Blueprint $table): void {
             $table->longText('payload')->nullable()->change();
         });
     }

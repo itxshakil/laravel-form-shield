@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Signals;
 
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
-use Itxshakil\FormShield\Contracts\DeferredSignal;
+use Itxshakil\FormShield\Contracts\Evaluates;
 use Itxshakil\FormShield\Contracts\MxResolver;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Finding;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
+use Itxshakil\FormShield\Support\CacheKey;
 use Itxshakil\FormShield\Support\EmailDomain;
 
 /**
@@ -19,7 +21,7 @@ use Itxshakil\FormShield\Support\EmailDomain;
  * is already over the threshold. Cached per domain, otherwise every
  * gmail.com submission would resolve gmail.com again.
  */
-final class NoMxRecord implements DeferredSignal
+final class NoMxRecord implements Evaluates
 {
     private const CACHE_SECONDS = 86400;
 
@@ -33,12 +35,13 @@ final class NoMxRecord implements DeferredSignal
         return 'no_mx';
     }
 
-    public function fires(Submission $submission, Profile $profile): bool
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
     {
-        if (! $profile->bool('email_dns_check', true)) {
-            return false;
-        }
+        return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
+    }
 
+    private function fires(Submission $submission, Policy $profile): bool
+    {
         $store = $profile->string('cache_store');
         $cache = $this->cache->store($store === '' ? null : $store);
 
@@ -47,7 +50,7 @@ final class NoMxRecord implements DeferredSignal
 
             // Hashed: a domain can be 253 characters, past a database cache key column.
             if ($domain !== null && ! $cache->remember(
-                'form-shield:mx:'.hash('xxh128', $domain),
+                CacheKey::make('mx', hash('xxh128', $domain)),
                 self::CACHE_SECONDS,
                 fn (): bool => $this->resolver->hasMxRecord($domain),
             )) {

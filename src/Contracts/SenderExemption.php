@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Contracts;
 
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 
 /**
@@ -16,5 +16,5 @@ interface SenderExemption
     /** A short marker stored in the signal map with weight 0, e.g. "known_sender". */
     public function name(): string;
 
-    public function exempts(Submission $submission, Profile $profile): bool;
+    public function exempts(Submission $submission, Policy $profile): bool;
 }

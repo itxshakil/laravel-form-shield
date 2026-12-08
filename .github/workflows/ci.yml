@@ -2,9 +2,9 @@ name: CI
 
 on:
     push:
-        branches: ["main"]
+        branches: ["main", "1.x"]
     pull_request:
-        branches: ["main"]
+        branches: ["main", "1.x"]
 
 concurrency:
     group: ci-${{ github.ref }}
@@ -58,19 +58,17 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                php: ["8.2", "8.3", "8.4", "8.5"]
-                laravel: ["12.*", "13.*"]
+                php: ["8.3", "8.4", "8.5", "8.6"]
+                # The floors composer.json allows, so a lowest run installs them.
+                # Composer's advisory blocking refuses every 12.x below 12.71.
+                laravel: ["^12.71", "^13.45"]
                 deps: [lowest, highest]
-                exclude:
-                    # Laravel 13 requires PHP 8.3+.
-                    - php: "8.2"
-                      laravel: "13.*"
         steps:
             - uses: actions/checkout@v7
             - uses: shivammathur/setup-php@v2
               with:
                   php-version: ${{ matrix.php }}
-                  extensions: dom, mbstring, intl, pdo_sqlite, sqlite3
+                  extensions: dom, mbstring, intl, pdo_sqlite, sqlite3, sodium
                   tools: composer
                   coverage: none
             - name: Pin Laravel version
@@ -79,6 +77,73 @@ jobs:
               with:
                   dependency-versions: ${{ matrix.deps }}
             - run: vendor/bin/phpunit
+
+    mysql:
+        name: Feature tests (MySQL 8)
+        runs-on: ubuntu-latest
+        services:
+            mysql:
+                image: mysql:8.4
+                env:
+                    MYSQL_ROOT_PASSWORD: password
+                    MYSQL_DATABASE: form_shield
+                ports: ["3306:3306"]
+                options: >-
+                    --health-cmd="mysqladmin ping -h 127.0.0.1 -ppassword"
+                    --health-interval=10s
+                    --health-timeout=5s
+                    --health-retries=10
+        steps:
+            - uses: actions/checkout@v7
+            - uses: shivammathur/setup-php@v2
+              with:
+                  php-version: 8.4
+                  extensions: dom, mbstring, intl, pdo_mysql, sodium
+                  tools: composer
+                  coverage: none
+            - uses: ramsey/composer-install@v4
+            - run: vendor/bin/phpunit --testsuite Feature
+              env:
+                  DB_CONNECTION: mysql
+                  DB_HOST: 127.0.0.1
+                  DB_PORT: 3306
+                  DB_DATABASE: form_shield
+                  DB_USERNAME: root
+                  DB_PASSWORD: password
+
+    postgres:
+        name: Feature tests (Postgres 16)
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:16
+                env:
+                    POSTGRES_USER: root
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: form_shield
+                ports: ["5432:5432"]
+                options: >-
+                    --health-cmd="pg_isready -U root -d form_shield"
+                    --health-interval=10s
+                    --health-timeout=5s
+                    --health-retries=10
+        steps:
+            - uses: actions/checkout@v7
+            - uses: shivammathur/setup-php@v2
+              with:
+                  php-version: 8.4
+                  extensions: dom, mbstring, intl, pdo_pgsql, sodium
+                  tools: composer
+                  coverage: none
+            - uses: ramsey/composer-install@v4
+            - run: vendor/bin/phpunit --testsuite Feature
+              env:
+                  DB_CONNECTION: pgsql
+                  DB_HOST: 127.0.0.1
+                  DB_PORT: 5432
+                  DB_DATABASE: form_shield
+                  DB_USERNAME: root
+                  DB_PASSWORD: password
 
     js:
         name: Tests (shield script)
@@ -96,7 +161,7 @@ jobs:
     ci-passed:
         name: CI passed
         if: always()
-        needs: [lint, analyse, packagist, test, js]
+        needs: [lint, analyse, packagist, test, mysql, postgres, js]
         runs-on: ubuntu-latest
         steps:
             - name: Fail if any required job failed or was cancelled

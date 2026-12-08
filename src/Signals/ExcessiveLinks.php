@@ -4,26 +4,32 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Signals;
 
-use Itxshakil\FormShield\Contracts\Signal;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Contracts\Evaluates;
+use Itxshakil\FormShield\Finding;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\Content;
+use Itxshakil\FormShield\Support\Value;
 
 /**
- * More links than `content.max_links` allows. Off unless `content.signals` is
- * true: it is for forms that quarantine silently, where the `NoSpamContent`
+ * More links than the `max_links` option allows. Off unless the signal is
+ * enabled: it is for forms that quarantine silently, where the `NoSpamContent`
  * rule's visible error is not an option.
  */
-final class ExcessiveLinks implements Signal
+final class ExcessiveLinks implements Evaluates
 {
     public function name(): string
     {
         return 'excessive_links';
     }
 
-    public function fires(Submission $submission, Profile $profile): bool
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
     {
-        return $profile->bool('content.signals')
-            && Content::links($profile->message($submission)) > $profile->int('content.max_links', 2);
+        return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
+    }
+
+    private function fires(Submission $submission, Policy $profile): bool
+    {
+        return Content::links($profile->message($submission)) > Value::int($profile->option('excessive_links', 'max_links'), 2);
     }
 }

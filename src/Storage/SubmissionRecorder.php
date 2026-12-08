@@ -6,37 +6,60 @@ namespace Itxshakil\FormShield\Storage;
 
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Model;
+use Itxshakil\FormShield\Contracts\Recorder;
+use Itxshakil\FormShield\Database\ColumnProbe;
+use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Models\ShieldSubmission;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
+use Itxshakil\FormShield\Support\Hasher;
+use Itxshakil\FormShield\Support\Redactor;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\Verdict;
 
 /**
  * Writes inspected submissions to the built-in log.
  *
- * @internal Use FormShield::record().
+ * Addresses are stored as keyed hashes (see Hasher). The raw `ip` and `email`
+ * are written only when `store.raw_identifiers` is on. Columns the table does
+ * not have yet, because the 2.0 upgrade migration hasn't run, are skipped.
+ *
+ * Use FormShield::record(). Bind your own Recorder to store elsewhere.
  */
-final class SubmissionRecorder
+class SubmissionRecorder implements Recorder
 {
-    private const ALWAYS_REDACTED = ['_token', '_method'];
-
     public function __construct(private readonly Config $config) {}
 
-    public function record(Submission $submission, Verdict $verdict, Profile $profile, ?Model $subject = null): ShieldSubmission
+    public function record(Submission $submission, Verdict $verdict, Policy $policy, ?Model $subject = null): ?Model
     {
         /** @var class-string<ShieldSubmission> $model */
         $model = $this->modelClass();
 
         $record = new $model;
+        $email = $policy->email($submission);
+        $ip = $submission->ip();
+        $raw = Value::bool($this->config->get('form-shield.store.raw_identifiers'));
+
         $record->forceFill([
             'profile' => $verdict->profile,
-            'email' => $profile->email($submission) ?: null,
-            'payload' => $this->payload($submission, $profile),
-            'ip' => $submission->ip(),
+            'email' => $raw && $email !== '' ? $email : null,
+            'payload' => Redactor::payload($submission, $policy),
+            'ip' => $raw ? $ip : null,
             'user_agent' => mb_substr((string) $submission->userAgent(), 0, 512) ?: null,
-            ...$verdict->toAttributes(),
         ]);
+
+        // The verdict columns, held actions and any pending re-score, the same
+        // way an app model gets them. With a subject, the held actions are
+        // the subject's: createWithVerdict() keeps them there.
+        $record->applyVerdict($subject === null ? $verdict : $verdict->withoutHeldActions());
+
+        if (ColumnProbe::has($record, 'ip_hash')) {
+            $record->forceFill([
+                'ip_hash' => Hasher::ipOrNull($ip),
+                'network_hash' => $ip !== null && $ip !== '' ? Hasher::network($ip, $policy) : null,
+                'email_hash' => $email !== '' ? Hasher::email($email) : null,
+            ]);
+        }
 
         if ($subject !== null) {
             $record->subject()->associate($subject);
@@ -50,9 +73,10 @@ final class SubmissionRecorder
     /** Whether a verdict of this kind belongs in the log at all. */
     public function shouldRecord(Verdict $verdict): bool
     {
-        // A flood (rate limited) or a stale form (expired) isn't a submission
-        // anyone needs to review, and logging floods would let a bot fill the table.
-        return ! $verdict->isRateLimited && ! $verdict->isExpired;
+        // A flood (rate limited), a stale form (expired) or a banned sender's
+        // next attempt isn't a submission anyone needs to review, and logging
+        // them would let a bot fill the table.
+        return ! in_array($verdict->action, [Action::RateLimited, Action::Expired, Action::Ban], true);
     }
 
     /** @return class-string<ShieldSubmission> */
@@ -61,48 +85,5 @@ final class SubmissionRecorder
         $model = Value::string($this->config->get('form-shield.store.model'), ShieldSubmission::class);
 
         return is_a($model, ShieldSubmission::class, true) ? $model : ShieldSubmission::class;
-    }
-
-    /** @return array<string, mixed> */
-    private function payload(Submission $submission, Profile $profile): array
-    {
-        $redact = array_map('mb_strtolower', [
-            ...self::ALWAYS_REDACTED,
-            ...Value::strings($this->config->get('form-shield.store.redact')),
-            $profile->field('honeypot'),
-            $profile->field('timestamp'),
-            $profile->field('js'),
-        ]);
-
-        /** @var array<string, mixed> */
-        return $this->clean($submission->all(), $redact);
-    }
-
-    /**
-     * Scalars and nested arrays only, so uploaded files and objects never
-     * reach the log. Redacted keys are dropped at any depth, so
-     * `user[password]` is dropped like `password`.
-     *
-     * @param  list<string>  $redact
-     */
-    private function clean(mixed $value, array $redact): mixed
-    {
-        if (is_array($value)) {
-            $cleaned = [];
-
-            foreach ($value as $key => $item) {
-                if (! in_array(mb_strtolower((string) $key), $redact, true)) {
-                    $cleaned[$key] = $this->clean($item, $redact);
-                }
-            }
-
-            return $cleaned;
-        }
-
-        if (is_string($value)) {
-            return mb_substr($value, 0, 10000);
-        }
-
-        return is_scalar($value) || $value === null ? $value : '['.get_debug_type($value).']';
     }
 }

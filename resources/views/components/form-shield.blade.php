@@ -28,9 +28,11 @@
     />
 </div>
 @if ($wire)
-<input type="hidden" name="{{ $timestampField }}" wire:model="{{ $wireProperty }}.{{ $timestampField }}" data-form-shield-token />
+<input type="hidden" name="{{ $timestampField }}" wire:model="{{ $wireProperty }}.{{ $timestampField }}" data-form-shield-token @if ($refreshUrl !== null && $expiresAt !== null) data-form-shield-refresh="{{ $refreshUrl }}" data-form-shield-expires="{{ $expiresAt }}" @endif />
 <input type="hidden" name="{{ $jsField }}" wire:model="{{ $wireProperty }}.{{ $jsField }}" data-form-shield-js />
+<input type="hidden" name="{{ $behaviourField }}" wire:model="{{ $wireProperty }}.{{ $behaviourField }}" data-form-shield-behaviour />
 @else
-<input type="hidden" name="{{ $timestampField }}" value="{{ $token }}" data-form-shield-token />
+<input type="hidden" name="{{ $timestampField }}" value="{{ $token }}" data-form-shield-token @if ($refreshUrl !== null && $expiresAt !== null) data-form-shield-refresh="{{ $refreshUrl }}" data-form-shield-expires="{{ $expiresAt }}" @endif />
 <input type="hidden" name="{{ $jsField }}" value="" data-form-shield-js />
+<input type="hidden" name="{{ $behaviourField }}" value="" data-form-shield-behaviour />
 @endif

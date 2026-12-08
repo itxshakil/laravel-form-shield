@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Itxshakil\FormShield\Contracts\DeferredSignal;
+use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Events\SubmissionInspected;
 use Itxshakil\FormShield\Events\SubmissionQuarantined;
@@ -16,6 +18,7 @@ use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
 use Itxshakil\FormShield\Tests\Fixtures\ScopedUser;
 use Itxshakil\FormShield\Tests\Fixtures\User;
 use Itxshakil\FormShield\Tests\TestCase;
+use Itxshakil\FormShield\Token;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
 
@@ -78,6 +81,17 @@ final class InspectorTest extends TestCase
     }
 
     #[Test]
+    public function honeypot_with_js_can_be_switched_off(): void
+    {
+        config()->set('form-shield.signals.honeypot_with_js.enabled', false);
+
+        $verdict = $this->inspect($this->humanPayload(['form_reference' => 'jane@example.com']));
+
+        self::assertTrue($verdict->passes());
+        self::assertSame([], $verdict->signals);
+    }
+
+    #[Test]
     public function a_honeypot_with_a_forged_marker_stays_hard(): void
     {
         self::assertSame('honeypot', $this->inspect($this->humanPayload(['form_reference' => 'x', '_fs_js' => 'forged']))->reason);
@@ -122,6 +136,95 @@ final class InspectorTest extends TestCase
 
         self::assertSame('no_token', $this->inspect($payload)->reason);
         self::assertSame('no_token', $this->inspect($this->humanPayload(['_fs_started' => (string) time()]))->reason);
+    }
+
+    #[Test]
+    public function a_token_minted_for_another_profile_is_a_hard_flag(): void
+    {
+        $payload = $this->humanPayload(['_fs_started' => $this->formShieldFields(profile: 'booking')['_fs_started']]);
+
+        self::assertSame('no_token', $this->inspect($payload)->reason);
+    }
+
+    #[Test]
+    public function a_token_for_a_named_profile_passes_that_profile(): void
+    {
+        config(['form-shield.profiles.booking' => []]);
+
+        self::assertTrue($this->inspect($this->humanPayload($this->formShieldFields(profile: 'booking')), 'booking')->passes());
+    }
+
+    #[Test]
+    public function a_token_signed_with_a_rotated_away_key_is_a_hard_no_token(): void
+    {
+        $payload = $this->humanPayload();
+
+        config(['app.key' => 'base64:'.base64_encode(str_repeat('z', 32))]);
+
+        $verdict = $this->inspect($payload);
+
+        self::assertSame(Action::Quarantine, $verdict->action);
+        self::assertSame('no_token', $verdict->reason);
+    }
+
+    #[Test]
+    public function a_forged_key_fingerprint_with_a_swapped_profile_is_quarantined_not_expired(): void
+    {
+        config(['form-shield.profiles.booking' => []]);
+        $payload = $this->humanPayload();
+        $parts = explode('.', $payload['_fs_started']);
+        $parts[2] = rtrim(strtr(base64_encode('booking'), '+/', '-_'), '=');
+        $parts[3] = rtrim(strtr(base64_encode(random_bytes(16)), '+/', '-_'), '=');
+        $payload['_fs_started'] = implode('.', $parts);
+        $payload['_fs_js'] = Token::marker($payload['_fs_started']);
+
+        $verdict = $this->inspect($payload, 'booking');
+
+        self::assertSame(Action::Quarantine, $verdict->action);
+        self::assertSame('no_token', $verdict->reason);
+        self::assertFalse($this->app->make(\Itxshakil\FormShield\FormShield::class)->isExpired(
+            Request::create('/', 'POST', $payload),
+            'booking',
+        ));
+    }
+
+    #[Test]
+    public function a_raw_non_v2_value_in_the_js_field_counts_only_during_the_legacy_window(): void
+    {
+        $policy = FormShield::profile();
+        $copied = Submission::fromArray(['_fs_started' => 'not-a-v2-token', '_fs_js' => 'not-a-v2-token']);
+
+        config(['form-shield.tokens.legacy_until' => null]);
+        self::assertFalse(FormShield::profile()->scriptRan($copied));
+
+        config(['form-shield.tokens.legacy_until' => now()->subSecond()->getTimestamp()]);
+        self::assertFalse(FormShield::profile()->scriptRan($copied));
+
+        config(['form-shield.tokens.legacy_until' => now()->addHour()->getTimestamp()]);
+        self::assertTrue(FormShield::profile()->scriptRan($copied));
+        self::assertInstanceOf(Profile::class, $policy);
+    }
+
+    #[Test]
+    public function a_legacy_token_copied_into_the_js_field_counts_as_the_script_running(): void
+    {
+        config(['form-shield.tokens.legacy_until' => now()->addHour()->getTimestamp()]);
+        $legacy = encrypt((string) now()->subSeconds(30)->getTimestamp(), false);
+        $payload = $this->humanPayload(['_fs_started' => $legacy, '_fs_js' => $legacy]);
+
+        $verdict = $this->inspect($payload);
+
+        self::assertTrue($verdict->passes());
+        self::assertArrayNotHasKey('no_js', $verdict->signals);
+    }
+
+    #[Test]
+    public function the_raw_token_in_the_js_field_does_not_count_as_the_script_running(): void
+    {
+        $payload = $this->humanPayload();
+        $payload['_fs_js'] = $payload['_fs_started'];
+
+        self::assertSame(['no_js' => 2], $this->inspect($payload)->signals);
     }
 
     #[Test]
@@ -195,6 +298,7 @@ final class InspectorTest extends TestCase
     #[Test]
     public function the_mx_lookup_is_skipped_once_the_verdict_is_decided(): void
     {
+        config()->set('form-shield.signals.no_mx.options.inline', true);
         $this->mx->deadDomains = ['nowhere.test'];
 
         // Under threshold: lookup runs and fires.
@@ -211,6 +315,7 @@ final class InspectorTest extends TestCase
     #[Test]
     public function mx_results_are_cached_per_domain(): void
     {
+        config()->set('form-shield.signals.no_mx.options.inline', true);
         $this->inspect($this->humanPayload(['email' => 'a@cached.test']));
         $this->inspect($this->humanPayload(['email' => 'b@cached.test', 'message' => 'A different message so no duplicate.']));
 
@@ -227,9 +332,15 @@ final class InspectorTest extends TestCase
         self::assertSame([], $this->mx->lookups);
     }
 
+    private function latinOnly(): void
+    {
+        config()->set('form-shield.signals.foreign_script', ['enabled' => true, 'options' => ['scripts' => ['Latin']]]);
+    }
+
     #[Test]
     public function mostly_foreign_script_messages_fire(): void
     {
+        config()->set('form-shield.allowed_scripts', ['Latin']);
         $verdict = $this->inspect($this->humanPayload(['message' => 'Привет, купите наши услуги продвижения сайта прямо сейчас']));
         self::assertArrayHasKey('foreign_script', $verdict->signals);
 
@@ -310,12 +421,12 @@ final class InspectorTest extends TestCase
             'signals' => ['no_js', 'url_in_name'],
         ]);
 
-        $verdict = $this->inspect($this->humanPayload(['_fs_js' => '']), 'booking');
+        $verdict = $this->inspect($this->humanPayload(['_fs_js' => ''], profile: 'booking'), 'booking');
         self::assertTrue($verdict->isSpam);
         self::assertSame('booking', $verdict->profile);
 
         // no_user_agent isn't in this profile's signal list.
-        $verdict = $this->inspect($this->humanPayload(), 'booking', userAgent: null);
+        $verdict = $this->inspect($this->humanPayload(profile: 'booking'), 'booking', userAgent: null);
         self::assertTrue($verdict->passes());
     }
 
@@ -361,6 +472,8 @@ final class InspectorTest extends TestCase
                 return true;
             }
         }, weight: 1);
+
+        FormShield::policy('default')->signal('slow_lookup', options: ['inline' => true]);
 
         $this->inspect($this->humanPayload(['_fs_js' => '', 'name' => 'http://x.test']));
         self::assertSame(0, $calls);
@@ -451,9 +564,9 @@ final class InspectorTest extends TestCase
     {
         config()->set('form-shield.profiles.strict', ['busy_network_after' => 1]);
 
-        $this->inspect($this->humanPayload(['message' => 'First message about hosting.']), 'strict', ip: '198.51.100.1');
+        $this->inspect($this->humanPayload(['message' => 'First message about hosting.'], profile: 'strict'), 'strict', ip: '198.51.100.1');
 
-        self::assertArrayHasKey('busy_network', $this->inspect($this->humanPayload(), 'strict', ip: '198.51.100.2')->signals);
+        self::assertArrayHasKey('busy_network', $this->inspect($this->humanPayload(profile: 'strict'), 'strict', ip: '198.51.100.2')->signals);
     }
 
     #[Test]
@@ -604,6 +717,7 @@ final class InspectorTest extends TestCase
     #[Test]
     public function a_long_clean_alias_does_not_dilute_a_foreign_script_one(): void
     {
+        $this->latinOnly();
         $verdict = $this->inspect($this->humanPayload([
             'message' => str_repeat('Hello, I would like a quote for hosting. ', 5),
             'comments' => 'Привет, купите наши услуги продвижения сайта прямо сейчас',
@@ -649,6 +763,7 @@ final class InspectorTest extends TestCase
     #[Test]
     public function a_nul_byte_in_the_email_domain_skips_the_dns_lookup(): void
     {
+        config()->set('form-shield.signals.no_mx.options.inline', true);
         $verdict = $this->inspect($this->humanPayload(['email' => "a@exa\0mple.com"]));
 
         self::assertTrue($verdict->passes());
@@ -658,6 +773,7 @@ final class InspectorTest extends TestCase
     #[Test]
     public function an_overlong_email_domain_skips_the_dns_lookup(): void
     {
+        config()->set('form-shield.signals.no_mx.options.inline', true);
         $this->inspect($this->humanPayload(['email' => 'a@'.str_repeat('a', 300).'.test']));
 
         self::assertSame([], $this->mx->lookups);
@@ -666,6 +782,7 @@ final class InspectorTest extends TestCase
     #[Test]
     public function invalid_utf8_does_not_switch_off_the_foreign_script_check(): void
     {
+        $this->latinOnly();
         $verdict = $this->inspect($this->humanPayload(['message' => "Привет, купите наши услуги продвижения сайта \xff"]));
 
         self::assertArrayHasKey('foreign_script', $verdict->signals);

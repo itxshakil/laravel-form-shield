@@ -4,23 +4,35 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Signals;
 
-use Itxshakil\FormShield\Contracts\Signal;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Contracts\Evaluates;
+use Itxshakil\FormShield\Finding;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\EmailDomain;
+use Itxshakil\FormShield\Support\Value;
 
 /** The email's domain, or a parent of it, is on the disposable list. */
-final class DisposableEmail implements Signal
+final class DisposableEmail implements Evaluates
 {
-    /** @var array<string, array<string, true>> */
-    private array $fileCache = [];
+    /**
+     * Parsed lists keyed by path, size and mtime, so an edited file is reread
+     * and a long-lived worker never serves a stale list. One entry per path.
+     *
+     * @var array<string, array{0: string, 1: array<string, true>}>
+     */
+    private static array $fileCache = [];
 
     public function name(): string
     {
         return 'disposable_email';
     }
 
-    public function fires(Submission $submission, Profile $profile): bool
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
+    {
+        return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
+    }
+
+    private function fires(Submission $submission, Policy $profile): bool
     {
         $listed = null;
 
@@ -53,17 +65,17 @@ final class DisposableEmail implements Signal
     }
 
     /** @return array<string, true> */
-    private function domains(Profile $profile): array
+    private function domains(Policy $profile): array
     {
         $domains = array_fill_keys(array_map(
             static fn (string $domain): string => mb_strtolower(trim($domain)),
-            $profile->strings('disposable_domains'),
+            Value::strings($profile->option('disposable_email', 'domains')),
         ), true);
 
-        $file = $profile->string('disposable_domains_file');
+        $file = Value::string($profile->option('disposable_email', 'file'));
 
         if ($file !== '') {
-            $domains += $this->fileCache[$file] ??= $this->readFile($file);
+            $domains += $this->fromFile($file);
         }
 
         unset($domains['']);
@@ -72,13 +84,33 @@ final class DisposableEmail implements Signal
     }
 
     /** @return array<string, true> */
-    private function readFile(string $path): array
+    private function fromFile(string $path): array
     {
-        if (! is_readable($path)) {
+        clearstatcache(true, $path);
+
+        $mtime = is_readable($path) ? @filemtime($path) : false;
+        $size = $mtime === false ? false : @filesize($path);
+
+        if ($mtime === false || $size === false) {
+            unset(self::$fileCache[$path]);
+
             return [];
         }
 
-        $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+        $stamp = $mtime.'|'.$size;
+
+        if ((self::$fileCache[$path][0] ?? null) === $stamp) {
+            return self::$fileCache[$path][1];
+        }
+
+        $lines = @file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+
+        // Unreadable after all: serve nothing now and retry on the next inspection.
+        if ($lines === false) {
+            unset(self::$fileCache[$path]);
+
+            return [];
+        }
 
         $domains = [];
 
@@ -90,6 +122,14 @@ final class DisposableEmail implements Signal
             }
         }
 
+        self::$fileCache[$path] = [$stamp, $domains];
+
         return $domains;
+    }
+
+    /** @internal Forgets every parsed list, for tests. */
+    public static function flush(): void
+    {
+        self::$fileCache = [];
     }
 }

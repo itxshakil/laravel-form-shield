@@ -5,14 +5,10 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Console;
 
 use Illuminate\Console\Command;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Carbon;
 use Itxshakil\FormShield\Console\Concerns\ResolvesVerdictModel;
-use Itxshakil\FormShield\Enums\Reason;
-use Itxshakil\FormShield\Enums\SpamSource;
-use Itxshakil\FormShield\FormShield;
-use Itxshakil\FormShield\Support\Value;
-use Itxshakil\FormShield\Verdict;
+use Itxshakil\FormShield\Enums\SignalMode;
+use Itxshakil\FormShield\Reporting\Precision;
+use Itxshakil\FormShield\Reporting\SignalPrecision;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
@@ -33,32 +29,13 @@ final class ReportCommand extends Command
     protected $signature = 'form-shield:report
         {model? : The Eloquent model that stores submissions (uses HasSpamVerdict). Defaults to the built-in log}
         {--days=30 : How far back to measure}
-        {--profile=default : Profile whose weights are shown}
+        {--profile= : Only count rows recorded under this profile, and show its weights (default: every row, default profile weights)}
         {--without-global-scopes : Read every row, even ones a global scope on the model hides}
         {--json : Print the report as JSON, for CI and dashboards}';
 
     protected $description = 'Per-signal spam detection precision, measured against human review labels';
 
-    /** @var array<string, int> */
-    private array $fired = [];
-
-    /** @var array<string, int> */
-    private array $firedOnReviewed = [];
-
-    /** @var array<string, int> */
-    private array $firedOnHam = [];
-
-    private int $total = 0;
-
-    private int $quarantined = 0;
-
-    private int $reviewed = 0;
-
-    private int $falsePositives = 0;
-
-    private int $missed = 0;
-
-    public function handle(FormShield $shield): int
+    public function handle(): int
     {
         $model = $this->verdictModel();
 
@@ -67,49 +44,52 @@ final class ReportCommand extends Command
         }
 
         $days = max(1, (int) $this->option('days'));
-        $since = Carbon::now()->subDays($days);
         $profile = $this->option('profile');
-        $weights = $shield->profile(is_string($profile) && $profile !== '' ? $profile : 'default')->weights();
+        $profile = is_string($profile) && $profile !== '' ? $profile : null;
 
-        $instance = new $model;
+        $precision = Precision::measure($model, $days, $profile, (bool) $this->option('without-global-scopes'));
 
-        // Chunked, not get(): every submission writes a row and nothing prunes
-        // by default, so the window has no upper bound. One pass fills every tally.
-        // --without-global-scopes is for a model whose scope hides quarantined
-        // rows: without it, the report would see only the clean ones.
-        $model::query()
-            ->when((bool) $this->option('without-global-scopes'), static fn ($query) => $query->withoutGlobalScopes())
-            ->where($instance->qualifyColumn($instance->getCreatedAtColumn() ?? 'created_at'), '>=', $since)
-            ->select([$instance->getKeyName(), 'is_spam', 'spam_reason', 'spam_score', 'spam_signals', 'spam_source', 'reviewed_at'])
-            ->chunkById(1000, function ($rows): void {
-                foreach ($rows as $row) {
-                    $this->tally($row);
-                }
-            });
+        if ($profile !== null && ! $precision->hasPolicyColumn() && ! $this->option('json')) {
+            $table = (new $model)->getTable();
+
+            $this->line(sprintf(
+                'Note: [%s] has no spam_profile column, so every row is counted. Add it with: php artisan form-shield:columns %s --upgrade',
+                $table,
+                $table,
+            ));
+        }
 
         if ($this->option('json')) {
             $this->output->writeln(
-                (string) json_encode($this->summary($since, $days, $weights), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+                (string) json_encode($this->summary($precision), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
                 OutputInterface::OUTPUT_RAW,
             );
 
             return self::SUCCESS;
         }
 
-        if ($this->total === 0) {
+        $totals = $precision->totals();
+
+        if ($totals['submissions'] === 0) {
             $this->warn(sprintf('No submissions in the last %d days.', $days));
 
             return self::SUCCESS;
         }
 
         $this->newLine();
-        $this->line(sprintf('Submissions since %s: <info>%d</info>', $since->toDateString(), $this->total));
+        $this->line(sprintf('Submissions since %s: <info>%d</info>', $precision->since()->toDateString(), $totals['submissions']));
         $this->newLine();
 
-        $this->renderSignalTable($weights);
-        $this->renderTotals();
+        [$enforced, $reported] = self::byMode($precision->signals());
 
-        if ($this->reviewed === 0) {
+        $this->renderSignalTable($enforced);
+        $this->renderReportMode($reported);
+        $this->renderWouldHave($precision->wouldHave());
+        $this->renderThreats($precision);
+        $this->renderUnbound($precision->unboundTokens());
+        $this->renderTotals($totals);
+
+        if ($totals['reviewed'] === 0) {
             $this->newLine();
             $this->warn('No reviewed rows yet, so precision cannot be measured. Label some submissions '
                 .'with markAsSpam() / markAsHam() first, including some false positives.');
@@ -118,160 +98,197 @@ final class ReportCommand extends Command
         return self::SUCCESS;
     }
 
-    /**
-     * @param  array<string, int>  $weights
-     * @return array<string, mixed>
-     */
-    private function summary(Carbon $since, int $days, array $weights): array
+    /** @return array<string, mixed> */
+    private function summary(Precision $precision): array
     {
-        $fired = $this->fired;
-        arsort($fired);
-
-        $signals = [];
-
-        foreach ($fired as $signal => $count) {
-            $reviewed = $this->firedOnReviewed[$signal] ?? 0;
-            $ham = $this->firedOnHam[$signal] ?? 0;
-
-            $signals[] = [
-                'signal' => $signal,
-                // Null for a hard signal: it has no weight, it decides alone.
-                'weight' => $weights[$signal] ?? null,
-                'fired' => $count,
-                'reviewed' => $reviewed,
-                'reviewed_as_ham' => $ham,
-                'precision' => $reviewed === 0 ? null : round(($reviewed - $ham) / $reviewed, 4),
-            ];
-        }
+        $totals = $precision->totals();
+        $row = static fn (SignalPrecision $row): array => [
+            'signal' => $row->signal,
+            // Null for a hard signal: it has no weight, it decides alone.
+            'weight' => $row->weight,
+            'fired' => $row->fired,
+            'reviewed' => $row->reviewed,
+            'reviewed_as_ham' => $row->reviewedAsHam(),
+            'precision' => self::rounded($row),
+        ];
+        [$enforced, $reported] = self::byMode($precision->signals());
 
         return [
-            'since' => $since->toIso8601String(),
-            'days' => $days,
-            'submissions' => $this->total,
-            'quarantined' => $this->quarantined,
-            'reviewed' => $this->reviewed,
-            'false_positives' => $this->falsePositives,
-            'missed' => $this->missed,
-            'signals' => $signals,
+            'since' => $precision->since()->toIso8601String(),
+            'days' => $precision->days(),
+            'submissions' => $totals['submissions'],
+            'quarantined' => $totals['quarantined'],
+            'reviewed' => $totals['reviewed'],
+            'false_positives' => $totals['false_positives'],
+            'missed' => $totals['missed'],
+            'signals' => array_map($row, $enforced),
+            // Recorded as would_<signal>, never added to a score.
+            'report_mode' => array_map($row, $reported),
+            'would_have' => array_map(static fn (SignalPrecision $row): array => [
+                'finding' => $row->signal,
+                'fired' => $row->fired,
+                'reviewed' => $row->reviewed,
+                'reviewed_as_ham' => $row->reviewedAsHam(),
+                'precision' => self::rounded($row),
+            ], $precision->wouldHave()),
+            'threats' => $precision->threats(),
+            'unbound_tokens' => $precision->unboundTokens(),
         ];
     }
 
-    private function tally(Model $row): void
+    /**
+     * The signals that counted, and those in report mode, which were only
+     * recorded: a reader must not take one for the other.
+     *
+     * @param  list<SignalPrecision>  $rows
+     * @return array{list<SignalPrecision>, list<SignalPrecision>}
+     */
+    private static function byMode(array $rows): array
     {
-        $this->total++;
+        $reported = static fn (SignalPrecision $row): bool => $row->mode === SignalMode::Report;
 
-        $source = $row->getAttribute('spam_source');
-        $isGroundTruth = $source instanceof SpamSource
-            ? $source->isGroundTruth()
-            : $source === SpamSource::Reviewer->value;
-        $isSpam = (bool) $row->getAttribute('is_spam');
-        $isHam = $isGroundTruth && ! $isSpam;
-        $flagged = $this->detectorFlagged($row);
-
-        if ($isSpam) {
-            $this->quarantined++;
-        }
-
-        if ($isGroundTruth) {
-            $this->reviewed++;
-
-            if ($isHam && $flagged) {
-                $this->falsePositives++;
-            }
-
-            if ($isSpam && ! $flagged) {
-                $this->missed++;
-            }
-        }
-
-        foreach ($this->firedSignals($row) as $signal) {
-            $this->fired[$signal] = ($this->fired[$signal] ?? 0) + 1;
-
-            if ($isGroundTruth) {
-                $this->firedOnReviewed[$signal] = ($this->firedOnReviewed[$signal] ?? 0) + 1;
-            }
-
-            if ($isHam) {
-                $this->firedOnHam[$signal] = ($this->firedOnHam[$signal] ?? 0) + 1;
-            }
-        }
+        return [
+            array_values(array_filter($rows, static fn (SignalPrecision $row): bool => ! $reported($row))),
+            array_values(array_filter($rows, $reported)),
+        ];
     }
 
-    /** @param array<string, int> $weights */
-    private function renderSignalTable(array $weights): void
+    private static function rounded(SignalPrecision $row): ?float
     {
-        if ($this->fired === []) {
+        $precision = $row->precision();
+
+        return $precision === null ? null : round($precision, 4);
+    }
+
+    /** @param list<SignalPrecision> $signals */
+    private function renderSignalTable(array $signals): void
+    {
+        if ($signals === []) {
             $this->warn('No signals fired in this window.');
 
             return;
         }
 
-        $fired = $this->fired;
-        arsort($fired);
-
-        $rows = [];
-
-        foreach ($fired as $signal => $count) {
-            $reviewed = $this->firedOnReviewed[$signal] ?? 0;
-            $ham = $this->firedOnHam[$signal] ?? 0;
-
-            $rows[] = [
-                $signal,
-                isset($weights[$signal]) ? (string) $weights[$signal] : 'hard',
-                (string) $count,
-                (string) $reviewed,
-                (string) $ham,
-                $this->rate($reviewed - $ham, $reviewed),
-            ];
-        }
-
-        $this->table(['Signal', 'Weight', 'Fired', 'Reviewed', 'Reviewed as ham', 'Precision'], $rows);
+        $this->table(['Signal', 'Weight', 'Fired', 'Reviewed', 'Reviewed as ham', 'Precision'], array_map(fn (SignalPrecision $row): array => [
+            $row->signal,
+            $row->weight !== null ? (string) $row->weight : 'hard',
+            (string) $row->fired,
+            (string) $row->reviewed,
+            (string) $row->reviewedAsHam(),
+            $this->rate($row->confirmedSpam, $row->reviewed),
+        ], $signals));
     }
 
-    private function renderTotals(): void
+    /**
+     * Signals in report mode: what they found, with the weight they would
+     * have added, and how that held up against review.
+     *
+     * @param  list<SignalPrecision>  $rows
+     */
+    private function renderReportMode(array $rows): void
     {
-        $this->line(sprintf('Quarantined:      %d', $this->quarantined));
-        $this->line(sprintf('Reviewed:         %d', $this->reviewed));
+        if ($rows === []) {
+            return;
+        }
+
+        $this->newLine();
+        $this->line('<comment>Report mode</comment> (signals recorded as would_<signal>, never added to a score)');
+        $this->table(
+            ['Signal', 'Would add', 'Fired', 'Reviewed', 'Reviewed as ham', 'Precision'],
+            array_map(fn (SignalPrecision $row): array => [
+                $row->signal,
+                $row->weight !== null ? (string) $row->weight : '-',
+                (string) $row->fired,
+                (string) $row->reviewed,
+                (string) $row->reviewedAsHam(),
+                $this->rate($row->confirmedSpam, $row->reviewed),
+            ], $rows),
+        );
+    }
+
+    /**
+     * What report-only rules would have done, with precision worked out as for
+     * a signal: of the reviewed rows it fired on, how many were spam.
+     *
+     * @param  list<SignalPrecision>  $rows
+     */
+    private function renderWouldHave(array $rows): void
+    {
+        if ($rows === []) {
+            return;
+        }
+
+        $this->newLine();
+        $this->line('<comment>Would have</comment> (report-only rules: decided and recorded, never applied)');
+        $this->table(
+            ['Would have', 'Fired', 'Reviewed', 'Reviewed as ham', 'Precision'],
+            array_map(fn (SignalPrecision $row): array => [
+                $row->signal,
+                (string) $row->fired,
+                (string) $row->reviewed,
+                (string) $row->reviewedAsHam(),
+                $this->rate($row->confirmedSpam, $row->reviewed),
+            ], $rows),
+        );
+    }
+
+    /**
+     * Policies that accepted tokens minted for `default`, from forms that do
+     * not name their policy.
+     *
+     * @param  array<string, int>  $counts
+     */
+    private function renderUnbound(array $counts): void
+    {
+        if ($counts === []) {
+            return;
+        }
+
+        $this->newLine();
+        $this->line('<comment>Unbound forms</comment> (tokens minted for default; give these forms their policy\'s name, e.g. <x-form-shield profile="contact" />)');
+        $this->table(
+            ['Policy', 'Submissions with an unbound token'],
+            array_map(static fn (string $policy, int $count): array => [$policy, (string) $count], array_keys($counts), $counts),
+        );
+    }
+
+    /** Rows per OWASP threat (`Policy::threat()`), shown once some policy names one. */
+    private function renderThreats(Precision $precision): void
+    {
+        if (! $precision->hasThreats()) {
+            return;
+        }
+
+        $this->newLine();
+        $this->line('<comment>By threat</comment> (the OWASP automated threat each policy names)');
+        $this->table(
+            ['Threat', 'Submissions', 'Quarantined', 'Reviewed', 'False positives', 'Missed spam'],
+            array_map(static fn (string $id, array $row): array => [
+                $row['name'] === null ? $id : $id.' '.$row['name'],
+                (string) $row['submissions'],
+                (string) $row['quarantined'],
+                (string) $row['reviewed'],
+                (string) $row['false_positives'],
+                (string) $row['missed'],
+            ], array_keys($precision->threats()), $precision->threats()),
+        );
+    }
+
+    /** @param array{submissions: int, quarantined: int, reviewed: int, false_positives: int, missed: int} $totals */
+    private function renderTotals(array $totals): void
+    {
+        $this->line(sprintf('Quarantined:      %d', $totals['quarantined']));
+        $this->line(sprintf('Reviewed:         %d', $totals['reviewed']));
         $this->line(sprintf(
             'False positives:  %d%s',
-            $this->falsePositives,
-            $this->reviewed > 0 ? sprintf('  (%s of reviewed)', $this->rate($this->falsePositives, $this->reviewed)) : '',
+            $totals['false_positives'],
+            $totals['reviewed'] > 0 ? sprintf('  (%s of reviewed)', $this->rate($totals['false_positives'], $totals['reviewed'])) : '',
         ));
-        $this->line(sprintf('Missed spam:      %d  (marked spam by a reviewer, passed by the detector)', $this->missed));
+        $this->line(sprintf('Missed spam:      %d  (marked spam by a reviewer, passed by the detector)', $totals['missed']));
         $this->newLine();
         $this->line('<comment>Precision only counts reviewed rows.</comment> A soft signal at 100% over a meaningful');
         $this->line('sample is a candidate for a higher weight or a hard signal. One below ~90% wants a');
         $this->line('lower weight, or removal. Note the date in config/form-shield.php when you change one.');
-    }
-
-    private function detectorFlagged(Model $row): bool
-    {
-        $reason = $row->getAttribute('spam_reason');
-
-        return is_string($reason) && Reason::flagsSpam($reason);
-    }
-
-    /**
-     * Soft signals that carried weight, plus the hard signal that decided the
-     * verdict, if any. Zero-weight entries (the known-sender marker) are
-     * bookkeeping, not signals.
-     *
-     * @return list<string>
-     */
-    private function firedSignals(Model $row): array
-    {
-        $signals = $row->getAttribute('spam_signals');
-        $names = is_array($signals)
-            ? array_keys(array_filter($signals, static fn (mixed $weight): bool => Value::int($weight) > 0))
-            : [];
-
-        $reason = $row->getAttribute('spam_reason');
-
-        if (is_string($reason) && $this->detectorFlagged($row) && $reason !== Reason::Score->value) {
-            $names[] = $reason;
-        }
-
-        return array_map(strval(...), $names);
     }
 
     private function rate(int $part, int $whole): string

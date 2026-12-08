@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Unit;
 
-use InvalidArgumentException;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Submission;
 use PHPUnit\Framework\Attributes\Test;
@@ -59,11 +58,13 @@ final class ProfileTest extends TestCase
     }
 
     #[Test]
-    public function an_undefined_profile_is_a_loud_error(): void
+    public function an_undefined_profile_falls_back_to_the_default_profile(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $profile = Profile::resolve('typo', $this->config());
 
-        Profile::resolve('typo', $this->config());
+        self::assertSame('typo', $profile->name);
+        self::assertSame(4, $profile->threshold());
+        self::assertSame(['no_js' => 2, 'duplicate' => 3], $profile->weights());
     }
 
     #[Test]
@@ -77,11 +78,10 @@ final class ProfileTest extends TestCase
     }
 
     #[Test]
-    public function an_undefined_profile_says_how_to_define_it(): void
+    public function an_undefined_profile_takes_the_default_profiles_overrides(): void
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("Add it under 'profiles' in config/form-shield.php ('contact' => [])");
+        $profile = Profile::resolve('contact', ['threshold' => 4, 'profiles' => ['default' => ['threshold' => 7]]]);
 
-        Profile::resolve('contact', ['profiles' => ['default' => []]]);
+        self::assertSame(7, $profile->threshold());
     }
 }

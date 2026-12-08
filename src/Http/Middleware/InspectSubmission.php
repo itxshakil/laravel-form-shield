@@ -9,8 +9,10 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\FormShield;
 use Itxshakil\FormShield\Support\Value;
+use Itxshakil\FormShield\Verdict;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -30,6 +32,9 @@ use Symfony\Component\HttpFoundation\Response;
  * Spam is never rejected here. Quarantine means the bot gets the normal
  * success response, so storing the row and skipping the side effects is the
  * controller's job.
+ *
+ * A challenge verdict (a policy with `challengeAbove()`) replaces the
+ * controller's response with a challenge; see challengeIfNeeded().
  */
 final class InspectSubmission
 {
@@ -43,6 +48,16 @@ final class InspectSubmission
      */
     public function handle(Request $request, Closure $next, string $profile = 'default'): Response
     {
+        $profile = $this->shield->policyName($request, $profile);
+
+        // The replay of a solved challenge was counted when it was first posted.
+        if ($this->shield->challengeSolved($request, $profile)) {
+            $request->attributes->set(FormShield::COUNTED_ATTRIBUTE, true);
+            $request->attributes->set(FormShield::PROFILE_ATTRIBUTE, $profile);
+
+            return $next($request);
+        }
+
         $retryAfter = $this->shield->throttle($request, $profile);
 
         if ($retryAfter !== null && Value::bool($this->config->get('form-shield.middleware.reject_rate_limited'), true)) {
@@ -55,12 +70,33 @@ final class InspectSubmission
 
         if (Value::bool($this->config->get('form-shield.middleware.reject_expired')) && $this->shield->isExpired($request, $profile)) {
             throw ValidationException::withMessages([
-                $this->shield->fieldNames()['timestamp'] => Value::string(__('form-shield::messages.expired')),
+                $this->shield->fieldNames($profile)['timestamp'] => Value::string(__('form-shield::messages.expired')),
             ]);
         }
 
         $request->attributes->set(FormShield::PROFILE_ATTRIBUTE, $profile);
 
-        return $next($request);
+        return $this->challengeIfNeeded($request, $next($request));
+    }
+
+    /**
+     * The verdict is known only once the controller asked for it, so a
+     * challenge replaces the controller's response afterwards. That is why a
+     * controller behind a policy with a challenge band must act only when
+     * `$verdict->passes()`: the response it built is thrown away, and the
+     * submission runs again, and passes, once the challenge is solved.
+     *
+     * A rate-limited verdict was answered up front, per
+     * `middleware.reject_rate_limited`, and is left alone here.
+     */
+    private function challengeIfNeeded(Request $request, Response $response): Response
+    {
+        $verdict = $request->attributes->get(FormShield::REQUEST_ATTRIBUTE);
+
+        if (! $verdict instanceof Verdict || $verdict->action !== Action::Challenge) {
+            return $response;
+        }
+
+        return $this->shield->respond($verdict, $request) ?? $response;
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use Itxshakil\FormShield\FormShield;
 use Itxshakil\FormShield\FormShieldServiceProvider;
 use Itxshakil\FormShield\Tests\TestCase;
 use PHPUnit\Framework\Attributes\Test;
@@ -23,12 +24,50 @@ final class ConfigMergeTest extends TestCase
     }
 
     #[Test]
-    public function weights_missing_from_a_published_config_fall_back_to_the_package(): void
+    public function a_published_1x_weights_map_still_applies_and_the_rest_fall_back_to_the_package(): void
     {
         $this->registerOver(['weights' => ['no_js' => 5]]);
 
-        self::assertSame(5, config('form-shield.weights.no_js'));
-        self::assertSame(2, config('form-shield.weights.busy_network'));
+        $profile = $this->app->make(FormShield::class)->profile();
+
+        // As since 1.3, which laid a published map over the package's.
+        self::assertSame(5, $profile->weight('no_js'));
+        self::assertSame(2, $profile->weight('busy_network'));
+        self::assertSame(3, $profile->weight('duplicate'));
+        self::assertSame(3, $profile->weight('honeypot_with_js'));
+    }
+
+    #[Test]
+    public function a_published_agents_block_gets_the_descriptions_switch_off(): void
+    {
+        $this->registerOver(['agents' => ['enabled' => true, 'origins' => ['https://agent.example']]]);
+
+        self::assertTrue(config('form-shield.agents.enabled'));
+        self::assertFalse(config('form-shield.agents.descriptions.enabled'));
+        self::assertSame(300, config('form-shield.agents.descriptions.max_age'));
+    }
+
+    #[Test]
+    public function signals_missing_from_a_published_block_fall_back_to_the_package(): void
+    {
+        $this->registerOver(['signals' => ['no_js' => ['weight' => 5], 'busy_network' => ['options' => ['after' => 9]]]]);
+
+        self::assertSame(5, config('form-shield.signals.no_js.weight'));
+        self::assertTrue(config('form-shield.signals.no_js.enabled'));
+        self::assertSame(3, config('form-shield.signals.duplicate.weight'));
+        self::assertSame(2, config('form-shield.signals.busy_network.weight'));
+        self::assertSame(9, config('form-shield.signals.busy_network.options.after'));
+    }
+
+    #[Test]
+    public function a_published_block_wins_over_the_1x_keys_beside_it(): void
+    {
+        $this->registerOver(['weights' => ['no_js' => 1, 'duplicate' => 1], 'signals' => ['no_js' => ['weight' => 3]]]);
+
+        $profile = $this->app->make(FormShield::class)->profile();
+
+        self::assertSame(3, $profile->weight('no_js'));
+        self::assertSame(1, $profile->weight('duplicate'));
     }
 
     #[Test]
@@ -55,8 +94,8 @@ final class ConfigMergeTest extends TestCase
     #[Test]
     public function a_published_zero_weight_still_turns_a_signal_off(): void
     {
-        $this->registerOver(['weights' => ['busy_network' => 0]]);
+        $this->registerOver(['signals' => ['busy_network' => ['weight' => 0]]]);
 
-        self::assertSame(0, config('form-shield.weights.busy_network'));
+        self::assertSame(0, config('form-shield.signals.busy_network.weight'));
     }
 }

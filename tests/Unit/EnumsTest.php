@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Unit;
 
-use Itxshakil\FormShield\Contracts\Signal;
+use Itxshakil\FormShield\Contracts\Evaluates;
+use Itxshakil\FormShield\Enums\Action;
 use Itxshakil\FormShield\Enums\BuiltInSignal;
 use Itxshakil\FormShield\Enums\Reason;
 use Itxshakil\FormShield\Enums\StorageOption;
@@ -62,7 +63,7 @@ final class EnumsTest extends TestCase
     {
         foreach (BuiltInSignal::cases() as $case) {
             $class = $case->signalClass();
-            self::assertTrue(is_subclass_of($class, Signal::class), $class);
+            self::assertTrue(is_subclass_of($class, Evaluates::class), $class);
 
             $reflection = new ReflectionClass($class);
 
@@ -81,5 +82,13 @@ final class EnumsTest extends TestCase
 
         self::assertSame(StorageOption::Skip, StorageOption::fromLabel('nonsense'));
         self::assertCount(3, StorageOption::labels());
+    }
+
+    #[Test]
+    public function only_quarantine_and_ban_count_as_the_old_is_spam(): void
+    {
+        foreach (Action::cases() as $action) {
+            self::assertSame(in_array($action, [Action::Quarantine, Action::Ban], true), $action->isQuarantinedOrBanned(), $action->name);
+        }
     }
 }

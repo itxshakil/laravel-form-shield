@@ -1,12 +1,5 @@
 # Releasing
 
-## Before the first release
-
-1. On your machine: `composer install && npm install`, then `composer qa && npm test`. The suite was developed against a stand-in for Orchestra Testbench, so this is the first run against the real one. Fix anything it finds.
-2. Create `github.com/itxshakil/laravel-form-shield` (public, no README, licence or .gitignore, since they're already here), push `main`, and wait for every CI job to go green: Pint, PHPStan, the Composer validation, the PHP × Laravel matrix (prefer-lowest and highest), and the JS tests.
-3. In the repo settings, add the topics: `laravel`, `laravel-package`, `spam-protection`, `honeypot`, `captcha-alternative`, `anti-spam`, `livewire`, `php`.
-4. Create these labels so the labeler and release-drafter work: `core`, `signals`, `integrations`, `console`, `config`, `events`, `tests`, `documentation`, `ci`, `tooling`, `dependencies`, `meta`, `breaking-change`, `skip-changelog`, `question`.
-
 ## One-time repo settings (keeps Dependabot hands-off)
 
 Run once, with the `gh` CLI logged in with the `workflow` scope (`gh auth refresh -h github.com -s workflow && gh auth setup-git`):
@@ -34,12 +27,24 @@ After that, Dependabot's monthly PRs for GitHub Actions and the npm test tooling
 3. Tag and push:
 
     ```bash
-    git tag -a v1.0.0 -m "v1.0.0"
-    git push origin v1.0.0
+    git tag -s v2.0.1 -m "v2.0.1"
+    git push origin v2.0.1
     ```
 
-4. The Release workflow checks that the tag installs cleanly without dev dependencies. Then publish the draft release that release-drafter prepared, or run `gh release create v1.0.0 --notes-from-tag`.
-5. First release only: submit the repository at <https://packagist.org/packages/submit>, then check the GitHub hook is active (Packagist → your package → Settings), so new tags appear automatically.
+4. The Release workflow checks that the tag installs cleanly without dev dependencies. Then publish the draft release that release-drafter prepared, or run `gh release create v2.0.1 --notes-from-tag`.
+   Check the draft's version first: it is resolved from PR labels, so a release whose PRs carry no labels resolves to a patch.
+5. Check that Packagist shows the tag within about ten minutes. If it does not, check the GitHub hook (Packagist, your package, Settings) and press Update.
+
+## Two-branch flow
+
+- `main` is the current release line, 2.x.
+  New work and fixes go there through PRs, and ship as `v2.x.y`, marked Latest.
+- `1.x` gets security fixes only, until 2027-09-30.
+  Those go through PRs against `1.x`, ship as `v1.x.y`, and are never marked Latest.
+- CI runs on both branches.
+- Release drafter keeps a separate draft for each branch.
+  The `1.x` draft uses `.github/release-drafter-1x.yml`.
+- When a security fix applies to both lines, fix it on `main` first, then cherry-pick it into `1.x`.
 
 ## Versioning
 

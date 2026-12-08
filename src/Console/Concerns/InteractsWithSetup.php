@@ -106,4 +106,39 @@ trait InteractsWithSetup
 
         return str_starts_with($path, $base) ? substr($path, strlen($base)) : $path;
     }
+
+    /**
+     * Write FORM_SHIELD_HASH_KEY into .env the way `key:generate` writes
+     * APP_KEY, and only when it is missing or empty: replacing a key would
+     * orphan every stored hash.
+     */
+    protected function ensureHashKey(bool $dryRun = false): void
+    {
+        $path = $this->laravel->environmentFilePath();
+        $env = is_file($path) ? (string) file_get_contents($path) : '';
+
+        if (preg_match('/^FORM_SHIELD_HASH_KEY=\s*\S/m', $env) === 1) {
+            return;
+        }
+
+        if ($dryRun) {
+            $this->components->info('Would generate FORM_SHIELD_HASH_KEY in .env.');
+
+            return;
+        }
+
+        $line = 'FORM_SHIELD_HASH_KEY=base64:'.base64_encode(random_bytes(32));
+
+        $env = preg_match('/^FORM_SHIELD_HASH_KEY=\s*$/m', $env) === 1
+            ? (string) preg_replace('/^FORM_SHIELD_HASH_KEY=\s*$/m', $line, $env, 1)
+            : $env.($env === '' || str_ends_with($env, "\n") ? '' : "\n").$line."\n";
+
+        if (file_put_contents($path, $env) === false) {
+            $this->components->warn('Could not write FORM_SHIELD_HASH_KEY to .env. Add it yourself: '.$line);
+
+            return;
+        }
+
+        $this->components->info('Generated FORM_SHIELD_HASH_KEY in .env.');
+    }
 }

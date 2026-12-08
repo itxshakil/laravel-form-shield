@@ -4,24 +4,30 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Signals;
 
-use Itxshakil\FormShield\Contracts\Signal;
-use Itxshakil\FormShield\Profile;
+use Itxshakil\FormShield\Contracts\Evaluates;
+use Itxshakil\FormShield\Finding;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
 use Itxshakil\FormShield\Support\Content;
 
 /**
  * HTML anchors or forum link markup in the message. People type plain
- * addresses; markup is what a bot pastes. Off unless `content.signals` is true.
+ * addresses; markup is what a bot pastes. Off unless the signal is enabled.
  */
-final class LinkMarkup implements Signal
+final class LinkMarkup implements Evaluates
 {
     public function name(): string
     {
         return 'link_markup';
     }
 
-    public function fires(Submission $submission, Profile $profile): bool
+    public function evaluate(Submission $submission, Policy $profile): ?Finding
     {
-        return $profile->bool('content.signals') && Content::hasMarkup($profile->message($submission));
+        return $this->fires($submission, $profile) ? new Finding($this->name(), $profile->weight($this->name())) : null;
+    }
+
+    private function fires(Submission $submission, Policy $profile): bool
+    {
+        return Content::hasMarkup($profile->message($submission));
     }
 }

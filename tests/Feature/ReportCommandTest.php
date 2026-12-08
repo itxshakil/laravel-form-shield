@@ -100,6 +100,49 @@ final class ReportCommandTest extends TestCase
     }
 
     #[Test]
+    public function report_mode_findings_are_listed_apart_from_enforced_signals(): void
+    {
+        // header_mismatch ships in report mode: stored as would_header_mismatch, it never moved a score.
+        $this->store(Verdict::flagged('score', ['no_js' => 2, 'duplicate' => 3, 'would_header_mismatch' => 1], 5), true);
+        $this->store(Verdict::clean(['would_header_mismatch' => 1], 0));
+
+        $output = $this->report();
+        [$enforced, $reported] = explode('Report mode', $output, 2) + [1 => ''];
+
+        self::assertStringContainsString('no_js', $enforced);
+        self::assertStringNotContainsString('header_mismatch', $enforced);
+        self::assertMatchesRegularExpression('/header_mismatch\s*\|\s*1\s*\|\s*2\s*\|\s*1\s*\|\s*0\s*\|\s*100\.0%/', $reported);
+
+        $report = json_decode($this->report(options: ['--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertNull(collect($report['signals'])->firstWhere('signal', 'header_mismatch'));
+        self::assertSame(
+            ['signal' => 'header_mismatch', 'weight' => 1, 'fired' => 2, 'reviewed' => 1, 'reviewed_as_ham' => 0, 'precision' => 1],
+            $report['report_mode'][0],
+        );
+    }
+
+    #[Test]
+    public function it_shows_which_policies_receive_tokens_from_unbound_forms(): void
+    {
+        $this->store(Verdict::clean(['unbound_token' => 0], profile: 'contact'));
+        $this->store(Verdict::clean(['unbound_token' => 0], profile: 'contact'));
+        $this->store(Verdict::clean(profile: 'contact'));
+        $this->store(Verdict::clean(['unbound_token' => 0], profile: 'signup'));
+        $this->store(Verdict::clean());
+
+        $report = json_decode($this->report(options: ['--json' => true]), true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertSame(['contact' => 2, 'signup' => 1], $report['unbound_tokens']);
+        // A weight-0 label, never a signal.
+        self::assertNull(collect($report['signals'])->firstWhere('signal', 'unbound_token'));
+
+        $output = $this->report();
+        self::assertMatchesRegularExpression('/contact\s*\|\s*2/', $output);
+        self::assertStringContainsString('profile', $output);
+    }
+
+    #[Test]
     public function json_output_is_valid_with_no_rows(): void
     {
         $report = json_decode($this->report(options: ['--json' => true]), true, flags: JSON_THROW_ON_ERROR);

@@ -26,7 +26,46 @@ final class ComponentTest extends TestCase
 
         preg_match('/name="_fs_started" value="([^"]+)"/', $html, $m);
         self::assertNotEmpty($m[1] ?? null);
-        self::assertSame(now()->getTimestamp(), app(Token::class)->read(html_entity_decode($m[1])));
+        $result = app(Token::class)->verify(html_entity_decode($m[1]), 'default');
+        self::assertTrue($result->valid);
+        self::assertSame(now()->getTimestamp(), $result->issuedAt);
+    }
+
+    #[Test]
+    public function it_renders_an_empty_behaviour_field_for_the_script_to_fill(): void
+    {
+        $html = Blade::render('<form><x-form-shield /></form>');
+
+        self::assertMatchesRegularExpression('/<input type="hidden" name="_fs_behaviour" value="" data-form-shield-behaviour \/>/', $html);
+    }
+
+    #[Test]
+    public function it_renders_refresh_attributes_only_when_the_route_is_enabled(): void
+    {
+        self::assertStringNotContainsString('data-form-shield-refresh', Blade::render('<x-form-shield />'));
+
+        config()->set('form-shield.route.enabled', true);
+        config()->set('form-shield.route.name', 'form-shield.fields');
+        app('router')->get('form-shield/fields', fn () => '')->name('form-shield.fields');
+        app('router')->getRoutes()->refreshNameLookups();
+        config()->set('form-shield.profiles.contact', ['max_age_seconds' => 900]);
+
+        $html = Blade::render('<x-form-shield profile="contact" />');
+
+        self::assertStringContainsString('data-form-shield-refresh="'.e(route('form-shield.fields', ['profile' => 'contact'])).'"', $html);
+        self::assertStringContainsString('data-form-shield-expires="'.(now()->getTimestamp() + 900).'"', $html);
+    }
+
+    #[Test]
+    public function it_mints_the_token_for_the_profile_attribute(): void
+    {
+        $html = Blade::render('<x-form-shield profile="contact" />');
+
+        preg_match('/name="_fs_started" value="([^"]+)"/', $html, $m);
+        $token = html_entity_decode($m[1] ?? '');
+
+        self::assertTrue(app(Token::class)->verify($token, 'contact')->valid);
+        self::assertFalse(app(Token::class)->verify($token, 'default')->valid);
     }
 
     #[Test]
@@ -74,6 +113,7 @@ final class ComponentTest extends TestCase
         self::assertStringContainsString('wire:model="formShield._fs_started"', $html);
         self::assertStringContainsString('wire:model="formShield._fs_js"', $html);
         self::assertStringContainsString('wire:model="formShield.form_reference"', $html);
+        self::assertStringContainsString('wire:model="formShield._fs_behaviour"', $html);
         self::assertDoesNotMatchRegularExpression('/name="_fs_started" value=/', $html);
     }
 

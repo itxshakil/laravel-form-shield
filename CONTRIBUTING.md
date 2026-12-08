@@ -21,7 +21,8 @@ composer format      # Pint (composer lint checks without fixing)
 composer qa          # lint + analyse + test
 ```
 
-All of these run in CI against PHP 8.2–8.5 and Laravel 12 and 13.
+All of these run in CI against PHP 8.3 to 8.6 and Laravel 12 and 13.
+The Feature suite also runs on MySQL 8 and Postgres 16: set `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD` to run it on yours (the tests drop every table first, so point them at a scratch database).
 
 ## Ground rules
 

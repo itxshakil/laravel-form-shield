@@ -1,6 +1,44 @@
 {
-  "private": true,
+  "name": "@itxshakil/form-shield",
+  "version": "2.0.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "Client helpers for Laravel Form Shield: arm shield fields from JavaScript-rendered forms.",
+  "license": "MIT",
   "type": "module",
+  "main": "./resources/js/client.js",
+  "types": "./resources/js/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./resources/js/index.d.ts",
+      "default": "./resources/js/client.js"
+    },
+    "./client.js": {
+      "types": "./resources/js/index.d.ts",
+      "default": "./resources/js/client.js"
+    },
+    "./form-shield.js": "./resources/js/form-shield.js",
+    "./challenge.js": {
+      "types": "./resources/js/challenge.d.ts",
+      "default": "./resources/js/challenge.js"
+    }
+  },
+  "files": [
+    "resources/js/client.js",
+    "resources/js/form-shield.js",
+    "resources/js/challenge.js",
+    "resources/js/index.d.ts",
+    "resources/js/client.d.ts",
+    "resources/js/challenge.d.ts"
+  ],
+  "sideEffects": [
+    "./resources/js/form-shield.js"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/itxshakil/laravel-form-shield.git"
+  },
   "scripts": {
     "test": "node --test tests/js/*.test.js"
   },

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Itxshakil\FormShield\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Itxshakil\FormShield\FormShield;
 
 /**
@@ -13,11 +14,10 @@ use Itxshakil\FormShield\FormShield;
  */
 final class FieldsController
 {
-    public function __invoke(FormShield $shield): JsonResponse
+    public function __invoke(Request $request, FormShield $shield): JsonResponse
     {
-        return new JsonResponse([
-            'names' => $shield->fieldNames(),
-            'fields' => $shield->fields(),
-        ], 200, ['Cache-Control' => 'no-store, private']);
+        $profile = $request->query('profile');
+
+        return new JsonResponse($shield->fieldSet(is_string($profile) && $profile !== '' ? $profile : null), 200, ['Cache-Control' => 'no-store, private']);
     }
 }
