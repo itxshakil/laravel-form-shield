@@ -141,7 +141,22 @@
     // v1.<first input to submit, ms>.<keystrokes>.<paste only, 0 or 1>. Only
     // forms that render the behaviour field are watched, and only the summary
     // leaves the page. Nothing typed or pasted leaves the field empty.
+    // A summary belongs to the token it started under: a new token (Livewire
+    // resetting the form after a submission, new fields swapped in) starts a
+    // new one. A refresh before expiry carries it over to the new token.
     var behaviour = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+    function tokenValue(form) {
+        var token = form.querySelector('[data-form-shield-token]');
+
+        return token ? token.value : '';
+    }
+
+    function summaryOf(form) {
+        var state = behaviour && behaviour.get(form);
+
+        return state && state.token === tokenValue(form) ? state : null;
+    }
     var MODIFIERS = ['Alt', 'AltGraph', 'CapsLock', 'Control', 'Meta', 'Shift'];
 
     function shieldField(target) {
@@ -163,10 +178,10 @@
             return;
         }
 
-        var state = behaviour.get(form);
+        var state = summaryOf(form);
 
         if (!state) {
-            state = { first: Date.now(), keys: 0, pasted: false };
+            state = { token: tokenValue(form), first: Date.now(), keys: 0, pasted: false };
             behaviour.set(form, state);
         }
 
@@ -185,7 +200,7 @@
     // the form's own submit handler runs.
     document.addEventListener('submit', function (event) {
         var form = event.target;
-        var state = behaviour && behaviour.get(form);
+        var state = form && form.nodeType === 1 && summaryOf(form);
         var field = state && form.querySelector('[data-form-shield-behaviour]');
 
         if (field) {
@@ -321,6 +336,7 @@
         }
 
         var wasArmed = armed && armed.has(form);
+        var summary = summaryOf(form);
 
         refreshing = true;
 
@@ -330,6 +346,10 @@
             setValue(fieldNamed(form, names.js), values[names.js] || '');
         } finally {
             refreshing = false;
+        }
+
+        if (summary) {
+            summary.token = tokenValue(form);
         }
 
         token.setAttribute('data-form-shield-expires', String(data.expires_at));

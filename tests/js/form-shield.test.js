@@ -713,3 +713,53 @@ test('a form without the behaviour field still submits untouched', () => {
     assert.doesNotThrow(() => shielded.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
     assert.equal(shielded.querySelector('[data-form-shield-js]').value, markerOf('TOKEN'));
 });
+
+test('a new token starts a new summary, as after Livewire resets the form', () => {
+    const window = page(behaviourForm());
+    const advance = clock(window);
+    const form = window.document.querySelector('form');
+    const email = form.querySelector('[name=email]');
+
+    key(window, email);
+    advance(4000);
+    key(window, email);
+    assert.equal(submit(window, form), 'v1.4000.2.0');
+
+    // The submission succeeded and the component put in fresh fields.
+    form.querySelector('[data-form-shield-token]').value = 'NEXT';
+    form.querySelector('[data-form-shield-js]').value = '';
+    form.querySelector('[data-form-shield-behaviour]').value = '';
+    advance(60000);
+    key(window, email);
+    advance(500);
+
+    assert.equal(submit(window, form), 'v1.500.1.0');
+});
+
+test('a new token with no input since leaves the summary empty', () => {
+    const window = page(behaviourForm());
+    clock(window);
+    const form = window.document.querySelector('form');
+
+    key(window, form.querySelector('[name=email]'));
+    assert.equal(submit(window, form), 'v1.0.1.0');
+
+    form.querySelector('[data-form-shield-token]').value = 'NEXT';
+    form.querySelector('[data-form-shield-behaviour]').value = '';
+
+    assert.equal(submit(window, form), '');
+});
+
+test('a refresh before expiry keeps the summary of the form being filled', async () => {
+    const body = refreshForm().replace('</form>', '<input type="hidden" name="_fs_behaviour" value="" data-form-shield-behaviour></form>');
+    const { window, fire } = refreshPage(body, () => fresh('NEW'));
+    const form = window.document.querySelector('form');
+
+    key(window, form.querySelector('[name=email]'));
+    fire();
+    await flush();
+    assert.equal(form.querySelector('[data-form-shield-token]').value, 'NEW');
+    key(window, form.querySelector('[name=email]'));
+
+    assert.equal(submit(window, form), 'v1.' + ((3600 - 60) * 1000) + '.2.0');
+});
