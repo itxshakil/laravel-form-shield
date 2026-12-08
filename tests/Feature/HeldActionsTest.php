@@ -118,6 +118,28 @@ final class HeldActionsTest extends TestCase
     }
 
     #[Test]
+    public function a_stale_instance_releases_once_and_disarms_the_row(): void
+    {
+        $record = Inquiry::createWithVerdict([], $this->verdict(Action::Quarantine));
+        $stale = Inquiry::query()->findOrFail($record->getKey());
+        self::assertNull($stale->spam_held);
+
+        // The row is armed after this instance was read, so it still holds null.
+        Inquiry::query()->findOrFail($record->getKey())->forceFill(['spam_held' => HeldActions::encode([static function (): void {
+            self::$ran[] = 'once';
+        }])])->save();
+
+        $stale->markAsHam();
+
+        self::assertSame(['once'], self::$ran);
+        self::assertNull($record->fresh()->spam_held);
+
+        $stale->markAsHam();
+
+        self::assertSame(['once'], self::$ran);
+    }
+
+    #[Test]
     public function mark_as_spam_discards_held_actions(): void
     {
         $record = Inquiry::createWithVerdict([], $this->verdict(Action::Quarantine)->unlessSpam(static function (): void {

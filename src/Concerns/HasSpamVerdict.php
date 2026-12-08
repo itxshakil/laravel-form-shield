@@ -249,9 +249,15 @@ trait HasSpamVerdict
                 'reviewed_by' => $reviewer,
             ]);
 
-            // Spam discards the held actions; ham releases them.
+            // Spam discards the held actions; ham releases them. The locked row
+            // is cleared directly: this instance may already hold null, and
+            // then its save would not write the column.
+            if ($held !== null) {
+                $this->newQuery()->whereKey($this->getKey())->update(['spam_held' => null]);
+            }
+
             if ($this->getAttribute('spam_held') !== null || $held !== null) {
-                $this->forceFill(['spam_held' => null]);
+                $this->forceFill(['spam_held' => null])->syncOriginalAttribute('spam_held');
             }
 
             if (! $isSpam && is_array($held)) {
