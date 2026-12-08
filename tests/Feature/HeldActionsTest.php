@@ -23,6 +23,8 @@ use Itxshakil\FormShield\Tests\Concerns\CreatesTables;
 use Itxshakil\FormShield\Tests\Fixtures\HeldJob;
 use Itxshakil\FormShield\Tests\Fixtures\Inquiry;
 use Itxshakil\FormShield\Tests\Fixtures\OldLead;
+use Itxshakil\FormShield\Tests\Fixtures\ScopedInquiry;
+use Itxshakil\FormShield\Tests\Fixtures\TrashableInquiry;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
@@ -135,6 +137,44 @@ final class HeldActionsTest extends TestCase
         self::assertNull($record->fresh()->spam_held);
 
         $stale->markAsHam();
+
+        self::assertSame(['once'], self::$ran);
+    }
+
+    #[Test]
+    public function mark_as_ham_on_a_trashed_record_releases_once_and_disarms_the_row(): void
+    {
+        Schema::table('inquiries', static fn ($table) => $table->softDeletes());
+
+        $record = TrashableInquiry::createWithVerdict([], $this->verdict(Action::Quarantine)->unlessSpam(static function (): void {
+            self::$ran[] = 'once';
+        }));
+        $record->delete();
+
+        $trashed = TrashableInquiry::onlyTrashed()->findOrFail($record->getKey());
+        $trashed->markAsHam();
+
+        self::assertSame(['once'], self::$ran);
+        self::assertNull(Inquiry::query()->findOrFail($record->getKey())->spam_held);
+
+        $trashed->markAsHam();
+
+        self::assertSame(['once'], self::$ran);
+    }
+
+    #[Test]
+    public function mark_as_ham_on_a_row_hidden_by_a_global_scope_releases_once_and_disarms_the_row(): void
+    {
+        $record = ScopedInquiry::createWithVerdict([], $this->verdict(Action::Quarantine)->unlessSpam(static function (): void {
+            self::$ran[] = 'once';
+        }));
+
+        $record->markAsHam();
+
+        self::assertSame(['once'], self::$ran);
+        self::assertNull(Inquiry::query()->findOrFail($record->getKey())->spam_held);
+
+        $record->markAsHam();
 
         self::assertSame(['once'], self::$ran);
     }
