@@ -510,6 +510,27 @@ final class DoctorCommand extends Command
         }
     }
 
+    /**
+     * A form rendered without the profile posts the default names, which a
+     * profile that renames its fields reads as missing: every submission to
+     * it is quarantined.
+     *
+     * @param  array<string, string>  $defaultFields
+     */
+    private function checkRenamedFields(Policy $profile, array $defaultFields): void
+    {
+        $renamed = array_values(array_diff_assoc($profile->fieldNames(), $defaultFields));
+
+        if ($renamed === []) {
+            return;
+        }
+
+        $this->reportWarning(
+            sprintf('Profile [%s] renamed fields', $profile->name),
+            sprintf('Its forms post %s, not the default names, so a form rendered without the profile is quarantined. Render its forms with <x-form-shield profile="%2$s" />, and have a Livewire component return \'%2$s\' from formShieldProfile().', self::bracketed($renamed), $profile->name),
+        );
+    }
+
     /** @param  list<string>  $names */
     private static function bracketed(array $names): string
     {
@@ -559,6 +580,7 @@ final class DoctorCommand extends Command
     private function checkProfiles(Config $config): void
     {
         $names = $this->profileNames($config);
+        $defaultFields = Profile::resolve('default', Value::map($config->get('form-shield')))->fieldNames();
 
         foreach ($names as $name) {
             $profile = Profile::resolve($name, Value::map($config->get('form-shield')));
@@ -578,6 +600,7 @@ final class DoctorCommand extends Command
             }
 
             $this->checkFieldNames($profile);
+            $this->checkRenamedFields($profile, $defaultFields);
 
             if ($profile->hasInvalidBands()) {
                 $this->reportWarning(

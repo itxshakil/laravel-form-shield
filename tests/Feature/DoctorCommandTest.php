@@ -96,6 +96,24 @@ final class DoctorCommandTest extends TestCase
     }
 
     #[Test]
+    public function a_profile_that_renames_its_fields_warns_that_its_forms_need_the_profile(): void
+    {
+        [, $output] = $this->doctor();
+        self::assertStringNotContainsString('renamed fields', $output);
+
+        config()->set('form-shield.profiles.webhook', ['fields' => ['honeypot' => 'website']]);
+        config()->set('form-shield.profiles.contact', ['threshold' => 6]);
+        [$status, $output] = $this->doctor();
+
+        self::assertSame(0, $status, $output);
+        self::assertMatchesRegularExpression('/Profile \[webhook\] renamed fields \.+ WARN/', $output);
+        self::assertStringContainsString('<x-form-shield profile="webhook" />', $output);
+        self::assertStringContainsString('[website]', $output);
+        self::assertStringContainsString('formShieldProfile()', $output);
+        self::assertStringNotContainsString('Profile [contact] renamed fields', $output);
+    }
+
+    #[Test]
     public function an_empty_shield_field_name_fails(): void
     {
         config()->set('form-shield.profiles.webhook', ['fields' => ['timestamp' => '']]);
