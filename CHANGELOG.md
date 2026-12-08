@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Marking a soft-deleted record, or one a global scope hides, as ham or spam now locks it, clears its held actions and releases them once.
+  The review read the row through the model's scopes, so it found nothing and left the held actions in place.
+- `HasSpamVerdict::applyRescoredVerdict()` is now protected.
+  It was public and marked `@internal`; an app that called it saved a verdict without noting it, so an older re-score job could overwrite that verdict.
+
 ## [2.0.0] - 2026-12-08
 
 The 2.0 line.
