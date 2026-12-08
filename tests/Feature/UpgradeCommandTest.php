@@ -444,6 +444,47 @@ PHP);
     }
 
     #[Test]
+    public function is_spam_on_a_submission_reviewed_event_is_not_reported(): void
+    {
+        file_put_contents($this->root.'/app/AuditReview.php', <<<'PHP'
+<?php
+
+use Itxshakil\FormShield\Events\SubmissionReviewed;
+
+class AuditReview
+{
+    public function handle(SubmissionReviewed $event): void
+    {
+        logger($event->isSpam ? 'spam' : 'ham');
+        logger($verdict->isSpam);
+    }
+}
+PHP);
+
+        $output = $this->upgrade();
+
+        self::assertStringNotContainsString('app/AuditReview.php:9', $output);
+        self::assertStringContainsString('app/AuditReview.php:10', $output);
+    }
+
+    #[Test]
+    public function gitignored_files_are_not_scanned(): void
+    {
+        mkdir($this->root.'/.git');
+        mkdir($this->root.'/resources/js/routes/form-shield', 0777, true);
+        file_put_contents($this->root.'/.gitignore', "/resources/js/routes\n/app/Generated.php\n");
+        file_put_contents($this->root.'/resources/js/routes/form-shield/index.ts', "export const formShield = { url: '/form-shield/fields' }\n");
+        file_put_contents($this->root.'/resources/js/form.ts', "const fields = props.formShield\n");
+        file_put_contents($this->root.'/app/Generated.php', "<?php\n\$a = \$v->isExpired;\n");
+
+        $output = $this->upgrade();
+
+        self::assertStringNotContainsString('routes/form-shield/index.ts', $output);
+        self::assertStringNotContainsString('app/Generated.php', $output);
+        self::assertStringContainsString('resources/js/form.ts:1', $output);
+    }
+
+    #[Test]
     public function an_app_profile_model_is_not_reported(): void
     {
         file_put_contents($this->root.'/app/ProfileController.php', <<<'PHP'

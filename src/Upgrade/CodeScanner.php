@@ -20,9 +20,14 @@ final class CodeScanner
 
     private const PROFILE_HINT = 'a signal closure now receives a Policy: type it as Itxshakil\FormShield\Policy';
 
+    /** A parameter typed as an event whose `isSpam` is a real 2.0 property, not the Verdict shim. */
+    private const REVIEWED_PARAMETER = '/\bSubmissionReviewed\s+\$(\w+)/';
+
+    private const IS_SPAM = '/->isSpam\b/';
+
     /** @var list<array{pattern: string, hint: string}> */
     private const RULES = [
-        ['pattern' => '/->isSpam\b/', 'hint' => 'use $verdict->passes(), or $verdict->action->isQuarantinedOrBanned()'],
+        ['pattern' => self::IS_SPAM, 'hint' => 'use $verdict->passes(), or $verdict->action->isQuarantinedOrBanned()'],
         ['pattern' => '/->isExpired\b/', 'hint' => 'compare $verdict->action with Action::Expired'],
         ['pattern' => '/->isRateLimited\b/', 'hint' => 'compare $verdict->action with Action::RateLimited'],
         ['pattern' => '/\bVerdictStatus::/', 'hint' => 'match on $verdict->action (the Action enum) instead of VerdictStatus'],
@@ -79,6 +84,7 @@ final class CodeScanner
             $file = ltrim(substr($path, strlen($base)), '/');
             $listensToEvents = preg_match(self::EVENT_FILE, $source) === 1;
             $importsProfile = preg_match(self::PROFILE_IMPORT, $source) === 1;
+            $reviewed = preg_match_all(self::REVIEWED_PARAMETER, $source, $parameters) > 0 ? $parameters[1] : [];
 
             foreach ($this->unboundComponents($source) as $line) {
                 $found[] = ['file' => $file, 'line' => $line, 'hint' => self::COMPONENT_NOTE, 'note' => true];
@@ -86,7 +92,7 @@ final class CodeScanner
 
             foreach (explode("\n", $source) as $index => $text) {
                 foreach (self::RULES as $rule) {
-                    if (preg_match($rule['pattern'], $text) === 1) {
+                    if (preg_match($rule['pattern'], $text) === 1 && ($rule['pattern'] !== self::IS_SPAM || ! self::onlyReviewedIsSpam($text, $reviewed))) {
                         $found[] = ['file' => $file, 'line' => $index + 1, 'hint' => $rule['hint'], 'note' => false];
                     }
                 }
@@ -110,6 +116,27 @@ final class CodeScanner
         usort($found, static fn (array $a, array $b): int => [$a['file'], $a['line']] <=> [$b['file'], $b['line']]);
 
         return $found;
+    }
+
+    /**
+     * Whether every `->isSpam` on the line reads it from a SubmissionReviewed
+     * parameter, where it is the event's own property.
+     *
+     * @param  list<string>  $reviewed  The names of the file's SubmissionReviewed parameters.
+     */
+    private static function onlyReviewedIsSpam(string $text, array $reviewed): bool
+    {
+        if ($reviewed === [] || preg_match_all('/(\$\w+)?->isSpam\b/', $text, $reads) === 0) {
+            return false;
+        }
+
+        foreach ($reads[1] as $receiver) {
+            if (! in_array(ltrim($receiver, '$'), $reviewed, true)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -188,7 +215,9 @@ final class CodeScanner
 
         $paths = [];
 
-        foreach ((new Finder)->files()->in($directories)->name($names) as $file) {
+        // Files git ignores are generated or vendored, such as route helpers
+        // written by a build step: the app never edits them by hand.
+        foreach ((new Finder)->files()->in($directories)->name($names)->ignoreVCSIgnored(true) as $file) {
             $paths[] = $file->getPathname();
         }
 
