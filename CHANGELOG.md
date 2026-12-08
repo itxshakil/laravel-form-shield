@@ -6,7 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-The 2.0 line, first published as 2.0.0-alpha.1.
+## [2.0.0] - 2026-12-08
+
+The 2.0 line.
 Read [UPGRADING.md](UPGRADING.md) before you move a 1.x app: `composer require itxshakil/laravel-form-shield:^2.0`, `php artisan form-shield:upgrade`, `php artisan migrate`.
 
 ### Added
@@ -34,6 +36,7 @@ Read [UPGRADING.md](UPGRADING.md) before you move a 1.x app: `composer require i
 - One `signals` config block per signal (`enabled`, `weight`, `mode`, `options`).
   `mode: report` records a signal's findings without letting them count, and a signal that throws no longer fails the request.
 - Tokens are versioned and signed, bound to the profile, and verified against `APP_PREVIOUS_KEYS`.
+  A token minted for `default` is still accepted on any policy, as every 1.x token was, and records a weight-0 `unbound_token` finding so `form-shield:report` shows the unbound forms.
   A token no key verifies is quarantined as `no_token`.
   `tokens.bind_session`, `tokens.single_use` and `tokens.legacy_until` are new.
 - A queued re-score (`RescoreSubmission`, `SubmissionRescored`) runs the networked checks on a saved record, from a redacted `SubmissionSnapshot`, and leaves reviewed rows alone.
@@ -42,10 +45,31 @@ Read [UPGRADING.md](UPGRADING.md) before you move a 1.x app: `composer require i
 - Client v2: the endpoint returns `names`, `values` and `expires_at`, and the script re-arms forms after restores and navigation and refreshes tokens before they expire.
   The module will be published to npm as `@itxshakil/form-shield`, with types for the client and `challenge.js`.
   The challenge solver runs in a Web Worker (`worker-src blob:`) and on the page where a worker is refused.
+- Verified agents (experimental): Web Bot Auth signatures (Ed25519, `draft-ietf-webbotauth-httpsig-protocol-01`) are checked against the agent's key directory.
+  `agent_policy` is `score` by default; `allowAgents([...])`, `scoreAgents()` and `blockAgents()` set it per policy.
+  Only agents named in `allowed_agents` skip `no_js` and `too_fast`: a valid signature proves key ownership, not trust.
+  The key directory fetch pins DNS, refuses redirects and private addresses, and caps the body at 64 KB.
+- Edge adapters read Cloudflare bot scores and Vercel BotID verdicts, only from a trusted proxy that sends the shared `edge.secret`.
+  New `edge_bot_score` signal, in report mode.
+- New signals:
+  - `campaign`: near-duplicate messages from several senders, found with a SimHash fingerprint;
+  - `injection_like`: a weight-0 label for text that reads like an attempt to steer a language model, read with `$verdict->injectionLike()`;
+  - `header_mismatch` and `behaviour`, both in report mode;
+  - `reputation`: a local, decaying score learned from `markAsSpam()` and `markAsHam()`, in report mode, stored in the new `form_shield_reputation` table.
+- An AI classifier (experimental, off by default) scores grey-zone submissions through `laravel/ai` or any OpenAI-compatible endpoint.
+  It sends redacted text only, and stops at a monthly spending cap.
+- `php artisan form-shield:tune` proposes weights from the precision of each signal in the report, and `--write` puts them in the overrides file.
+- `php artisan form-shield:privacy:export` and `form-shield:privacy:erase` answer access and erasure requests for an email address.
+  Retention is set per policy, and `docs/privacy.md` lists every outbound call.
+- A Laravel Pulse card for actions, reasons and campaigns.
+- `form-shield:digest --channel=slack` and `--channel=webhook`; a webhook body is signed with `webhook_secret`.
+- Form descriptions (experimental, off by default): `Policy::describe()` adds WebMCP attributes to a form and serves its description at `/.well-known/form-shield/{policy}`.
+- `docs/protocol.md` specifies the token, marker, proof of work and fingerprint formats, with JSON test vectors, for ports to other languages.
+- `docs/owasp.md` maps the package to the OWASP automated threats and ASVS.
 - Doctor checks for the hash key, `APP_PREVIOUS_KEYS`, the 1.x token window, `no_mx` without storage, challenge drivers, challenge bands and the new columns.
 
 ### Changed
-- PHP 8.3 and `ext-sodium` are required.
+- PHP 8.3, `ext-sodium` and `ext-mbstring` are required, with Laravel 12.71 or 13.45 and later.
 - The timestamp token is `v2.<issued_at>.<profile>.<nonce>.<mac>`, and the JS marker is `sha256("form-shield-marker:" + token)`.
 - `SubmissionInspected` and `SubmissionQuarantined` carry a `SubmissionSnapshot` and fire after storage.
 - `VerdictStatus` has a `Challenge` case, so an exhaustive `match` on it needs a new arm.
@@ -233,7 +257,8 @@ First release. It ships what was planned as 1.0, 1.1 and 1.2 in a single version
 - Per-profile daily and global hourly caps per IP, with an IPv4/IPv6 CIDR allowlist and a `rate_limited` verdict (a 429 from the middleware).
 - Events: `SubmissionInspected`, `SubmissionQuarantined`, `SubmissionReviewed`.
 
-[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.1...v2.0.0
 [1.4.1]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.2.1...v1.3.0
