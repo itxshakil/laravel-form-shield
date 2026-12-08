@@ -1,11 +1,11 @@
 name: Release Drafter
 
-# Keeps a draft GitHub Release up to date as PRs merge into main or 2.x.
-# Each branch has its own config, so 2.x drafts are pre-releases. The draft's
+# Keeps a draft GitHub Release up to date as PRs merge into main or 1.x.
+# Each branch has its own config, so 1.x drafts are never Latest. The draft's
 # version is resolved from PR labels (see .github/release-drafter.yml).
 on:
     push:
-        branches: ["main", "2.x"]
+        branches: ["main", "1.x"]
 
 permissions:
     contents: read
@@ -21,6 +21,6 @@ jobs:
         steps:
             - uses: release-drafter/release-drafter@v7
               with:
-                  config-name: ${{ github.ref_name == '2.x' && 'release-drafter-2x.yml' || 'release-drafter.yml' }}
+                  config-name: ${{ github.ref_name == '1.x' && 'release-drafter-1x.yml' || 'release-drafter.yml' }}
               env:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

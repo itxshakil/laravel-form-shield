@@ -1,13 +1,12 @@
 name-template: "v$RESOLVED_VERSION"
 tag-template: "v$RESOLVED_VERSION"
 
-# Draft for the 2.x branch. Keep the rest in sync with release-drafter.yml.
+# Draft for the 1.x branch. Keep the rest in sync with release-drafter.yml.
 filter-by-commitish: true
-commitish: 2.x
+commitish: 1.x
 
-# 2.x drafts are GitHub pre-releases, never Latest.
-prerelease: true
-include-pre-releases: true
+# 1.x security releases are never marked Latest.
+latest: "false"
 
 version-resolver:
     major:
