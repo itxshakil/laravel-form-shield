@@ -62,6 +62,10 @@ A name that differs from an overridden `formShieldProfile()` other than `default
 
 and `@formShieldScripts` once in your layout.
 
+If the profile renames its shield fields under `profiles.<name>.fields`, pass it to the component too, as `<x-form-shield wire profile="contact" />`, with the name `formShieldProfile()` returns.
+The component then binds the names the component's `$formShield` holds; without it, it binds the `default` names, and the renamed honeypot and marker are never read.
+A 1.x component that passes a name to `inspectFormShield('webhook')`, with `formShieldProfile()` left at `default`, holds the `default` names, so it must override `formShieldProfile()` before its profile renames fields.
+
 Call `inspectFormShield()` **after** `validate()`.
 If the visitor fixes a mistake and submits the same message again, inspecting before validation would score the second attempt as a duplicate of the first.
 
@@ -69,7 +73,7 @@ If the visitor fixes a mistake and submits the same message again, inspecting be
 
 - `mountWithFormShield()` runs automatically on mount and fills the public `$formShield` array with fresh fields for `formShieldProfile()`.
 - `<x-form-shield wire />` renders the inputs bound with `wire:model="formShield.<field>"`.
-- The browser can write any key into `formShield`, so `inspectFormShield()` reads only the three shield inputs from it.
+- The browser can write any key into `formShield`, so `inspectFormShield()` reads only the shield inputs from it.
   Your form values always come from `$data` or the component's own properties.
 - The shield script writes the token's marker into the JS field on first interaction, and fires an `input` event so `wire:model` syncs it.
 - `inspectFormShield()` scores the data you pass (or all public properties when you pass none), with the shield fields merged on top.

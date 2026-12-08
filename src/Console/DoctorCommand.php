@@ -468,28 +468,43 @@ final class DoctorCommand extends Command
     }
 
     /**
-     * A profile's shield field names must differ from each other, from the
-     * inputs it scores and from Laravel's own fields. A shared name makes a
-     * real person's input read as the honeypot or the token.
+     * A profile's shield field names must differ from each other and from
+     * Laravel's own fields, or a real submission always reads as a bot. One
+     * that is also a scored input alias only warns: the alias is harmless
+     * while no form posts it, and a real input there would read as the
+     * honeypot or the token.
      */
     private function checkFieldNames(Policy $profile): void
     {
         $names = $profile->fieldNames();
-        $taken = ['_token', '_method'];
+        $label = sprintf('Profile [%s] fields', $profile->name);
+
+        $broken = array_keys(array_filter(array_count_values($names), static fn (int $count): bool => $count > 1));
+        $broken = array_values(array_unique([...$broken, ...array_intersect($names, ['_token', '_method'])]));
+
+        if ($broken !== []) {
+            $this->reportFailure($label, sprintf('The shield field names %s are used twice, or are _token or _method. Give each of honeypot, timestamp, js and behaviour its own name under profiles.%s.fields.', self::bracketed($broken), $profile->name));
+
+            return;
+        }
+
+        $aliases = [];
 
         foreach (['email', 'name', 'message'] as $input) {
-            $taken = [...$taken, ...$profile->inputKeys($input)];
+            $aliases = [...$aliases, ...$profile->inputKeys($input)];
         }
 
-        $clashes = array_keys(array_filter(array_count_values($names), static fn (int $count): bool => $count > 1));
-        $clashes = array_values(array_unique([...$clashes, ...array_intersect($names, $taken)]));
+        $scored = array_values(array_unique(array_intersect($names, $aliases)));
 
-        if ($clashes !== []) {
-            $this->reportFailure(
-                sprintf('Profile [%s] fields', $profile->name),
-                sprintf('The shield field names %s clash with each other, with a scored input or with _token or _method. Give each of honeypot, timestamp, js and behaviour its own name under profiles.%s.fields.', implode(', ', array_map(static fn (string $name): string => '['.$name.']', $clashes)), $profile->name),
-            );
+        if ($scored !== []) {
+            $this->reportWarning($label, sprintf('The shield field names %s are also scored input names (inputs.*). A form that posts a real input under that name reads as the honeypot or the token. Rename the shield field, or take the name out of inputs.', self::bracketed($scored)));
         }
+    }
+
+    /** @param  list<string>  $names */
+    private static function bracketed(array $names): string
+    {
+        return implode(', ', array_map(static fn (string $name): string => '['.$name.']', $names));
     }
 
     private function checkCacheStores(Config $config): void

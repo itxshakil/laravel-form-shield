@@ -94,7 +94,7 @@ Field names (`fields`) come from the top-level config, and a config profile can 
 The shield script finds its inputs by their data attributes, so one script still serves forms with different names on the page.
 A code policy cannot rename them.
 `FormShield::fieldNames('contact')` returns the names a profile's forms use, and `fields()`, `fieldSet()`, the component and the Livewire trait use them too.
-`form-shield:doctor` fails a profile whose names clash with each other, with a scored input, or with `_token` or `_method`.
+`form-shield:doctor` fails a profile whose shield names repeat or are `_token` or `_method`, and warns when one is also a scored input alias.
 
 ## Choosing the policy per request
 

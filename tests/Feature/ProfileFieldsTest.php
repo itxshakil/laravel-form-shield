@@ -75,6 +75,19 @@ final class ProfileFieldsTest extends TestCase
     }
 
     #[Test]
+    public function the_wire_component_binds_the_names_the_livewire_state_holds(): void
+    {
+        config()->set('form-shield.profiles.contact', [
+            'fields' => ['honeypot' => 'website', 'js' => 'js_marker'],
+        ]);
+
+        $html = Blade::render('<form><x-form-shield wire profile="contact" /></form>');
+        preg_match_all('/wire:model="formShield\.([^"]+)"/', $html, $bound);
+
+        self::assertEqualsCanonicalizing(array_keys(FormShield::fields('contact')), $bound[1]);
+    }
+
+    #[Test]
     public function fields_and_field_set_use_the_profile_names(): void
     {
         $this->renamed();

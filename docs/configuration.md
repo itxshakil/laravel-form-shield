@@ -65,7 +65,7 @@ The important ones:
 | Honeypot name | Warns when it contains a word autofill recognises (`email`, `name`, `phone`, `fax`, `address`, `company`...), for the top-level name and for each profile that renames it. |
 | Cache stores | Fails outside `local` and `testing` when the rate limiter's store or `cache_store` uses the `array` or `null` driver. |
 | `FORM_SHIELD_HASH_KEY` | Warns when it is unset, because hashes then use a key derived from `APP_KEY`. |
-| Profiles | Warns when a weight is at or over its threshold, or a challenge band is not under the quarantine band, and when a non-empty 1.x `signals` list leaves out signals added in 2.0. Fails when a profile's shield field names clash with each other, with a scored input, or with `_token` or `_method`. |
+| Profiles | Warns when a weight is at or over its threshold, or a challenge band is not under the quarantine band, and when a non-empty 1.x `signals` list leaves out signals added in 2.0. Fails when a profile's shield field names repeat or are `_token` or `_method`, and warns when one is also a scored input alias. |
 | 1.x and `signals` keys | Warns, for the top level and each profile, when a 1.x key (`weights`, `busy_network_after`, `content.max_links`...) and the `signals` block set the same thing: the block wins and the 1.x key is ignored. At the top level a block value counts only when it differs from the package default. |
 | Challenge driver | Fails, per profile, when the driver is unknown or a provider is missing its `site_key` or `secret`. |
 | Exemption model | Fails when the exemption is on and `exemption.model` isn't an Eloquent model. |

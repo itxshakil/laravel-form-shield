@@ -79,9 +79,14 @@ final class DoctorCommandTest extends TestCase
 
         config()->set('form-shield.profiles.webhook', ['fields' => ['honeypot' => 'email']]);
         [$status, $output] = $this->doctor();
+        self::assertSame(0, $status, $output);
+        self::assertMatchesRegularExpression('/Profile \[webhook\] fields \.+ WARN/', $output);
+        self::assertStringContainsString('[email]', $output);
+
+        config()->set('form-shield.profiles.webhook', ['fields' => ['honeypot' => '_token']]);
+        [$status, $output] = $this->doctor();
         self::assertSame(1, $status);
         self::assertMatchesRegularExpression('/Profile \[webhook\] fields \.+ FAIL/', $output);
-        self::assertStringContainsString('[email]', $output);
 
         config()->set('form-shield.profiles.webhook', ['fields' => ['js' => '_fs_started']]);
         [$status, $output] = $this->doctor();
