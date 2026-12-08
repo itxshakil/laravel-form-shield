@@ -96,9 +96,9 @@ final readonly class ParkedSubmission
             // The body only: a query string travels in the URL. Files are never in it.
             'input' => $livewire ? [] : Arr::except(
                 SolvedChallenges::body($request),
-                array_values(app(FormShield::class)->fieldNames()),
+                [...array_values(app(FormShield::class)->fieldNames()), ...array_values(app(FormShield::class)->fieldNames($policy))],
             ),
-            'input_hash' => app(SolvedChallenges::class)->inputHash($scored ?? SolvedChallenges::body($request)),
+            'input_hash' => app(SolvedChallenges::class)->inputHash($scored ?? SolvedChallenges::body($request), $policy),
             'headers' => $headers,
             'session' => $request->hasSession() ? $request->session()->getId() : null,
             'policy' => $policy,

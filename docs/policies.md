@@ -90,7 +90,11 @@ From the lowest to the highest:
 3. the config profile of the same name,
 4. whatever the builder set in code.
 
-Field names (`fields`) come only from the top-level config, because one shield script serves every form on the page.
+Field names (`fields`) come from the top-level config, and a config profile can rename any of them for its own forms under `profiles.<name>.fields`.
+The shield script finds its inputs by their data attributes, so one script still serves forms with different names on the page.
+A code policy cannot rename them.
+`FormShield::fieldNames('contact')` returns the names a profile's forms use, and `fields()`, `fieldSet()`, the component and the Livewire trait use them too.
+`form-shield:doctor` fails a profile whose names clash with each other, with a scored input, or with `_token` or `_method`.
 
 ## Choosing the policy per request
 

@@ -81,8 +81,9 @@ trait WithFormShield
         $request = request();
 
         // formShield is client-writable through wire:model, so only the shield
-        // inputs are taken from it. Anything else there could replace a scored value.
-        $shield = array_intersect_key($this->formShield, array_flip(FormShield::fieldNames()));
+        // inputs are taken from it, under the names they were minted with.
+        // Anything else there could replace a scored value.
+        $shield = array_intersect_key($this->formShield, array_flip(FormShield::fieldNames($this->formShieldProfile())));
         $submission = Submission::fromArray([...$data, ...$shield], $request->ip(), $request->userAgent())
             ->withRequestContext(RequestContext::fromRequest($request));
 

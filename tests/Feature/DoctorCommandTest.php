@@ -61,6 +61,46 @@ final class DoctorCommandTest extends TestCase
     }
 
     #[Test]
+    public function an_empty_signals_list_does_not_warn(): void
+    {
+        config()->set('form-shield.profiles.signup', ['signals' => []]);
+
+        [, $output] = $this->doctor();
+
+        self::assertStringNotContainsString('Profile [signup] signals list', $output);
+    }
+
+    #[Test]
+    public function a_profile_field_rename_that_collides_fails(): void
+    {
+        config()->set('form-shield.profiles.webhook', ['fields' => ['honeypot' => 'website']]);
+        [, $output] = $this->doctor();
+        self::assertStringNotContainsString('Profile [webhook] fields', $output);
+
+        config()->set('form-shield.profiles.webhook', ['fields' => ['honeypot' => 'email']]);
+        [$status, $output] = $this->doctor();
+        self::assertSame(1, $status);
+        self::assertMatchesRegularExpression('/Profile \[webhook\] fields \.+ FAIL/', $output);
+        self::assertStringContainsString('[email]', $output);
+
+        config()->set('form-shield.profiles.webhook', ['fields' => ['js' => '_fs_started']]);
+        [$status, $output] = $this->doctor();
+        self::assertSame(1, $status);
+        self::assertMatchesRegularExpression('/Profile \[webhook\] fields \.+ FAIL/', $output);
+        self::assertStringContainsString('[_fs_started]', $output);
+    }
+
+    #[Test]
+    public function a_profile_honeypot_rename_autofill_would_fill_warns(): void
+    {
+        config()->set('form-shield.profiles.webhook', ['fields' => ['honeypot' => 'company_website']]);
+
+        [, $output] = $this->doctor();
+
+        self::assertMatchesRegularExpression('/Honeypot name \[company_website\] \(webhook\) \.+ WARN/', $output);
+    }
+
+    #[Test]
     public function a_1x_signals_list_that_leaves_out_v2_signals_warns(): void
     {
         config()->set('form-shield.profiles.contact', ['signals' => ['no_js', 'duplicate']]);

@@ -69,6 +69,41 @@ final class LivewireTraitTest extends TestCase
     }
 
     #[Test]
+    public function a_renamed_profile_mints_and_reads_its_own_names(): void
+    {
+        config()->set('form-shield.profiles.contact', ['fields' => ['honeypot' => 'website', 'js' => 'js_marker']]);
+        $component = new class
+        {
+            use WithFormShield;
+
+            public string $name = 'Bot';
+
+            public function all(): array
+            {
+                return ['name' => $this->name, 'formShield' => $this->formShield];
+            }
+
+            protected function formShieldProfile(): string
+            {
+                return 'contact';
+            }
+
+            public function save(): Verdict
+            {
+                return $this->inspectFormShield();
+            }
+        };
+        $component->mountWithFormShield();
+
+        self::assertSame(['website', '_fs_started', 'js_marker', '_fs_behaviour'], array_keys($component->formShield));
+
+        $component->formShield['website'] = 'http://spam.example';
+        $this->app->instance('request', Request::create('/livewire/update', 'POST', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0']));
+
+        self::assertContains('honeypot', $component->save()->reasons());
+    }
+
+    #[Test]
     public function an_armed_human_submission_is_clean(): void
     {
         $component = $this->makeComponent();

@@ -26,8 +26,10 @@ use Itxshakil\FormShield\Tokens\TokenV2;
  * `default` profile; the inspector logs a warning once per name when such a
  * name is used without ever being declared with `FormShield::policy()`.
  *
- * Field names (`fields`) come only from the top-level config. A profile or a
- * policy cannot rename them: one shield script serves every form on the page.
+ * Field names (`fields`) come from the top-level config, and a config profile
+ * can rename any of them for its own forms, as in 1.x. The shield script finds
+ * its inputs by their data attributes, not their names, so one script still
+ * serves every form on the page. A code policy cannot rename them.
  *
  * The builder writes to the singleton PolicyRegistry. Define code policies in a
  * service provider's `boot()`, as you do for `FormShield::extend()`, never
@@ -35,6 +37,14 @@ use Itxshakil\FormShield\Tokens\TokenV2;
  */
 class Policy
 {
+    /** The default shield field names, used when the config names none. */
+    public const FIELDS = [
+        'honeypot' => 'form_reference',
+        'timestamp' => '_fs_started',
+        'js' => '_fs_js',
+        'behaviour' => '_fs_behaviour',
+    ];
+
     /** The rules `reportOnly()` can take. */
     public const REPORTABLE = ['challenge', 'ban', 'rate_limit'];
 
@@ -557,13 +567,14 @@ class Policy
 
         $profile = Value::map($profiles[$this->name] ?? $profiles['default'] ?? []);
 
-        // Field names are global: one shield script serves every form. A
-        // description belongs to one form, so it never merges: see description().
-        unset($profile['fields'], $code['fields'], $profile['description'], $code['description']);
+        // A config profile may rename the shield fields; a code policy has no
+        // builder for them. A description belongs to one form, so it never
+        // merges: see description().
+        unset($code['fields'], $profile['description'], $code['description']);
 
         $overrides = $profile;
 
-        foreach (['inputs', 'exemption', 'rate_limits', 'challenge'] as $mergeable) {
+        foreach (['fields', 'inputs', 'exemption', 'rate_limits', 'challenge'] as $mergeable) {
             if (isset($overrides[$mergeable]) && is_array($overrides[$mergeable])) {
                 $overrides[$mergeable] = array_replace(
                     is_array($config[$mergeable] ?? null) ? $config[$mergeable] : [],
@@ -702,13 +713,14 @@ class Policy
     /**
      * The enabled signals 1.x didn't have that this profile's 1.x `signals`
      * list leaves out, so they don't run for it. A 1.x signal left out was
-     * the list's choice. Empty without a list.
+     * the list's choice. Empty without a list, and for an empty list, which
+     * asks for no soft signals at all.
      *
      * @return list<string>
      */
     public function listedOut(): array
     {
-        if ($this->only === null) {
+        if ($this->only === null || $this->only === []) {
             return [];
         }
 
@@ -742,9 +754,25 @@ class Policy
         return $keys === [] ? [$input] : $keys;
     }
 
+    /** The name this policy's forms post a shield field under: `honeypot`, `timestamp`, `js` or `behaviour`. */
     public function field(string $field): string
     {
-        return $this->string('fields.'.$field);
+        return $this->string('fields.'.$field, self::FIELDS[$field] ?? '');
+    }
+
+    /**
+     * The four shield field names for this policy's forms.
+     *
+     * @return array{honeypot: string, timestamp: string, js: string, behaviour: string}
+     */
+    public function fieldNames(): array
+    {
+        return [
+            'honeypot' => $this->field('honeypot'),
+            'timestamp' => $this->field('timestamp'),
+            'js' => $this->field('js'),
+            'behaviour' => $this->field('behaviour'),
+        ];
     }
 
     /** The first email among the profile's email inputs: the one the log stores. */

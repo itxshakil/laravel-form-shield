@@ -9,7 +9,8 @@ return [
     | Shield Field Names
     |--------------------------------------------------------------------------
     |
-    | The three inputs <x-form-shield /> renders.
+    | The four inputs <x-form-shield /> renders. A profile can rename any of
+    | them for its own forms under `profiles.<name>.fields`.
     |
     | Give the honeypot a name that means nothing to browser autofill or
     | password managers: no email, name, phone, fax, address, company or

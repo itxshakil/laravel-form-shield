@@ -46,7 +46,7 @@ final class FormShield extends Component
     {
         $profile ??= $shield->policyName(request(), 'default');
         $this->profile = $profile;
-        $names = $shield->fieldNames();
+        $names = $shield->fieldNames($profile);
         $class = Value::string(config('form-shield.honeypot_class'));
 
         $this->honeypotField = $names['honeypot'];

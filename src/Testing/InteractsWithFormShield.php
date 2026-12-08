@@ -23,7 +23,7 @@ trait InteractsWithFormShield
     protected function formShieldFields(int $secondsAgo = 10, bool $withJs = true, string $profile = 'default'): array
     {
         $token = app(Token::class)->mintAt(Carbon::now()->getTimestamp() - $secondsAgo, $profile);
-        $names = app(FormShield::class)->fieldNames();
+        $names = app(FormShield::class)->fieldNames($profile);
 
         return [
             $names['timestamp'] => $token,

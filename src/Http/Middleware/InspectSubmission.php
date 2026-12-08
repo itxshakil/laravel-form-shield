@@ -70,7 +70,7 @@ final class InspectSubmission
 
         if (Value::bool($this->config->get('form-shield.middleware.reject_expired')) && $this->shield->isExpired($request, $profile)) {
             throw ValidationException::withMessages([
-                $this->shield->fieldNames()['timestamp'] => Value::string(__('form-shield::messages.expired')),
+                $this->shield->fieldNames($profile)['timestamp'] => Value::string(__('form-shield::messages.expired')),
             ]);
         }
 

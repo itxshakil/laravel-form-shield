@@ -48,7 +48,7 @@ final class FormDescriptionController
             'description' => $description->purpose,
             'action' => $this->action($description, $url, $router, Value::string($config->get('app.url'))),
             'method' => $description->method,
-            'fields' => $description->schema([...array_values($shield->fieldNames()), '_token', '_method']),
+            'fields' => $description->schema([...array_values($shield->fieldNames($policy)), '_token', '_method']),
             'agents' => $this->agents($shield->profile($policy), $config),
         ];
 

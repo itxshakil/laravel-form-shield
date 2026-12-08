@@ -13,7 +13,7 @@ The important ones:
 | Key | Default | What it does |
 |---|---|---|
 | `fields.honeypot` | `form_reference` | Name of the honeypot input. Pick something autofill doesn't recognise and none of your forms will ever really ask for. |
-| `fields.timestamp` / `fields.js` / `fields.behaviour` | `_fs_started` / `_fs_js` / `_fs_behaviour` | Names of the three hidden inputs. |
+| `fields.timestamp` / `fields.js` / `fields.behaviour` | `_fs_started` / `_fs_js` / `_fs_behaviour` | Names of the three hidden inputs. A profile can rename any field under `profiles.<name>.fields`. |
 | `honeypot_class` | `null` | CSS class for the honeypot wrapper, for when your CSP forbids inline styles. Without it, an inline style moves the field off-screen. |
 | `min_seconds` | `3` | Submissions faster than this are `too_fast`. |
 | `max_age_seconds` | `43200` | Older forms are `expired`. |
@@ -62,10 +62,10 @@ The important ones:
 | Agents | With agents on: warns when `agents.origins` is empty, fails when no host source is available or ext-curl is missing, warns when the host comes from a local `app.url`, and fails for a policy set to `allow` with no `allowed_agents`. |
 | Form descriptions | Fails for a malformed description, or an action that is not a URL, a `/` path or a known route name. |
 | Edge secret | Warns when edge headers are configured without `edge.secret`. |
-| Honeypot name | Warns when it contains a word autofill recognises (`email`, `name`, `phone`, `fax`, `address`, `company`...). |
+| Honeypot name | Warns when it contains a word autofill recognises (`email`, `name`, `phone`, `fax`, `address`, `company`...), for the top-level name and for each profile that renames it. |
 | Cache stores | Fails outside `local` and `testing` when the rate limiter's store or `cache_store` uses the `array` or `null` driver. |
 | `FORM_SHIELD_HASH_KEY` | Warns when it is unset, because hashes then use a key derived from `APP_KEY`. |
-| Profiles | Warns when a weight is at or over its threshold, or a challenge band is not under the quarantine band, and when a 1.x `signals` list leaves out signals added in 2.0. |
+| Profiles | Warns when a weight is at or over its threshold, or a challenge band is not under the quarantine band, and when a non-empty 1.x `signals` list leaves out signals added in 2.0. Fails when a profile's shield field names clash with each other, with a scored input, or with `_token` or `_method`. |
 | 1.x and `signals` keys | Warns, for the top level and each profile, when a 1.x key (`weights`, `busy_network_after`, `content.max_links`...) and the `signals` block set the same thing: the block wins and the 1.x key is ignored. At the top level a block value counts only when it differs from the package default. |
 | Challenge driver | Fails, per profile, when the driver is unknown or a provider is missing its `site_key` or `secret`. |
 | Exemption model | Fails when the exemption is on and `exemption.model` isn't an Eloquent model. |

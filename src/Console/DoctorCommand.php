@@ -21,6 +21,7 @@ use Itxshakil\FormShield\Classifiers\MonthlyBudget;
 use Itxshakil\FormShield\Config\LegacyConfig;
 use Itxshakil\FormShield\Database\ReputationTable;
 use Itxshakil\FormShield\Edge\EdgeHeaders;
+use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\PolicyRegistry;
 use Itxshakil\FormShield\Profile;
 use Itxshakil\FormShield\Storage\SubmissionRecorder;
@@ -439,21 +440,56 @@ final class DoctorCommand extends Command
 
     private function checkHoneypotName(Config $config): void
     {
-        $name = Value::string($config->get('form-shield.fields.honeypot'), 'form_reference');
+        $global = Value::string($config->get('form-shield.fields.honeypot'), Policy::FIELDS['honeypot']);
+        $this->checkHoneypotWord(sprintf('Honeypot name [%s]', $global), $global);
+
+        foreach ($this->profileNames($config) as $profile) {
+            $name = Profile::resolve($profile, Value::map($config->get('form-shield')))->field('honeypot');
+
+            if ($name !== $global) {
+                $this->checkHoneypotWord(sprintf('Honeypot name [%s] (%s)', $name, $profile), $name);
+            }
+        }
+    }
+
+    private function checkHoneypotWord(string $label, string $name): void
+    {
         $lower = mb_strtolower($name);
 
         foreach (self::AUTOFILL_WORDS as $word) {
             if (str_contains($lower, $word)) {
-                $this->reportWarning(
-                    sprintf('Honeypot name [%s]', $name),
-                    sprintf('Autofill recognises "%s" and may fill it for a real person. Use a name like form_reference.', $word),
-                );
+                $this->reportWarning($label, sprintf('Autofill recognises "%s" and may fill it for a real person. Use a name like form_reference.', $word));
 
                 return;
             }
         }
 
-        $this->reportPass(sprintf('Honeypot name [%s]', $name));
+        $this->reportPass($label);
+    }
+
+    /**
+     * A profile's shield field names must differ from each other, from the
+     * inputs it scores and from Laravel's own fields. A shared name makes a
+     * real person's input read as the honeypot or the token.
+     */
+    private function checkFieldNames(Policy $profile): void
+    {
+        $names = $profile->fieldNames();
+        $taken = ['_token', '_method'];
+
+        foreach (['email', 'name', 'message'] as $input) {
+            $taken = [...$taken, ...$profile->inputKeys($input)];
+        }
+
+        $clashes = array_keys(array_filter(array_count_values($names), static fn (int $count): bool => $count > 1));
+        $clashes = array_values(array_unique([...$clashes, ...array_intersect($names, $taken)]));
+
+        if ($clashes !== []) {
+            $this->reportFailure(
+                sprintf('Profile [%s] fields', $profile->name),
+                sprintf('The shield field names %s clash with each other, with a scored input or with _token or _method. Give each of honeypot, timestamp, js and behaviour its own name under profiles.%s.fields.', implode(', ', array_map(static fn (string $name): string => '['.$name.']', $clashes)), $profile->name),
+            );
+        }
     }
 
     private function checkCacheStores(Config $config): void
@@ -516,6 +552,8 @@ final class DoctorCommand extends Command
                     sprintf('[%s] is not one of %s, so verified agents are scored.', $profile->unknownAgentPolicy(), implode(', ', Profile::AGENT_POLICIES)),
                 );
             }
+
+            $this->checkFieldNames($profile);
 
             if ($profile->hasInvalidBands()) {
                 $this->reportWarning(

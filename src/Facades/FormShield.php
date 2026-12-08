@@ -18,7 +18,7 @@ use Itxshakil\FormShield\FormShield as Manager;
  * @method static bool isExpired(\Illuminate\Http\Request $request, string $profile = 'default')
  * @method static array<string, string> fields(?string $profile = null)
  * @method static array{names: array{honeypot: string, timestamp: string, js: string}, values: array<string, string>, expires_at: int} fieldSet(?string $profile = null)
- * @method static array{honeypot: string, timestamp: string, js: string, behaviour: string} fieldNames()
+ * @method static array{honeypot: string, timestamp: string, js: string, behaviour: string} fieldNames(?string $profile = null)
  * @method static void extend(string $name, string|\Itxshakil\FormShield\Contracts\Evaluates|\Itxshakil\FormShield\Contracts\Signal|(\Closure(\Itxshakil\FormShield\Submission, \Itxshakil\FormShield\Policy): (bool|\Itxshakil\FormShield\Finding|null)) $signal, ?int $weight = null)
  * @method static void extendHard(string $name, string|\Itxshakil\FormShield\Contracts\Evaluates|\Itxshakil\FormShield\Contracts\Signal|(\Closure(\Itxshakil\FormShield\Submission, \Itxshakil\FormShield\Policy): (bool|\Itxshakil\FormShield\Finding|null)) $signal)
  * @method static void forget(string $name)

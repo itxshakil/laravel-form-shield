@@ -8,6 +8,7 @@ use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Http\Request;
+use Itxshakil\FormShield\FormShield;
 use Itxshakil\FormShield\Support\CacheKey;
 use Itxshakil\FormShield\Support\CacheStore;
 use Itxshakil\FormShield\Support\Value;
@@ -71,16 +72,18 @@ final class SolvedChallenges
      * fields and the CSRF token left out, keys sorted at every depth, and
      * anything that is not a scalar or an array reduced to its type.
      *
+     * The top-level shield names are always left out, and with a policy, the
+     * names that policy's forms use as well.
+     *
      * @param  array<array-key, mixed>  $input
      */
-    public function inputHash(array $input): string
+    public function inputHash(array $input, ?string $policy = null): string
     {
+        $shield = app(FormShield::class);
         $ignored = [
             ...self::VOLATILE,
-            Value::string($this->config->get('form-shield.fields.honeypot'), 'form_reference'),
-            Value::string($this->config->get('form-shield.fields.timestamp'), '_fs_started'),
-            Value::string($this->config->get('form-shield.fields.js'), '_fs_js'),
-            Value::string($this->config->get('form-shield.fields.behaviour'), '_fs_behaviour'),
+            ...array_values($shield->fieldNames()),
+            ...($policy === null ? [] : array_values($shield->fieldNames($policy))),
         ];
 
         return hash('sha256', (string) json_encode(self::canonical(array_diff_key($input, array_flip($ignored)))));

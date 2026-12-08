@@ -229,7 +229,7 @@ final class FormShield
         }
 
         $passes = $this->container->make(SolvedChallenges::class);
-        $hash = $passes->inputHash($input ?? SolvedChallenges::body($request));
+        $hash = $passes->inputHash($input ?? SolvedChallenges::body($request), $profile);
         $known = Value::map($request->attributes->get(self::SOLVED_ATTRIBUTE));
         $key = $profile.'|'.$hash;
 
@@ -336,7 +336,7 @@ final class FormShield
     public function fields(?string $profile = null): array
     {
         $profile ??= $this->currentPolicy();
-        $names = $this->fieldNames();
+        $names = $this->fieldNames($profile);
 
         return [
             $names['honeypot'] => '',
@@ -356,7 +356,7 @@ final class FormShield
     {
         $profile ??= $this->currentPolicy();
         $values = $this->fields($profile);
-        $names = $this->fieldNames();
+        $names = $this->fieldNames($profile);
         $issuedAt = Token::issuedAt($values[$names['timestamp']]) ?? Carbon::now()->getTimestamp();
 
         return [
@@ -371,15 +371,22 @@ final class FormShield
      * behaviour summary. None of them is stored, scored as form input or
      * bound to a challenge pass.
      *
+     * With a profile, the names its forms use: a config profile can rename
+     * them under `profiles.<name>.fields`. Without one, the top-level names.
+     *
      * @return array{honeypot: string, timestamp: string, js: string, behaviour: string}
      */
-    public function fieldNames(): array
+    public function fieldNames(?string $profile = null): array
     {
+        if ($profile !== null) {
+            return $this->profile($profile)->fieldNames();
+        }
+
         return [
-            'honeypot' => Value::string($this->config->get('form-shield.fields.honeypot'), 'form_reference'),
-            'timestamp' => Value::string($this->config->get('form-shield.fields.timestamp'), '_fs_started'),
-            'js' => Value::string($this->config->get('form-shield.fields.js'), '_fs_js'),
-            'behaviour' => Value::string($this->config->get('form-shield.fields.behaviour'), '_fs_behaviour'),
+            'honeypot' => Value::string($this->config->get('form-shield.fields.honeypot'), Policy::FIELDS['honeypot']),
+            'timestamp' => Value::string($this->config->get('form-shield.fields.timestamp'), Policy::FIELDS['timestamp']),
+            'js' => Value::string($this->config->get('form-shield.fields.js'), Policy::FIELDS['js']),
+            'behaviour' => Value::string($this->config->get('form-shield.fields.behaviour'), Policy::FIELDS['behaviour']),
         ];
     }
 
@@ -478,7 +485,7 @@ final class FormShield
      */
     public function toolParamAttribute(string $policy, string $field): HtmlString
     {
-        $text = in_array($field, $this->fieldNames(), true) ? null : $this->description($policy)?->fieldDescription($field);
+        $text = in_array($field, $this->fieldNames($policy), true) ? null : $this->description($policy)?->fieldDescription($field);
 
         return new HtmlString($text === null ? '' : sprintf('toolparamdescription="%s"', e($text)));
     }

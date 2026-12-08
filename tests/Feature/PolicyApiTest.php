@@ -343,14 +343,6 @@ final class PolicyApiTest extends TestCase
     }
 
     #[Test]
-    public function a_profile_cannot_rename_fields(): void
-    {
-        config()->set('form-shield.profiles.sneaky', ['fields' => ['honeypot' => 'other_name']]);
-
-        self::assertSame('form_reference', FormShield::profile('sneaky')->field('honeypot'));
-    }
-
-    #[Test]
     public function a_one_x_signal_still_gets_a_profile(): void
     {
         FormShield::extend('legacy', new class implements \Itxshakil\FormShield\Contracts\Signal
