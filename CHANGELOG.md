@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- `php artisan view:cache` (and so `php artisan optimize`) no longer fails in apps without Laravel Pulse.
+  The Pulse card's view sat in the package's always-registered view path, and `view:cache` compiles every registered view, so its `x-pulse::` components could not be resolved.
+  The card's view is now registered, and published with `form-shield-views`, only when Pulse's service provider is loaded; its name `form-shield::pulse.card` is unchanged.
+
 ## [2.0.1] - 2026-12-08
 
 ### Fixed

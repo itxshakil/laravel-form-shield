@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Itxshakil\FormShield\Tests\Feature;
 
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Itxshakil\FormShield\Events\SubmissionInspected;
@@ -101,5 +102,17 @@ final class PulseTest extends TestCase
             ->assertSee('quarantine')
             ->assertSee('honeypot')
             ->assertSee('no_js');
+    }
+
+    #[Test]
+    public function the_card_compiles_with_the_views(): void
+    {
+        self::assertTrue(view()->exists('form-shield::pulse.card'));
+
+        try {
+            self::assertSame(0, Artisan::call('view:cache'), Artisan::output());
+        } finally {
+            Artisan::call('view:clear');
+        }
     }
 }
