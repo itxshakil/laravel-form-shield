@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-09
+
+### Fixed
+- `php artisan view:cache` (and so `php artisan optimize`) no longer fails in apps without Laravel Pulse.
+  The Pulse card's view sat in the package's always-registered view path, and `view:cache` compiles every registered view, so its `x-pulse::` components could not be resolved.
+  The card's view is now registered, and published with `form-shield-views`, only when Pulse's service provider is loaded; its name `form-shield::pulse.card` is unchanged.
+
 ## [2.0.1] - 2026-12-08
 
 ### Fixed
@@ -265,7 +272,8 @@ First release. It ships what was planned as 1.0, 1.1 and 1.2 in a single version
 - Per-profile daily and global hourly caps per IP, with an IPv4/IPv6 CIDR allowlist and a `rate_limited` verdict (a 429 from the middleware).
 - Events: `SubmissionInspected`, `SubmissionQuarantined`, `SubmissionReviewed`.
 
-[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.2...HEAD
+[2.0.2]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.1...v2.0.0
 [1.4.1]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.0...v1.4.1

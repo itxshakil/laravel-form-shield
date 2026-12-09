@@ -57,6 +57,7 @@ use Itxshakil\FormShield\Storage\SubmissionRecorder;
 use Itxshakil\FormShield\Support\Value;
 use Itxshakil\FormShield\View\Components\FormShield as FormShieldComponent;
 use Laravel\Pulse\Pulse;
+use Laravel\Pulse\PulseServiceProvider;
 use Livewire\LivewireManager;
 
 final class FormShieldServiceProvider extends ServiceProvider
@@ -305,6 +306,20 @@ final class FormShieldServiceProvider extends ServiceProvider
 
         $this->callAfterResolving('livewire', static function (LivewireManager $livewire): void {
             $livewire->component('form-shield-pulse', FormShieldCard::class);
+        });
+
+        // The card uses Pulse's x-pulse:: components, and `view:cache` compiles every registered
+        // view, so its path joins the namespace only once Pulse's provider has registered them.
+        $this->app->booted(function (Application $app): void {
+            if ($app->getProviders(PulseServiceProvider::class) === []) {
+                return;
+            }
+
+            $this->loadViewsFrom(__DIR__.'/../resources/views-pulse', 'form-shield');
+
+            if ($app->runningInConsole()) {
+                $this->publishes([__DIR__.'/../resources/views-pulse' => resource_path('views/vendor/form-shield')], 'form-shield-views');
+            }
         });
     }
 
