@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.3] - 2026-12-28
+
+### Fixed
+- `no_mx` no longer fires for, or remembers, a DNS lookup that failed.
+  A domain without records is asked again after an hour instead of a day.
+- Actions held with `unlessSpam()` are kept on the log row when the subject passed to `record()` doesn't hold them.
+
+### Security
+- The queued re-score job is encrypted: its payload held the sender's email and message.
+
 ## [2.0.2] - 2026-12-09
 
 ### Fixed
@@ -272,7 +282,8 @@ First release. It ships what was planned as 1.0, 1.1 and 1.2 in a single version
 - Per-profile daily and global hourly caps per IP, with an IPv4/IPv6 CIDR allowlist and a `rate_limited` verdict (a 429 from the middleware).
 - Events: `SubmissionInspected`, `SubmissionQuarantined`, `SubmissionReviewed`.
 
-[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.2...HEAD
+[Unreleased]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.3...HEAD
+[2.0.3]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/itxshakil/laravel-form-shield/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/itxshakil/laravel-form-shield/compare/v1.4.1...v2.0.0
