@@ -7,10 +7,13 @@ namespace Itxshakil\FormShield\Tests\Feature;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\TransactionCommitting;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Itxshakil\FormShield\Contracts\DeferredSignal;
 use Itxshakil\FormShield\Contracts\Recorder;
 use Itxshakil\FormShield\Enums\Action;
@@ -671,5 +674,34 @@ final class RescoreTest extends TestCase
         $verdict = FormShield::inspect($this->submit(['message' => 'Привет, купите наши услуги продвижения сайта прямо сейчас']));
 
         self::assertArrayHasKey('foreign_script', $verdict->signals);
+    }
+
+    #[Test]
+    public function the_queued_job_does_not_hold_the_message_in_clear_text(): void
+    {
+        Schema::create('jobs', static function (Blueprint $table): void {
+            $table->id();
+            $table->string('queue')->index();
+            $table->longText('payload');
+            $table->unsignedTinyInteger('attempts');
+            $table->unsignedInteger('reserved_at')->nullable();
+            $table->unsignedInteger('available_at');
+            $table->unsignedInteger('created_at');
+        });
+        config()->set('queue.default', 'database');
+        config()->set('queue.connections.database', ['driver' => 'database', 'table' => 'jobs', 'queue' => 'default', 'retry_after' => 90]);
+        $this->mx->deadDomains = ['dead.example'];
+
+        $verdict = FormShield::inspect($this->submit(['email' => 'jane@dead.example', 'message' => 'A private question.']));
+        $record = Inquiry::createWithVerdict(['name' => 'Jane'], $verdict);
+
+        $payload = DB::table('jobs')->value('payload');
+        self::assertIsString($payload);
+        self::assertStringNotContainsString('A private question.', $payload);
+        self::assertStringNotContainsString('jane@dead.example', $payload);
+
+        Artisan::call('queue:work', ['connection' => 'database', '--once' => true]);
+
+        self::assertArrayHasKey('no_mx', $record->fresh()->spam_signals ?? [], 'The worker still reads and runs it.');
     }
 }

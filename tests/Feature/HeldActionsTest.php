@@ -25,6 +25,7 @@ use Itxshakil\FormShield\Tests\Fixtures\Inquiry;
 use Itxshakil\FormShield\Tests\Fixtures\OldLead;
 use Itxshakil\FormShield\Tests\Fixtures\ScopedInquiry;
 use Itxshakil\FormShield\Tests\Fixtures\TrashableInquiry;
+use Itxshakil\FormShield\Tests\Fixtures\User;
 use Itxshakil\FormShield\Tests\TestCase;
 use Itxshakil\FormShield\Verdict;
 use PHPUnit\Framework\Attributes\Test;
@@ -424,5 +425,43 @@ final class HeldActionsTest extends TestCase
 
         self::assertStringContainsString('spam_held', $output);
         self::assertStringContainsString('WARN', $output);
+    }
+
+    #[Test]
+    public function a_subject_that_does_not_hold_the_action_leaves_it_on_the_log_row(): void
+    {
+        foreach ([false, true] as $auto) {
+            self::$ran = [];
+            config()->set('form-shield.store.auto', $auto);
+            $request = Request::create('/contact', 'POST', ['email' => 'jane@example.com', 'message' => 'Hello there, a quote please.'], server: ['REMOTE_ADDR' => '198.51.100.7']);
+            $verdict = FormShield::inspect($request)->unlessSpam(static function (): void {
+                self::$ran[] = 'released';
+            });
+
+            $user = User::query()->create(['email' => 'customer'.(int) $auto.'@example.com']);
+            $row = FormShield::record($request, $verdict, $user);
+
+            self::assertInstanceOf(ShieldSubmission::class, $row);
+            self::assertTrue($row->fresh()->subject->is($user));
+            self::assertCount(1, $row->fresh()->spam_held ?? [], $auto ? 'store.auto on' : 'store.auto off');
+
+            $row->fresh()->markAsHam();
+            self::assertSame(['released'], self::$ran);
+        }
+    }
+
+    #[Test]
+    public function an_action_its_subject_already_ran_is_not_held_again(): void
+    {
+        $request = Request::create('/contact', 'POST', ['email' => 'jane@example.com', 'message' => 'Hello there, a quote please.'], server: ['REMOTE_ADDR' => '198.51.100.7']);
+        $verdict = FormShield::inspect($request)->unlessSpam(static function (): void {
+            self::$ran[] = 'released';
+        });
+        $inquiry = Inquiry::createWithVerdict(['name' => 'Jane'], $verdict)->markAsHam();
+
+        $row = FormShield::record($request, $verdict, $inquiry);
+
+        self::assertNull($row->fresh()->spam_held);
+        self::assertSame(['released'], self::$ran);
     }
 }

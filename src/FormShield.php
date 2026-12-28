@@ -143,8 +143,9 @@ final class FormShield
      *
      * With `store.auto` on, inspect() records for you; then use recorded().
      *
-     * Actions held with `unlessSpam()` are kept on the subject when there is
-     * one (it gets them from `createWithVerdict()`), else on the log row.
+     * Actions held with `unlessSpam()` stay on the subject when it holds them
+     * (it gets them from `createWithVerdict()`), else they are kept on the log
+     * row: release that row to run them.
      */
     public function record(Request|Submission $submission, Verdict $verdict, ?Model $subject = null): ?Model
     {
@@ -152,6 +153,11 @@ final class FormShield
         $existing = $request !== null ? $this->recorded($request) : null;
 
         if ($existing !== null && $subject !== null) {
+            if ($verdict->heldActions() !== [] && ! HeldActions::areWith($subject)) {
+                HeldActions::attach($existing, $verdict);
+                $existing->save();
+            }
+
             return $existing instanceof ShieldSubmission ? $existing->attachTo($subject) : $existing;
         }
 

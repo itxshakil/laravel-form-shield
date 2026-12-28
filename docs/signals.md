@@ -139,7 +139,9 @@ Set `signals.injection_like.enabled` to `false` to turn the label off.
 ## Deferred signals
 
 `no_mx` makes a DNS query, and PHP's resolver has no timeout, so it is a deferred signal: it never runs before the response.
-Results are cached per domain for a day.
+A domain that can receive mail is remembered for a day, and one that can't for an hour.
+A lookup that fails, because the DNS server is down or slow, is neither scored nor remembered: it is reported, and `SignalFailed` fires.
+If you bind your own `MxResolver`, throw an exception for that case instead of returning `false`.
 A domain that isn't a valid hostname, including an internationalised one, is never looked up, and neither `no_mx` nor `disposable_email` fires on it.
 Make your own slow signals deferred by implementing `DeferredSignal`.
 
@@ -152,7 +154,8 @@ It leaves a row a reviewer already decided alone, and it uses the policy the ver
 Each verdict is re-scored once: a redelivered job does nothing, and a new verdict applied to the same record later is re-scored on its own.
 
 The job carries a `SubmissionSnapshot`: the input redacted as the log stores it (strings capped at 10000 characters), the keyed IP hash and the user agent.
-Never the raw address, so a quarantine found by the re-score is not a strike toward a ban.
+The queued payload is encrypted, because the input has the email and the message in it.
+Never the raw IP address, so a quarantine found by the re-score is not a strike toward a ban.
 
 A verdict that is never saved on a record leaves its deferred signals unrun.
 To run one before the response, as 1.x did, opt in per signal:

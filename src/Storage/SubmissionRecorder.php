@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Itxshakil\FormShield\Contracts\Recorder;
 use Itxshakil\FormShield\Database\ColumnProbe;
 use Itxshakil\FormShield\Enums\Action;
+use Itxshakil\FormShield\HeldActions;
 use Itxshakil\FormShield\Models\ShieldSubmission;
 use Itxshakil\FormShield\Policy;
 use Itxshakil\FormShield\Submission;
@@ -49,9 +50,9 @@ class SubmissionRecorder implements Recorder
         ]);
 
         // The verdict columns, held actions and any pending re-score, the same
-        // way an app model gets them. With a subject, the held actions are
-        // the subject's: createWithVerdict() keeps them there.
-        $record->applyVerdict($subject === null ? $verdict : $verdict->withoutHeldActions());
+        // way an app model gets them. A subject that keeps the held actions
+        // itself (createWithVerdict() put them there) doesn't get them twice.
+        $record->applyVerdict($subject !== null && HeldActions::areWith($subject) ? $verdict->withoutHeldActions() : $verdict);
 
         if (ColumnProbe::has($record, 'ip_hash')) {
             $record->forceFill([
