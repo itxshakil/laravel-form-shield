@@ -475,7 +475,7 @@ return [
     // Secret for the hashed identifiers in the submissions log (ip_hash,
     // network_hash, email_hash). Keep it apart from APP_KEY so rotating that
     // doesn't change every stored hash. `form-shield:install` generates one.
-    // While unset, a key derived from APP_KEY is used and a warning is logged.
+    // While unset, a key derived from APP_KEY is used and `form-shield:doctor` warns.
     'hash_key' => env('FORM_SHIELD_HASH_KEY'),
 
     /*

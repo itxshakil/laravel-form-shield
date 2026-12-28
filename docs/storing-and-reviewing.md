@@ -132,7 +132,8 @@ php artisan form-shield:install --log --migrate
 This creates `form_shield_submissions`, with columns for: profile, payload (encrypted), user agent, an optional polymorphic `subject`, three keyed hashes (`ip_hash`, `network_hash` and `email_hash`), and the spam columns.
 
 The log stores hashes, not the raw IP address and email.
-They are enough to group submissions by sender and to see which network a flood came from, and the log holds no address that a breach could leak.
+They are enough to group submissions by sender and to see which network a flood came from, and the hash columns hold no address that a breach could leak.
+The payload is encrypted, but a [held action](held-actions.md) is stored as signed, readable text, so don't capture an address in one.
 The hashes are keyed with `FORM_SHIELD_HASH_KEY`, which the installer generates.
 Keep that key apart from `APP_KEY`, so rotating the app key does not change every stored hash.
 Without it, a key derived from `APP_KEY` is used, and `form-shield:doctor` warns.
@@ -192,8 +193,8 @@ The report needs the signal maps of clean rows to count misses, and to see which
 
 ## Handling the ham decision
 
-`markAsHam()` only records the label.
-To send the email the detector held back, listen for the event:
+`markAsHam()` records the label and runs the row's [held actions](held-actions.md).
+For anything you didn't hold with `unlessSpam()`, listen for the event:
 
 ```php
 Event::listen(function (SubmissionReviewed $event) {

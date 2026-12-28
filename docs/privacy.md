@@ -87,7 +87,9 @@ It holds:
 - `reputation`: the reputation rows of kind `email` under the address's hash, and the `campaign` fingerprints it sent.
 
 A payload that no longer decrypts (an `APP_KEY` rotated without the old key in `APP_PREVIOUS_KEYS`) is left out and marked `payload_unreadable`.
-Held actions are left out: they are signed, serialised code, not data about the sender.
+Held actions are left out: they are signed, serialised code.
+They are stored as readable text, so an address or a message you capture in one is in the `spam_held` column until the row is reviewed.
+Capture ids instead.
 
 Erase asks for confirmation unless you pass `--force`, then prints how many rows it changed:
 
