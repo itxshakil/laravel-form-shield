@@ -59,5 +59,6 @@ Capturing `$this` serialises the whole object.
   Without it, the action is dropped with one logged warning, which is how 1.x behaved, and `form-shield:doctor` warns when `store.auto` is on and the built-in log lacks it.
 - Something to keep the action on: `createWithVerdict()`, `applyVerdict()` followed by `save()`, `FormShield::record()`, or `store.auto`.
   With no record, a quarantined action is dropped.
-- With `FormShield::record($request, $verdict, $inquiry)`, the action is held on `$inquiry`, which gets it from `createWithVerdict()`, and not again on the log row.
+- With `FormShield::record($request, $verdict, $inquiry)`, the action stays on `$inquiry` when it holds it already, which it does after `createWithVerdict()`, and not again on the log row.
+  A subject that doesn't hold it, such as a user or an order, leaves the action on the log row: call `markAsHam()` on that row to run it.
   An action added after `store.auto` logged the row is held on that row when you call `record()` without a subject.

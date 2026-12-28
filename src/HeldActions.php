@@ -61,6 +61,20 @@ final class HeldActions
     }
 
     /**
+     * Whether the verdict's held actions are already in the subject's care: it
+     * holds them, or a reviewer decided it and they ran or were discarded.
+     * Any other subject never got them (a user, an order), so the log row
+     * has to keep them.
+     */
+    public static function areWith(Model $subject): bool
+    {
+        // Read from the attributes: a model that has no such column may be strict about it.
+        $attributes = $subject->getAttributes();
+
+        return isset($attributes['reviewed_at']) || ! in_array($attributes['spam_held'] ?? null, [null, '', '[]', 'null'], true);
+    }
+
+    /**
      * @param  list<Closure(): mixed|ShouldQueue>  $actions
      * @return list<array{type: string, payload: string, mac: string}>
      */
