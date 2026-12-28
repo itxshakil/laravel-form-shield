@@ -10,6 +10,7 @@ use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -33,7 +34,8 @@ use Throwable;
  * input redacted as the log stores it (strings capped), the keyed IP hash and
  * the user agent. Never the raw address, so a deferred signal sees no IP and
  * a quarantine found here is not a strike toward a ban. A custom
- * DeferredSignal gets the snapshot's fields only.
+ * DeferredSignal gets the snapshot's fields only. The snapshot has the email
+ * and the message in it, so the queued payload is encrypted.
  *
  * A row a reviewer already decided is left alone: the person's call stands.
  * Without a stored record, deferred signals don't run (see `options.inline`).
@@ -58,7 +60,7 @@ use Throwable;
  * The job notes its own result under that lock, so it never marks a newer
  * pending verdict as done.
  */
-final class RescoreSubmission implements ShouldQueue
+final class RescoreSubmission implements ShouldBeEncrypted, ShouldQueue
 {
     use Dispatchable;
     use InteractsWithQueue;
