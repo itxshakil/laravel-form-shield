@@ -20,7 +20,7 @@ Form Shield is the layer after the honeypot:
 - **It quarantines.**
   A flagged submission gets the normal success page, but no email goes out and no side effects run.
   You keep the row.
-  Bots learn nothing, and a false positive is one click to recover.
+  Bots learn nothing, and a false positive is still there: mark it as ham with `markAsHam()`, or in one click with the [Filament plugin](https://github.com/itxshakil/laravel-form-shield-filament).
 - **It challenges only the grey zone.**
   If you set a challenge band, a submission that scores between "fine" and "spam" gets a short proof-of-work or CAPTCHA, and is replayed once it is solved.
   Nobody types anything twice.
